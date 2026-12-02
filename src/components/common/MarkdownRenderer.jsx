@@ -33,7 +33,7 @@ export const MarkdownRenderer = ({ content }) => {
   }
 
   return (
-    <div className="space-y-3 text-sm leading-relaxed text-slate-200 break-words">
+    <div className="space-y-3 text-sm leading-relaxed text-slate-800 dark:text-slate-200 break-words">
       {parts.map((part, index) => {
         if (part.type === 'code') {
           return <CodeBlock key={index} language={part.language} code={part.value} />;
@@ -85,7 +85,7 @@ const TextBlock = ({ text }) => {
     if (currentList.length > 0) {
       if (listType === 'ul') {
         elements.push(
-          <ul key={`list-${elements.length}`} className="list-disc list-inside space-y-1.5 my-2 ml-1 text-slate-200">
+          <ul key={`list-${elements.length}`} className="list-disc list-inside space-y-1.5 my-2 ml-1 text-slate-800 dark:text-slate-200">
             {currentList.map((item, idx) => (
               <li key={idx} className="leading-relaxed">
                 <InlineText text={item} />
@@ -95,7 +95,7 @@ const TextBlock = ({ text }) => {
         );
       } else {
         elements.push(
-          <ol key={`list-${elements.length}`} className="list-decimal list-inside space-y-1.5 my-2 ml-1 text-slate-200">
+          <ol key={`list-${elements.length}`} className="list-decimal list-inside space-y-1.5 my-2 ml-1 text-slate-800 dark:text-slate-200">
             {currentList.map((item, idx) => (
               <li key={idx} className="leading-relaxed">
                 <InlineText text={item} />
@@ -115,9 +115,9 @@ const TextBlock = ({ text }) => {
       const rows = tableRows.slice(2); // Skip separator row
 
       elements.push(
-        <div key={`table-${elements.length}`} className="my-3 overflow-x-auto rounded-xl border border-slate-700/80">
+        <div key={`table-${elements.length}`} className="my-3 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700/80">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-slate-900/90 text-slate-200 border-b border-slate-700">
+            <thead className="bg-slate-100 dark:bg-slate-900/90 text-slate-900 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700">
               <tr>
                 {header.map((col, idx) => (
                   <th key={idx} className="px-3.5 py-2 font-semibold">
@@ -126,11 +126,11 @@ const TextBlock = ({ text }) => {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800 bg-slate-950/40">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 bg-white/60 dark:bg-slate-950/40">
               {rows.map((row, rIdx) => (
-                <tr key={rIdx} className="hover:bg-slate-900/30">
+                <tr key={rIdx} className="hover:bg-slate-50 dark:hover:bg-slate-900/30">
                   {row.map((cell, cIdx) => (
-                    <td key={cIdx} className="px-3.5 py-2 text-slate-300">
+                    <td key={cIdx} className="px-3.5 py-2 text-slate-700 dark:text-slate-300">
                       <InlineText text={cell.trim()} />
                     </td>
                   ))}
@@ -169,7 +169,7 @@ const TextBlock = ({ text }) => {
     if (trimmed.startsWith('### ')) {
       flushList();
       elements.push(
-        <h4 key={i} className="text-base font-bold text-slate-100 mt-4 mb-1.5 tracking-tight">
+        <h4 key={i} className="text-base font-bold text-slate-900 dark:text-slate-100 mt-4 mb-1.5 tracking-tight">
           <InlineText text={trimmed.substring(4)} />
         </h4>
       );
@@ -178,7 +178,7 @@ const TextBlock = ({ text }) => {
     if (trimmed.startsWith('## ')) {
       flushList();
       elements.push(
-        <h3 key={i} className="text-lg font-bold text-slate-100 mt-4 mb-2 tracking-tight">
+        <h3 key={i} className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-4 mb-2 tracking-tight">
           <InlineText text={trimmed.substring(3)} />
         </h3>
       );
@@ -187,7 +187,7 @@ const TextBlock = ({ text }) => {
     if (trimmed.startsWith('# ')) {
       flushList();
       elements.push(
-        <h2 key={i} className="text-xl font-bold text-slate-100 mt-5 mb-2 tracking-tight">
+        <h2 key={i} className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-5 mb-2 tracking-tight">
           <InlineText text={trimmed.substring(2)} />
         </h2>
       );
@@ -242,14 +242,14 @@ const InlineText = ({ text }) => {
       {parts.map((part, idx) => {
         if (part.startsWith('**') && part.endsWith('**')) {
           return (
-            <strong key={idx} className="font-semibold text-slate-100">
+            <strong key={idx} className="font-semibold text-slate-900 dark:text-slate-100">
               {part.substring(2, part.length - 2)}
             </strong>
           );
         }
         if (part.startsWith('`') && part.endsWith('`')) {
           return (
-            <code key={idx} className="px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300 font-mono text-[12px] border border-slate-700">
+            <code key={idx} className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 font-mono text-[12px] border border-slate-200 dark:border-slate-700">
               {part.substring(1, part.length - 1)}
             </code>
           );

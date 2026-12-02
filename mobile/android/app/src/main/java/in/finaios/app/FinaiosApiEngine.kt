@@ -251,10 +251,15 @@ class FinaiosApiEngine(
                 return handleListConversations(db, userId)
             }
             if (sub.startsWith("/assistant/conversations/")) {
-                val id = sub.removePrefix("/assistant/conversations/")
+                val rest = sub.removePrefix("/assistant/conversations/")
+                if (rest.endsWith("/messages") && method == "GET") {
+                    val convId = rest.removeSuffix("/messages")
+                    return handleListConversationMessages(db, userId, convId)
+                }
                 return when (method) {
-                    "GET" -> handleGetConversation(db, userId, id)
-                    "DELETE" -> handleDeleteConversation(db, userId, id)
+                    "GET" -> handleGetConversation(db, userId, rest)
+                    "PATCH", "PUT" -> handleUpdateConversationTitle(db, userId, rest, parseJsonBody(bodyBytes))
+                    "DELETE" -> handleDeleteConversation(db, userId, rest)
                     else -> errorJson(405, "Method not allowed")
                 }
             }
@@ -1494,15 +1499,26 @@ class FinaiosApiEngine(
             prefs.provider != "auto" -> prefs.provider
             else -> "local"
         }
+        val effective = when {
+            prefs.apiKey.startsWith("AIza") || prefs.apiKey.startsWith("AQ.") -> "gemini"
+            prefs.apiKey.startsWith("sk-") -> "openai"
+            prefs.apiKey.isNotBlank() && prefs.provider != "auto" -> prefs.provider
+            else -> "local"
+        }
+        val configured = prefs.apiKey.isNotBlank()
         return jsonResponse(
             200,
             JSONObject()
-                .put("provider", prefs.provider)
-                .put("model", prefs.model)
-                .put("has_api_key", prefs.apiKey.isNotBlank())
+                .put("configured", configured)
+                .put("provider", effective)
+                .put("preferred_provider", prefs.provider)
+                .put("model", prefs.model.ifBlank { JSONObject.NULL })
                 .put("masked_key", FinaiosSecurity.maskApiKey(prefs.apiKey) ?: JSONObject.NULL)
-                .put("effective_provider", effective)
-                .put("mode", if (prefs.apiKey.isNotBlank()) "byok" else "local"),
+                .put("source", if (configured) "user" else "none")
+                .put("free_tokens_used", 0)
+                .put("free_tokens_limit", 0)
+                .put("free_tokens_remaining", 0)
+                .put("trial_exhausted", false),
         )
     }
 
@@ -1538,7 +1554,7 @@ class FinaiosApiEngine(
         val key = body.optString("api_key", "").ifBlank { saved.apiKey }.trim()
         val reqProvider = body.optString("provider", saved.provider).ifBlank { "auto" }
         val resolved = when {
-            reqProvider == "gemini" || (reqProvider == "auto" && key.startsWith("AIza")) -> "gemini"
+            reqProvider == "gemini" || (reqProvider == "auto" && (key.startsWith("AIza") || key.startsWith("AQ."))) -> "gemini"
             reqProvider == "openai" || (reqProvider == "auto" && key.startsWith("sk-")) -> "openai"
             key.isBlank() -> "local"
             else -> reqProvider
@@ -1549,8 +1565,8 @@ class FinaiosApiEngine(
                 JSONObject()
                     .put("ok", true)
                     .put("provider", "local")
-                    .put("model", "offline-ledger")
-                    .put("message", "Offline FinAIOS Assistant active (paste a Gemini or OpenAI API key anytime)."),
+                    .put("model", JSONObject.NULL)
+                    .put("detail", "Offline FinAIOS Assistant active (paste a Gemini or OpenAI API key anytime)."),
             )
         }
         val model = body.optString("model", saved.model).ifBlank {
@@ -1567,7 +1583,7 @@ class FinaiosApiEngine(
                     .put("provider", resolved)
                     .put("model", model)
                     .put("latency_ms", ms)
-                    .put("message", "Connected to $resolved ($model) in ${ms}ms."),
+                    .put("detail", "Connected cleanly to ${resolved.uppercase(Locale.US)} ($model) in ${ms}ms."),
             )
         } else {
             jsonResponse(
@@ -1576,7 +1592,7 @@ class FinaiosApiEngine(
                     .put("ok", false)
                     .put("provider", resolved)
                     .put("model", model)
-                    .put("message", res.exceptionOrNull()?.message ?: "Connection failed"),
+                    .put("detail", res.exceptionOrNull()?.message ?: "Connection failed"),
             )
         }
     }
@@ -1625,6 +1641,34 @@ class FinaiosApiEngine(
                     .put("messages", msgs),
             )
         }
+    }
+
+    private fun handleListConversationMessages(db: SQLiteDatabase, userId: String, convId: String): HttpResponseData {
+        db.rawQuery("SELECT id FROM ai_conversations WHERE id = ? AND user_id = ?", arrayOf(convId, userId)).use { c ->
+            if (!c.moveToFirst()) return errorJson(404, "Conversation not found")
+        }
+        val msgs = JSONArray()
+        db.rawQuery("SELECT id, role, content, created_at FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC", arrayOf(convId)).use { mc ->
+            while (mc.moveToNext()) {
+                msgs.put(
+                    JSONObject()
+                        .put("id", mc.getString(0))
+                        .put("conversation_id", convId)
+                        .put("role", mc.getString(1))
+                        .put("content", mc.getString(2))
+                        .put("created_at", mc.getString(3)),
+                )
+            }
+        }
+        return jsonResponse(200, msgs)
+    }
+
+    private fun handleUpdateConversationTitle(db: SQLiteDatabase, userId: String, convId: String, body: JSONObject): HttpResponseData {
+        val title = body.optString("title", "").trim()
+        if (title.isNotEmpty()) {
+            db.update("ai_conversations", ContentValues().apply { put("title", title); put("updated_at", nowIso()) }, "id = ? AND user_id = ?", arrayOf(convId, userId))
+        }
+        return handleGetConversation(db, userId, convId)
     }
 
     private fun handleDeleteConversation(db: SQLiteDatabase, userId: String, convId: String): HttpResponseData {
@@ -1688,7 +1732,7 @@ class FinaiosApiEngine(
 
         val prefs = loadAssistantPrefs(db, userId)
         val effective = when {
-            prefs.apiKey.startsWith("AIza") -> "gemini"
+            prefs.apiKey.startsWith("AIza") || prefs.apiKey.startsWith("AQ.") -> "gemini"
             prefs.apiKey.startsWith("sk-") -> "openai"
             prefs.provider in listOf("gemini", "openai") && prefs.apiKey.isNotBlank() -> prefs.provider
             else -> "local"
@@ -1729,10 +1773,15 @@ class FinaiosApiEngine(
             200,
             JSONObject()
                 .put("conversation_id", convId)
-                .put("reply", replyText)
-                .put("provider", usedProvider)
-                .put("model", usedModel)
-                .put("source", if (usedProvider == "local") "offline" else "byok"),
+                .put("message", replyText)
+                .put("tools_called", JSONArray())
+                .put("provider_used", usedProvider)
+                .put("key_source", if (usedProvider == "local") "none" else "user")
+                .put("free_tokens_used", 0)
+                .put("free_tokens_limit", 0)
+                .put("free_tokens_remaining", 0)
+                .put("trial_exhausted", false)
+                .put("created_at", nowIso()),
         )
     }
 

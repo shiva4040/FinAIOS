@@ -301,13 +301,13 @@ export const AIAssistantPage = () => {
             <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-100 font-sans flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans flex items-center gap-2">
               FinAIOS Financial Copilot
-              <Badge variant="indigo" size="sm">
+              <Badge variant="purple" size="sm">
                 Live DB
               </Badge>
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
               Natural language financial assistant connected to your authenticated ledger
             </p>
           </div>
@@ -316,7 +316,7 @@ export const AIAssistantPage = () => {
         <div className="flex items-center gap-2">
           {aiConfig && aiConfig.source !== 'user' && (
             <Badge
-              variant={aiConfig.trial_exhausted ? 'amber' : 'emerald'}
+              variant={aiConfig.trial_exhausted ? 'warning' : 'income'}
               size="sm"
               className="hidden sm:inline-flex"
             >
@@ -524,7 +524,7 @@ export const AIAssistantPage = () => {
                       className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-4 shadow-sm relative group ${
                         isUser
                           ? 'bg-indigo-600 text-white rounded-tr-none'
-                          : 'bg-slate-900/90 border border-slate-700/60 text-slate-200 rounded-tl-none'
+                          : 'bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/60 text-slate-800 dark:text-slate-200 rounded-tl-none'
                       }`}
                     >
                       {/* Tool Call Badges if Assistant */}
@@ -614,22 +614,28 @@ export const AIAssistantPage = () => {
           </div>
 
           {/* Bottom Chat Input Form */}
-          <div className="p-3 sm:p-4 border-t border-slate-200/80 dark:border-white/10 bg-slate-900/90 backdrop-blur-md shrink-0">
-            <div className="relative flex items-end gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSendMessage();
+            }}
+            className="p-3 sm:p-4 border-t border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md shrink-0"
+          >
+            <div className="flex items-end gap-2">
               <textarea
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask FinAIOS about income, expenses, cash runway, unpaid invoices... (Enter to send, Shift+Enter for newline)"
+                placeholder="Ask FinAIOS about income, expenses, or invoices..."
                 rows={1}
                 disabled={isSubmitting}
-                className="w-full resize-none max-h-32 min-h-[44px] py-2.5 pl-3.5 pr-12 rounded-xl glass-input text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
+                className="flex-1 resize-none max-h-32 min-h-[44px] py-2.5 px-3.5 rounded-xl glass-input text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
               />
 
               <button
-                onClick={() => handleSendMessage()}
+                type="submit"
                 disabled={!inputMessage.trim() || isSubmitting}
-                className="absolute right-2 bottom-2 p-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:hover:bg-indigo-600 text-white transition-all shadow-md"
+                className="h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:hover:bg-indigo-600 text-white transition-all shadow-md"
                 aria-label="Send message"
               >
                 <Send className="w-4 h-4" />
@@ -638,7 +644,7 @@ export const AIAssistantPage = () => {
             <p className="text-[10px] text-slate-500 mt-1.5 text-center">
               FinAIOS verifies all figures with SQL tool-calling against your active enterprise ledger.
             </p>
-          </div>
+          </form>
         </GlassCard>
       </div>
 

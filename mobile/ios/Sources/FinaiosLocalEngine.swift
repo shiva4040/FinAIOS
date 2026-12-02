@@ -502,11 +502,22 @@ final class FinaiosApiEngine {
             return json(200, rows)
         }
         if sub.hasPrefix("/assistant/conversations/") {
-            let cid = String(sub.dropFirst("/assistant/conversations/".count))
+            let rest = String(sub.dropFirst("/assistant/conversations/".count))
+            if rest.hasSuffix("/messages") && method == "GET" {
+                let cid = String(rest.dropLast("/messages".count))
+                let msgs = query("SELECT id, conversation_id, role, content, created_at FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC", [cid]).map { r -> [String: Any] in
+                    ["id": r["id"] ?? "", "conversation_id": r["conversation_id"] ?? cid, "role": r["role"] ?? "assistant", "content": r["content"] ?? "", "created_at": r["created_at"] ?? ""]
+                }
+                return json(200, msgs)
+            }
+            let cid = rest
             if method == "DELETE" {
                 exec("DELETE FROM ai_messages WHERE conversation_id = ?", [cid])
                 exec("DELETE FROM ai_conversations WHERE id = ? AND user_id = ?", [cid, userId])
                 return json(200, ["deleted": true])
+            }
+            if (method == "PATCH" || method == "PUT"), let t = jsonBody["title"] as? String {
+                exec("UPDATE ai_conversations SET title = ?, updated_at = ? WHERE id = ? AND user_id = ?", [t, nowIso(), cid, userId])
             }
             if let conv = query("SELECT id, title, created_at, updated_at FROM ai_conversations WHERE id = ? AND user_id = ?", [cid, userId]).first {
                 let msgs = query("SELECT id, role, content, created_at FROM ai_messages WHERE conversation_id = ? ORDER BY created_at ASC", [cid])
@@ -876,14 +887,21 @@ final class FinaiosApiEngine {
         let provider = p["ai_provider"] as? String ?? "auto"
         let model = p["ai_model"] as? String ?? ""
         let key = p["ai_api_key"] as? String ?? ""
-        let eff = key.hasPrefix("AIza") ? "gemini" : (key.hasPrefix("sk-") ? "openai" : (provider == "auto" ? "local" : provider))
+        let eff = (key.hasPrefix("AIza") || key.hasPrefix("AQ.")) ? "gemini" : (key.hasPrefix("sk-") ? "openai" : ((provider != "auto" && !key.isEmpty) ? provider : "local"))
+        let configured = !key.isEmpty
+        let modelVal: Any = model.isEmpty ? NSNull() : model
+        let maskedVal: Any = FinaiosCrypto.maskApiKey(key) ?? NSNull()
         return json(200, [
-            "provider": provider,
-            "model": model,
-            "has_api_key": !key.isEmpty,
-            "masked_key": FinaiosCrypto.maskApiKey(key) ?? NSNull(),
-            "effective_provider": eff,
-            "mode": key.isEmpty ? "local" : "byok",
+            "configured": configured,
+            "provider": eff,
+            "preferred_provider": provider,
+            "model": modelVal,
+            "masked_key": maskedVal,
+            "source": configured ? "user" : "none",
+            "free_tokens_used": 0,
+            "free_tokens_limit": 0,
+            "free_tokens_remaining": 0,
+            "trial_exhausted": false,
         ])
     }
 
@@ -891,17 +909,17 @@ final class FinaiosApiEngine {
         let p = query("SELECT ai_provider, ai_model, ai_api_key FROM user_preferences WHERE user_id = ?", [userId]).first ?? [:]
         let key = ((body["api_key"] as? String ?? "").isEmpty ? (p["ai_api_key"] as? String ?? "") : (body["api_key"] as? String ?? "")).trimmingCharacters(in: .whitespaces)
         if key.isEmpty {
-            return json(200, ["ok": true, "provider": "local", "model": "offline-ledger", "message": "Offline FinAIOS Assistant active."])
+            return json(200, ["ok": true, "provider": "local", "detail": "Offline FinAIOS Assistant active."])
         }
         let reqProv = body["provider"] as? String ?? p["ai_provider"] as? String ?? "auto"
-        let resolved = (reqProv == "gemini" || (reqProv == "auto" && key.hasPrefix("AIza"))) ? "gemini" : "openai"
+        let resolved = (reqProv == "gemini" || (reqProv == "auto" && (key.hasPrefix("AIza") || key.hasPrefix("AQ.")))) ? "gemini" : "openai"
         let model = (body["model"] as? String ?? "").isEmpty ? (resolved == "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini") : (body["model"] as? String ?? "gpt-4o-mini")
         let res = callExternalLlm(provider: resolved, model: model, apiKey: key, system: "Reply with OK.", user: "Ping")
         switch res {
         case .success:
-            return json(200, ["ok": true, "provider": resolved, "model": model, "message": "Connected to \(resolved) (\(model))."])
+            return json(200, ["ok": true, "provider": resolved, "model": model, "detail": "Connected cleanly to \(resolved.uppercased()) (\(model))."])
         case .failure(let err):
-            return json(200, ["ok": false, "provider": resolved, "model": model, "message": err.localizedDescription])
+            return json(200, ["ok": false, "provider": resolved, "model": model, "detail": err.localizedDescription])
         }
     }
 
@@ -926,15 +944,14 @@ final class FinaiosApiEngine {
         let key = p["ai_api_key"] as? String ?? ""
         let prov = p["ai_provider"] as? String ?? "auto"
         var usedProv = "local"
-        var usedModel = "offline-ledger"
         var reply = ""
 
         if !key.isEmpty {
-            let eff = key.hasPrefix("AIza") ? "gemini" : (key.hasPrefix("sk-") ? "openai" : (prov == "auto" ? "gemini" : prov))
+            let eff = (key.hasPrefix("AIza") || key.hasPrefix("AQ.")) ? "gemini" : (key.hasPrefix("sk-") ? "openai" : (prov == "auto" ? "gemini" : prov))
             let mdl = (p["ai_model"] as? String ?? "").isEmpty ? (eff == "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini") : (p["ai_model"] as? String ?? "gpt-4o-mini")
             let sysPrompt = String(format: "FinAIOS iOS Ledger (%@): Income %.2f, Expenses %.2f, Net %.2f, Unpaid Invoices %.2f.", cur, inc, exp, inc - exp, due)
             if case .success(let text) = callExternalLlm(provider: eff, model: mdl, apiKey: key, system: sysPrompt, user: msg) {
-                usedProv = eff; usedModel = mdl; reply = text
+                usedProv = eff; reply = text
             }
         }
         if reply.isEmpty {
@@ -942,7 +959,18 @@ final class FinaiosApiEngine {
         }
         exec("INSERT INTO ai_messages (id, conversation_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, ?)",
              [UUID().uuidString, convId, reply, nowIso()])
-        return json(200, ["conversation_id": convId, "reply": reply, "provider": usedProv, "model": usedModel, "source": usedProv == "local" ? "offline" : "byok"])
+        return json(200, [
+            "conversation_id": convId,
+            "message": reply,
+            "tools_called": [Any](),
+            "provider_used": usedProv,
+            "key_source": usedProv == "local" ? "none" : "user",
+            "free_tokens_used": 0,
+            "free_tokens_limit": 0,
+            "free_tokens_remaining": 0,
+            "trial_exhausted": false,
+            "created_at": nowIso(),
+        ])
     }
 
     private func callExternalLlm(provider: String, model: String, apiKey: String, system: String, user: String) -> Result<String, Error> {

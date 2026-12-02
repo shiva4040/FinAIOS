@@ -168,7 +168,7 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
         </div>
 
         {config && (
-          <Badge variant={config.configured ? 'emerald' : 'slate'} size="sm" className="self-start sm:self-center">
+          <Badge variant={config.configured ? 'income' : 'neutral'} size="sm" className="self-start sm:self-center">
             {config.configured
               ? `${config.provider.toUpperCase()} • ${config.source === 'user' ? 'Personal Key' : 'Free Starter Trial'}`
               : 'Local SQL Engine'}

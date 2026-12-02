@@ -207,6 +207,10 @@ class FinancialAssistant:
         elif self.client:
             try:
                 assistant_reply, tools_called, tokens_spent = await self._run_openai_flow(past_messages, currency)
+                assistant_reply = (assistant_reply or "").strip()
+                if not assistant_reply:
+                    assistant_reply, det_tools = await self._run_deterministic_flow(message, currency)
+                    tools_called = tools_called or det_tools
                 provider_used = self.active_provider
                 if self.key_source == "environment" and tokens_spent > 0:
                     pref.ai_free_tokens_used = self.free_tokens_used + tokens_spent
