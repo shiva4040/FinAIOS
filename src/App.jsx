@@ -7,6 +7,7 @@ import { ToastProvider } from './context/ToastContext';
 
 // Layout
 import { AppLayout } from './components/layout/AppLayout';
+import { DesktopTitleBar } from './components/layout/DesktopTitleBar';
 
 // Route-level lazy code splitting for fast initial load across desktop & mobile
 const LandingPage = lazy(() =>
@@ -100,6 +101,7 @@ export function App() {
         <AuthProvider>
           <FinanceProvider>
             <BrowserRouter>
+              <DesktopTitleBar />
               <Suspense fallback={<RouteLoader />}>
                 <Routes>
                   {/* Public Project Info & Download Page (inside Desktop Software, jump straight into app) */}

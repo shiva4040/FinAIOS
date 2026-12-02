@@ -5,7 +5,9 @@ Bundles FastAPI backend + Alembic migrations + built React frontend (dist/),
 stores encrypted workspace data cleanly in ~/.finai/, and launches a zero-terminal
 native desktop application window powered by the OS webview runtime.
 """
+import json
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -183,6 +185,161 @@ def _open_fallback_window(url: str) -> None:
         pass
 
 
+DEFAULT_WINDOW_PREFS = {
+    "launch_mode": "fullscreen",
+    "frameless": True,
+    "ui_skin": "auto",
+    "density": "comfortable",
+}
+
+
+def detect_host_system() -> dict:
+    raw = sys.platform.lower()
+    if raw.startswith("win"):
+        host_os = "windows"
+        label = "Windows"
+        desktop_env = "Windows DWM"
+    elif raw == "darwin":
+        host_os = "macos"
+        label = "macOS"
+        desktop_env = "Apple Aqua"
+    else:
+        host_os = "linux"
+        label = "Linux"
+        desktop_env = os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or "Linux Desktop"
+
+    return {
+        "os": host_os,
+        "platform_label": label,
+        "release": platform.release(),
+        "arch": platform.machine(),
+        "desktop_env": desktop_env,
+    }
+
+
+def load_window_preferences(data_dir: Path) -> dict:
+    prefs = dict(DEFAULT_WINDOW_PREFS)
+    prefs_file = data_dir / "window.json"
+    if prefs_file.is_file():
+        try:
+            loaded = json.loads(prefs_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                if loaded.get("launch_mode") in {"fullscreen", "maximized", "windowed"}:
+                    prefs["launch_mode"] = loaded["launch_mode"]
+                if isinstance(loaded.get("frameless"), bool):
+                    prefs["frameless"] = loaded["frameless"]
+                if loaded.get("ui_skin") in {"auto", "windows", "macos", "linux"}:
+                    prefs["ui_skin"] = loaded["ui_skin"]
+                if loaded.get("density") in {"compact", "comfortable", "spacious"}:
+                    prefs["density"] = loaded["density"]
+        except Exception:
+            pass
+    return prefs
+
+
+def save_window_preferences(data_dir: Path, patch: dict) -> dict:
+    prefs = load_window_preferences(data_dir)
+    if isinstance(patch, dict):
+        if patch.get("launch_mode") in {"fullscreen", "maximized", "windowed"}:
+            prefs["launch_mode"] = patch["launch_mode"]
+        if isinstance(patch.get("frameless"), bool):
+            prefs["frameless"] = patch["frameless"]
+        if patch.get("ui_skin") in {"auto", "windows", "macos", "linux"}:
+            prefs["ui_skin"] = patch["ui_skin"]
+        if patch.get("density") in {"compact", "comfortable", "spacious"}:
+            prefs["density"] = patch["density"]
+    prefs_file = data_dir / "window.json"
+    prefs_file.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
+    _harden_posix_permissions(prefs_file, 0o600)
+    return prefs
+
+
+class DesktopBridge:
+    """Native OS integration & borderless/fullscreen window controls for FinAIOS."""
+
+    def __init__(self, data_dir: Path, prefs: dict):
+        self._data_dir = data_dir
+        self._prefs = dict(prefs)
+        self._system = detect_host_system()
+        self._window = None
+        self._is_fullscreen = prefs.get("launch_mode") == "fullscreen"
+        self._is_maximized = prefs.get("launch_mode") == "maximized"
+
+    def attach_window(self, window) -> None:
+        self._window = window
+
+    def get_system_profile(self) -> dict:
+        return {
+            **self._system,
+            **self._prefs,
+            "is_fullscreen": self._is_fullscreen,
+            "is_maximized": self._is_maximized,
+            "is_native_shell": True,
+        }
+
+    def toggle_fullscreen(self) -> dict:
+        if self._window is not None:
+            try:
+                self._window.toggle_fullscreen()
+                self._is_fullscreen = not self._is_fullscreen
+            except Exception:
+                pass
+        return self.get_system_profile()
+
+    def set_fullscreen(self, enabled: bool) -> dict:
+        want = bool(enabled)
+        if self._window is not None and want != self._is_fullscreen:
+            try:
+                self._window.toggle_fullscreen()
+                self._is_fullscreen = want
+            except Exception:
+                pass
+        return self.get_system_profile()
+
+    def minimize(self) -> bool:
+        if self._window is not None:
+            try:
+                self._window.minimize()
+                return True
+            except Exception:
+                pass
+        return False
+
+    def toggle_maximize(self) -> dict:
+        if self._window is not None:
+            try:
+                if self._is_fullscreen:
+                    self._window.toggle_fullscreen()
+                    self._is_fullscreen = False
+                elif self._is_maximized:
+                    self._window.restore()
+                    self._is_maximized = False
+                else:
+                    self._window.maximize()
+                    self._is_maximized = True
+            except Exception:
+                pass
+        return self.get_system_profile()
+
+    def close(self) -> bool:
+        if self._window is not None:
+            try:
+                self._window.destroy()
+                return True
+            except Exception:
+                pass
+        return False
+
+    def update_window_preferences(self, patch: dict) -> dict:
+        self._prefs = save_window_preferences(self._data_dir, patch or {})
+        if isinstance(patch, dict) and "launch_mode" in patch:
+            if patch["launch_mode"] == "fullscreen":
+                return self.set_fullscreen(True)
+            if self._is_fullscreen:
+                self.set_fullscreen(False)
+        return self.get_system_profile()
+
+
 def main() -> None:
     bundle_root = get_bundle_root()
     backend_dir = bundle_root / "backend"
@@ -225,18 +382,29 @@ def main() -> None:
     server_thread.start()
     _wait_until_server_ready(base_url, timeout=20.0)
 
+    win_prefs = load_window_preferences(data_dir)
+    bridge = DesktopBridge(data_dir, win_prefs)
+    launch_mode = win_prefs.get("launch_mode", "fullscreen")
+    use_frameless = bool(win_prefs.get("frameless", True))
+
     launched_native = False
     try:
         import webview
 
-        webview.create_window(
+        window = webview.create_window(
             "FinAIOS",
             url=app_url,
-            width=1280,
-            height=820,
+            width=1366,
+            height=860,
             min_size=(960, 640),
-            background_color="#ffffff",
+            frameless=use_frameless,
+            easy_drag=False,
+            fullscreen=(launch_mode == "fullscreen"),
+            maximized=(launch_mode == "maximized"),
+            js_api=bridge,
+            background_color="#0f172a",
         )
+        bridge.attach_window(window)
         webview.start()
         launched_native = True
     except Exception as exc:

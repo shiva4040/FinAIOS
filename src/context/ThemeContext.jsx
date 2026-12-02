@@ -1,4 +1,12 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  detectClientOS,
+  isDesktopShellEnvironment,
+  loadSystemPrefs,
+  OS_PROFILES,
+  resolveEffectiveSkin,
+  saveSystemPrefs,
+} from '../utils/systemProfile';
 
 const ThemeContext = createContext();
 
@@ -7,31 +15,70 @@ function getSystemDarkPreference() {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-function isRunningInDesktopShell() {
-  if (typeof window === 'undefined') return false;
-  try {
-    if (window.pywebview) return true;
-    if (window.location.search.includes('desktop=1')) return true;
-    return sessionStorage.getItem('finaios_desktop') === '1';
-  } catch {
-    return false;
-  }
-}
-
 export const ThemeProvider = ({ children }) => {
+  const isDesktopApp = isDesktopShellEnvironment();
+
   const [theme, setTheme] = useState(() => {
     try {
       const stored = localStorage.getItem('finai_theme');
       if (stored === 'light' || stored === 'dark' || stored === 'system') {
         return stored;
       }
-      return isRunningInDesktopShell() ? 'system' : 'light';
+      return isDesktopApp ? 'system' : 'light';
     } catch {
       return 'light';
     }
   });
 
   const [systemDark, setSystemDark] = useState(() => getSystemDarkPreference());
+  const [systemPrefs, setSystemPrefs] = useState(() => loadSystemPrefs());
+  const [isFullscreen, setIsFullscreen] = useState(() => loadSystemPrefs().launch_mode === 'fullscreen');
+  const [systemProfile, setSystemProfile] = useState(() => {
+    const detectedOs = detectClientOS();
+    const meta = OS_PROFILES[detectedOs] || OS_PROFILES.windows;
+    return {
+      os: detectedOs,
+      platform_label: meta.label,
+      desktop_env: meta.subtitle,
+      is_native_shell: false,
+    };
+  });
+
+  useEffect(() => {
+    let active = true;
+    const hydrateFromNativeBridge = async () => {
+      try {
+        const api = window.pywebview?.api;
+        if (!api?.get_system_profile) return;
+        const prof = await api.get_system_profile();
+        if (!active || !prof) return;
+        setSystemProfile((prev) => ({ ...prev, ...prof, is_native_shell: true }));
+        if (typeof prof.is_fullscreen === 'boolean') {
+          setIsFullscreen(prof.is_fullscreen);
+        }
+        setSystemPrefs((prev) => {
+          const merged = {
+            ...prev,
+            ...(prof.launch_mode ? { launch_mode: prof.launch_mode } : {}),
+            ...(typeof prof.frameless === 'boolean' ? { frameless: prof.frameless } : {}),
+            ...(prof.ui_skin ? { ui_skin: prof.ui_skin } : {}),
+            ...(prof.density ? { density: prof.density } : {}),
+          };
+          saveSystemPrefs(merged);
+          return merged;
+        });
+      } catch {
+        // Ignore bridge timing errors
+      }
+    };
+
+    hydrateFromNativeBridge();
+    window.addEventListener('pywebviewready', hydrateFromNativeBridge);
+    return () => {
+      active = false;
+      window.removeEventListener('pywebviewready', hydrateFromNativeBridge);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return undefined;
@@ -45,22 +92,116 @@ export const ThemeProvider = ({ children }) => {
     return () => mq.removeListener(onChange);
   }, []);
 
+  useEffect(() => {
+    const syncDocFullscreen = () => {
+      if (!window.pywebview?.api) {
+        setIsFullscreen(Boolean(document.fullscreenElement));
+      }
+    };
+    document.addEventListener('fullscreenchange', syncDocFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncDocFullscreen);
+  }, []);
+
   const resolvedTheme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
+  const effectiveSkin = resolveEffectiveSkin(systemProfile.os, systemPrefs.ui_skin);
 
   useEffect(() => {
     try {
       localStorage.setItem('finai_theme', theme);
+      const root = document.documentElement;
       if (resolvedTheme === 'dark') {
-        document.documentElement.classList.add('dark');
-        document.documentElement.classList.remove('light');
+        root.classList.add('dark');
+        root.classList.remove('light');
       } else {
-        document.documentElement.classList.remove('dark');
-        document.documentElement.classList.add('light');
+        root.classList.remove('dark');
+        root.classList.add('light');
       }
+      root.dataset.os = systemProfile.os;
+      root.dataset.skin = effectiveSkin;
+      root.dataset.density = systemPrefs.density;
+      root.dataset.borderless = String(Boolean(systemPrefs.frameless));
+      root.dataset.fullscreen = String(Boolean(isFullscreen));
     } catch (e) {
       console.error(e);
     }
-  }, [theme, resolvedTheme]);
+  }, [theme, resolvedTheme, systemProfile.os, effectiveSkin, systemPrefs.density, systemPrefs.frameless, isFullscreen]);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      const api = window.pywebview?.api;
+      if (api?.toggle_fullscreen) {
+        const res = await api.toggle_fullscreen();
+        if (typeof res?.is_fullscreen === 'boolean') {
+          setIsFullscreen(res.is_fullscreen);
+        } else {
+          setIsFullscreen((v) => !v);
+        }
+        return;
+      }
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+        setIsFullscreen(true);
+      }
+    } catch {
+      setIsFullscreen((v) => !v);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const isMacFs = (e.metaKey && e.ctrlKey && e.key.toLowerCase() === 'f');
+      if (e.key === 'F11' || isMacFs) {
+        e.preventDefault();
+        toggleFullscreen();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [toggleFullscreen]);
+
+  const updateSystemPrefs = useCallback(async (patch) => {
+    let updated = null;
+    setSystemPrefs((prev) => {
+      updated = { ...prev, ...patch };
+      saveSystemPrefs(updated);
+      return updated;
+    });
+    if (patch?.launch_mode === 'fullscreen') setIsFullscreen(true);
+    if (patch?.launch_mode && patch.launch_mode !== 'fullscreen') setIsFullscreen(false);
+    try {
+      const api = window.pywebview?.api;
+      if (api?.update_window_preferences && updated) {
+        const res = await api.update_window_preferences(updated);
+        if (typeof res?.is_fullscreen === 'boolean') {
+          setIsFullscreen(res.is_fullscreen);
+        }
+      }
+    } catch {
+      // ignore if outside pywebview
+    }
+  }, []);
+
+  const minimizeWindow = useCallback(() => {
+    window.pywebview?.api?.minimize?.();
+  }, []);
+
+  const toggleMaximizeWindow = useCallback(async () => {
+    const res = await window.pywebview?.api?.toggle_maximize?.();
+    if (typeof res?.is_fullscreen === 'boolean') {
+      setIsFullscreen(res.is_fullscreen);
+    }
+  }, []);
+
+  const closeWindow = useCallback(() => {
+    if (window.pywebview?.api?.close) {
+      window.pywebview.api.close();
+    } else {
+      window.close();
+    }
+  }, []);
 
   const toggleTheme = () => {
     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
@@ -74,6 +215,16 @@ export const ThemeProvider = ({ children }) => {
         setTheme,
         toggleTheme,
         isDark: resolvedTheme === 'dark',
+        isDesktopApp,
+        systemProfile,
+        systemPrefs,
+        effectiveSkin,
+        isFullscreen,
+        updateSystemPrefs,
+        toggleFullscreen,
+        minimizeWindow,
+        toggleMaximizeWindow,
+        closeWindow,
       }}
     >
       {children}

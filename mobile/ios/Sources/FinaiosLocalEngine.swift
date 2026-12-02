@@ -605,7 +605,12 @@ final class FinaiosApiEngine {
         }
         if sub == "/trends" && method == "GET" {
             let rows = query("SELECT substr(transaction_date,1,7) as ym, SUM(amount) as total_amt FROM transactions WHERE user_id = ? AND type = ? AND is_deleted = 0 GROUP BY ym ORDER BY ym ASC LIMIT 12", [userId, type])
-            return json(200, rows.map { ["month": $0["ym"] ?? "", "label": $0["ym"] ?? "", "amount": $0["total_amt"] ?? 0.0, "total": $0["total_amt"] ?? 0.0] })
+            let payload: [[String: Any]] = rows.map { r in
+                let ym = (r["ym"] as? String) ?? ""
+                let amt = (r["total_amt"] as? Double) ?? 0.0
+                return ["month": ym, "label": ym, "amount": amt, "total": amt]
+            }
+            return json(200, payload)
         }
         return errorJson(404, "Not found")
     }

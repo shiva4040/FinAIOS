@@ -469,3 +469,36 @@ html.light ::-webkit-scrollbar-thumb:hover {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* =========================================================================
+   CROSS-OS ADAPTIVE SKINS & DISPLAY DENSITY (Windows / macOS / Linux)
+   ========================================================================= */
+html[data-skin="macos"] body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", sans-serif;
+}
+html[data-skin="macos"] .glass-card {
+  border-radius: 1.15rem;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+html[data-skin="windows"] body {
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
+html[data-skin="windows"] .glass-card {
+  border-radius: 0.75rem;
+}
+
+html[data-skin="linux"] body {
+  font-family: "Cantarell", "Ubuntu", "Inter", system-ui, sans-serif;
+}
+html[data-skin="linux"] .glass-card {
+  border-radius: 0.9rem;
+}
+
+html[data-density="compact"] {
+  font-size: 14px;
+}
+html[data-density="spacious"] {
+  font-size: 16.5px;
+}

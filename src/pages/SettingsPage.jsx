@@ -21,13 +21,25 @@ import {
   Sun,
   Monitor,
   Sparkles,
+  Maximize2,
+  Minimize2,
+  Laptop,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, updateProfile } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const {
+    theme,
+    setTheme,
+    systemProfile,
+    systemPrefs,
+    effectiveSkin,
+    isFullscreen,
+    updateSystemPrefs,
+    toggleFullscreen,
+  } = useTheme();
   const { currency, setCurrency, userSettings, setUserSettings } = useFinance();
   const { showToast } = useToast();
 
@@ -476,6 +488,170 @@ export const SettingsPage = () => {
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 Clean off-white translucency with frosted glass panels and high readability.
               </p>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-200/70 dark:border-white/10 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Laptop className="w-4 h-4 text-indigo-400" />
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Adaptive Machine &amp; Borderless Window
+                  </h4>
+                  <Badge variant="emerald" size="sm">
+                    {systemProfile.platform_label}
+                  </Badge>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Adapts window chrome, fullscreen behavior, and layout styling to your host OS ({systemProfile.desktop_env || systemProfile.platform_label}).
+                </p>
+              </div>
+              <Button variant="secondary" size="sm" onClick={toggleFullscreen}>
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="w-3.5 h-3.5 mr-1.5" />
+                    Exit Fullscreen
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="w-3.5 h-3.5 mr-1.5" />
+                    Enter Fullscreen
+                  </>
+                )}
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+                  Window Launch Mode
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'fullscreen', label: 'Fullscreen' },
+                    { id: 'maximized', label: 'Maximized' },
+                    { id: 'windowed', label: 'Windowed' },
+                  ].map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => {
+                        updateSystemPrefs({ launch_mode: mode.id });
+                        showToast({
+                          title: 'Window Mode Updated',
+                          message: `Set desktop screen mode to ${mode.label}.`,
+                          type: 'success',
+                        });
+                      }}
+                      className={`px-2.5 py-2 rounded-xl text-xs font-medium border transition-all ${
+                        systemPrefs.launch_mode === mode.id
+                          ? 'bg-indigo-600/20 border-indigo-500 text-indigo-600 dark:text-white'
+                          : 'glass-subtle text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+                  Window Border Style
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !systemPrefs.frameless;
+                    updateSystemPrefs({ frameless: next });
+                    showToast({
+                      title: 'Frame Mode Saved',
+                      message: next
+                        ? 'Borderless software mode enabled (applies cleanly on next launch).'
+                        : 'Standard OS window titlebar selected (applies cleanly on next launch).',
+                      type: 'info',
+                    });
+                  }}
+                  className="w-full p-2.5 rounded-xl glass-subtle flex items-center justify-between text-xs border hover:border-indigo-500/40 transition-all"
+                >
+                  <span className="font-medium text-slate-800 dark:text-slate-200">
+                    {systemPrefs.frameless ? 'Borderless Software (No OS Bar)' : 'Standard OS Frame'}
+                  </span>
+                  <Badge variant={systemPrefs.frameless ? 'emerald' : 'neutral'} size="sm">
+                    {systemPrefs.frameless ? 'Borderless' : 'Framed'}
+                  </Badge>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+                  OS UI Skin ({effectiveSkin})
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'auto', label: `Auto (${systemProfile.platform_label})` },
+                    { id: 'windows', label: 'Windows Fluent' },
+                    { id: 'macos', label: 'macOS Vibrancy' },
+                    { id: 'linux', label: 'Linux GTK' },
+                  ].map((skin) => (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      onClick={() => {
+                        updateSystemPrefs({ ui_skin: skin.id });
+                        showToast({
+                          title: 'OS Skin Applied',
+                          message: `Interface adapted to ${skin.label}.`,
+                          type: 'success',
+                        });
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-medium border text-left transition-all ${
+                        systemPrefs.ui_skin === skin.id
+                          ? 'bg-indigo-600/20 border-indigo-500 text-indigo-600 dark:text-white'
+                          : 'glass-subtle text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {skin.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
+                  Screen Layout Density
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'compact', label: 'Compact' },
+                    { id: 'comfortable', label: 'Balanced' },
+                    { id: 'spacious', label: 'Spacious' },
+                  ].map((dens) => (
+                    <button
+                      key={dens.id}
+                      type="button"
+                      onClick={() => {
+                        updateSystemPrefs({ density: dens.id });
+                        showToast({
+                          title: 'Density Updated',
+                          message: `Layout scaled to ${dens.label}.`,
+                          type: 'success',
+                        });
+                      }}
+                      className={`px-2.5 py-2 rounded-xl text-xs font-medium border transition-all ${
+                        systemPrefs.density === dens.id
+                          ? 'bg-indigo-600/20 border-indigo-500 text-indigo-600 dark:text-white'
+                          : 'glass-subtle text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      {dens.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </GlassCard>
