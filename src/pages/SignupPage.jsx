@@ -74,7 +74,7 @@ export const SignupPage = () => {
       });
       showToast({
         title: 'Account Created',
-        message: 'Welcome to FinAI! Your workspace is ready.',
+        message: 'Welcome to FinAIOS! Your workspace is ready.',
         type: 'success',
       });
       navigate('/dashboard');
@@ -102,7 +102,7 @@ export const SignupPage = () => {
             <Sparkles className="w-6 h-6 text-indigo-100" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-100 font-sans">
-            Start with Fin<span className="text-indigo-400">AI</span>
+            Start with Fin<span className="text-indigo-400">AIOS</span>
           </h1>
           <p className="text-xs text-slate-400 mt-1">
             Create your account to launch a fresh financial workspace

@@ -166,7 +166,6 @@ npm run build
 
 ## Project Credits & License
 
-- **Owner:** Satyam Chaurasia
 - **Lead Developer, Builder & Provider:** Shiva
 
-MIT License © 2026 Satyam Chaurasia & Shiva.
+MIT License © 2026 FinAIOS.

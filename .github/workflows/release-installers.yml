@@ -41,7 +41,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt pyinstaller
       - run: |
-          python -m PyInstaller --noconfirm --onefile --name FinAI-Windows-x64 `
+          python -m PyInstaller --noconfirm --onefile --name FinAIOS-Windows-x64 `
             --paths backend `
             --add-data "dist;dist" `
             --add-data "backend/migrations;backend/migrations" `
@@ -51,12 +51,19 @@ jobs:
             --collect-submodules aiosqlite `
             --collect-submodules argon2 `
             --collect-submodules reportlab `
+            --hidden-import greenlet `
+            --hidden-import sqlalchemy.dialects.sqlite.aiosqlite `
+            --hidden-import pydantic_settings `
+            --exclude-module pytest `
+            --exclude-module tkinter `
             desktop_entry.py
         shell: pwsh
+      - name: Smoke test compiled Windows .exe
+        run: python scripts/smoke_test_binary.py dist/FinAIOS-Windows-x64.exe 8018
       - uses: actions/upload-artifact@v4
         with:
           name: installer-windows
-          path: dist/FinAI-Windows-x64.exe
+          path: dist/FinAIOS-Windows-x64.exe
 
   build-linux:
     needs: build-frontend
@@ -73,7 +80,7 @@ jobs:
       - run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt pyinstaller
-          python -m PyInstaller --noconfirm --onefile --name finai \
+          python -m PyInstaller --noconfirm --onefile --name finaios \
             --paths backend \
             --add-data "dist:dist" \
             --add-data "backend/migrations:backend/migrations" \
@@ -83,38 +90,46 @@ jobs:
             --collect-submodules aiosqlite \
             --collect-submodules argon2 \
             --collect-submodules reportlab \
+            --hidden-import greenlet \
+            --hidden-import sqlalchemy.dialects.sqlite.aiosqlite \
+            --hidden-import pydantic_settings \
+            --exclude-module pytest \
+            --exclude-module tkinter \
             desktop_entry.py
 
           mkdir -p release-linux
-          tar -czf release-linux/FinAI-Linux-x64.tar.gz -C dist finai
+          tar -czf release-linux/FinAIOS-Linux-x64.tar.gz -C dist finaios
 
           mkdir -p pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications
-          cp dist/finai pkg/usr/local/bin/finai
-          chmod 755 pkg/usr/local/bin/finai
+          cp dist/finaios pkg/usr/local/bin/finaios
+          chmod 755 pkg/usr/local/bin/finaios
           python3 - << 'PYEOF'
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
-              "Package: finai\n"
+              "Package: finaios\n"
               "Version: 1.0.0\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
-              "Maintainer: Shiva <shiva@finai.local>\n"
-              "Description: FinAI - AI-Powered Financial Management Software (Owner: Satyam Chaurasia)\n",
+              "Maintainer: Shiva <shiva@shiva404.in>\n"
+              "Description: FinAIOS - AI-Powered Financial Operating System\n",
               encoding="utf-8",
           )
-          Path("pkg/usr/share/applications/finai.desktop").write_text(
+          Path("pkg/usr/share/applications/finaios.desktop").write_text(
               "[Desktop Entry]\n"
-              "Name=FinAI\n"
-              "Comment=AI-Powered Financial Management System\n"
-              "Exec=/usr/local/bin/finai\n"
+              "Name=FinAIOS\n"
+              "Comment=AI-Powered Financial Operating System\n"
+              "Exec=/usr/local/bin/finaios\n"
               "Terminal=true\n"
               "Type=Application\n"
               "Categories=Office;Finance;\n",
               encoding="utf-8",
           )
           PYEOF
-          dpkg-deb --build pkg release-linux/FinAI-Linux-x64.deb
+          dpkg-deb --build pkg release-linux/FinAIOS-Linux-x64.deb
+          sudo dpkg -i release-linux/FinAIOS-Linux-x64.deb
+          which finaios
+          python3 scripts/smoke_test_binary.py /usr/local/bin/finaios 8019
       - uses: actions/upload-artifact@v4
         with:
           name: installer-linux
@@ -135,7 +150,7 @@ jobs:
       - run: |
           python3 -m pip install --upgrade pip
           pip3 install -r backend/requirements.txt pyinstaller
-          python3 -m PyInstaller --noconfirm --onedir --windowed --name FinAI \
+          python3 -m PyInstaller --noconfirm --onedir --windowed --name FinAIOS \
             --paths backend \
             --add-data "dist:dist" \
             --add-data "backend/migrations:backend/migrations" \
@@ -145,16 +160,21 @@ jobs:
             --collect-submodules aiosqlite \
             --collect-submodules argon2 \
             --collect-submodules reportlab \
+            --hidden-import greenlet \
+            --hidden-import sqlalchemy.dialects.sqlite.aiosqlite \
+            --hidden-import pydantic_settings \
+            --exclude-module pytest \
+            --exclude-module tkinter \
             desktop_entry.py
 
           mkdir -p dmg_stage release-macos
-          cp -R dist/FinAI.app dmg_stage/
+          cp -R dist/FinAIOS.app dmg_stage/
           ln -s /Applications dmg_stage/Applications
-          hdiutil create -volname "FinAI" -srcfolder dmg_stage -ov -format UDZO release-macos/FinAI-macOS.dmg
+          hdiutil create -volname "FinAIOS" -srcfolder dmg_stage -ov -format UDZO release-macos/FinAIOS-macOS.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: installer-macos
-          path: release-macos/FinAI-macOS.dmg
+          path: release-macos/FinAIOS-macOS.dmg
 
   publish-release:
     needs: [build-windows, build-linux, build-macos]
@@ -166,17 +186,17 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
-          name: "FinAI Cross-Platform Release"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.1' }}
+          name: "FinAIOS Cross-Platform Release"
           body: |
-            Native standalone installers for FinAI (Owner: Satyam Chaurasia | Developer & Builder: Shiva):
-            - **Windows:** `FinAI-Windows-x64.exe`
-            - **Linux:** `FinAI-Linux-x64.deb` and `FinAI-Linux-x64.tar.gz`
-            - **macOS:** `FinAI-macOS.dmg`
+            Native standalone installers for **FinAIOS** (Built by Shiva):
+            - **Windows:** `FinAIOS-Windows-x64.exe`
+            - **Linux:** `FinAIOS-Linux-x64.deb` and `FinAIOS-Linux-x64.tar.gz`
+            - **macOS:** `FinAIOS-macOS.dmg`
           files: |
-            artifacts/FinAI-Windows-x64.exe
-            artifacts/FinAI-Linux-x64.deb
-            artifacts/FinAI-Linux-x64.tar.gz
-            artifacts/FinAI-macOS.dmg
+            artifacts/FinAIOS-Windows-x64.exe
+            artifacts/FinAIOS-Linux-x64.deb
+            artifacts/FinAIOS-Linux-x64.tar.gz
+            artifacts/FinAIOS-macOS.dmg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

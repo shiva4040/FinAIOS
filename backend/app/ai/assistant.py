@@ -7,8 +7,10 @@ from openai import AsyncOpenAI
 
 from app.core.config import settings
 from app.core.logging import logger
+from app.core.secret_box import decrypt_secret, is_placeholder_key, mask_secret
 from app.models.conversation import AIConversation
 from app.repositories.conversation_repo import ConversationRepository
+from app.repositories.preference_repo import PreferenceRepository
 from app.ai.prompts import (
     SYSTEM_FINANCIAL_ASSISTANT_PROMPT,
     PROJECT_ATTRIBUTION_TEXT,
@@ -31,30 +33,92 @@ class FinancialAssistant:
         self.session = session
         self.user_id = user_id
         self.repo = ConversationRepository(session)
+        self.pref_repo = PreferenceRepository(session)
         self.executor = FinancialToolExecutor(session, user_id)
+        self.client: Optional[AsyncOpenAI] = None
+        self.model_name: Optional[str] = None
+        self.active_provider: str = "local"
 
-        gemini_key = settings.GEMINI_API_KEY
-        openai_key = settings.OPENAI_API_KEY
+    @classmethod
+    def resolve_runtime_from_values(
+        cls,
+        raw_api_key: Optional[str],
+        preferred_provider: str = "auto",
+        custom_model: Optional[str] = None,
+        fallback_to_env: bool = True,
+    ) -> tuple[Optional[AsyncOpenAI], str, Optional[str], str, Optional[str]]:
+        """
+        Resolves (client, active_provider, model_name, source, raw_key_used).
+        Shared helper for chat execution, /config inspection, and live key verification.
+        """
+        key = None if is_placeholder_key(raw_api_key) else raw_api_key.strip()
+        source = "user" if key else "none"
 
-        # Allow a Google Gemini key (starts with AIza) in either GEMINI_API_KEY or OPENAI_API_KEY
-        if gemini_key:
-            self.client = AsyncOpenAI(
-                api_key=gemini_key,
-                base_url=self.GEMINI_OPENAI_BASE_URL,
+        if not key and fallback_to_env:
+            env_gemini = None if is_placeholder_key(settings.GEMINI_API_KEY) else settings.GEMINI_API_KEY.strip()
+            env_openai = None if is_placeholder_key(settings.OPENAI_API_KEY) else settings.OPENAI_API_KEY.strip()
+            if preferred_provider == "openai" and env_openai:
+                key = env_openai
+                source = "environment"
+            elif preferred_provider == "gemini" and env_gemini:
+                key = env_gemini
+                source = "environment"
+            elif env_gemini:
+                key = env_gemini
+                source = "environment"
+            elif env_openai:
+                key = env_openai
+                source = "environment"
+
+        if not key:
+            return None, "local", None, "none", None
+
+        use_gemini = preferred_provider == "gemini" or (
+            preferred_provider == "auto" and key.startswith("AIza")
+        )
+        if use_gemini:
+            model = (custom_model or "").strip() or settings.GEMINI_MODEL
+            client = AsyncOpenAI(
+                api_key=key,
+                base_url=cls.GEMINI_OPENAI_BASE_URL,
+                timeout=20.0,
             )
-            self.model_name = settings.GEMINI_MODEL
-        elif openai_key and openai_key.startswith("AIza"):
-            self.client = AsyncOpenAI(
-                api_key=openai_key,
-                base_url=self.GEMINI_OPENAI_BASE_URL,
-            )
-            self.model_name = settings.GEMINI_MODEL
-        elif openai_key:
-            self.client = AsyncOpenAI(api_key=openai_key)
-            self.model_name = settings.OPENAI_MODEL
-        else:
-            self.client = None
-            self.model_name = None
+            return client, "gemini", model, source, key
+
+        model = (custom_model or "").strip() or settings.OPENAI_MODEL
+        client = AsyncOpenAI(api_key=key, timeout=20.0)
+        return client, "openai", model, source, key
+
+    async def get_config_summary(self) -> Dict[str, Any]:
+        pref = await self.pref_repo.get_by_user_id(self.user_id)
+        user_key = decrypt_secret(pref.ai_api_key_encrypted)
+        _, provider, model, source, active_key = self.resolve_runtime_from_values(
+            raw_api_key=user_key,
+            preferred_provider=pref.ai_provider or "auto",
+            custom_model=pref.ai_model,
+            fallback_to_env=True,
+        )
+        return {
+            "configured": bool(active_key),
+            "provider": provider,
+            "preferred_provider": pref.ai_provider or "auto",
+            "model": model,
+            "masked_key": mask_secret(active_key),
+            "source": source,
+        }
+
+    async def _init_runtime_for_user(self) -> None:
+        pref = await self.pref_repo.get_by_user_id(self.user_id)
+        user_key = decrypt_secret(pref.ai_api_key_encrypted)
+        client, provider, model, _, _ = self.resolve_runtime_from_values(
+            raw_api_key=user_key,
+            preferred_provider=pref.ai_provider or "auto",
+            custom_model=pref.ai_model,
+            fallback_to_env=True,
+        )
+        self.client = client
+        self.active_provider = provider
+        self.model_name = model
 
     async def chat(
         self,
@@ -62,6 +126,8 @@ class FinancialAssistant:
         conversation_id: Optional[str] = None,
         currency: str = "INR"
     ) -> ChatResponse:
+        await self._init_runtime_for_user()
+
         # 1. Retrieve or create conversation
         if conversation_id:
             conv = await self.repo.get_conversation(conversation_id, self.user_id)
@@ -76,9 +142,10 @@ class FinancialAssistant:
 
         # 3. Retrieve recent history (max 8 messages)
         past_messages = await self.repo.get_messages(conv.id, limit=8)
-        
+
         tools_called = []
         assistant_reply = ""
+        provider_used = "local"
 
         # Strict domain & attribution optimization before incurring LLM latency/tokens
         if is_project_attribution_query(message):
@@ -88,6 +155,7 @@ class FinancialAssistant:
         elif self.client:
             try:
                 assistant_reply, tools_called = await self._run_openai_flow(past_messages, currency)
+                provider_used = self.active_provider
             except Exception as e:
                 logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
                 assistant_reply, tools_called = await self._run_deterministic_flow(message, currency)
@@ -102,6 +170,7 @@ class FinancialAssistant:
             conversation_id=conv.id,
             message=assistant_reply,
             tools_called=tools_called,
+            provider_used=provider_used,
             created_at=datetime.now(timezone.utc)
         )
 
@@ -164,7 +233,7 @@ class FinancialAssistant:
             res = await self.executor.execute_tool("get_balance", {"currency": currency})
             tools_called.append({"tool": "get_balance", "result": res})
             reply = (
-                f"Hello! I am your FinAI Autonomous Financial Copilot. Your current synchronized "
+                f"Hello! I am your FinAIOS Autonomous Financial Copilot. Your current synchronized "
                 f"liquid balance is {res['formatted_balance']}. How can I assist with your treasury, expenses, or invoices today?"
             )
             return reply, tools_called
@@ -323,7 +392,7 @@ class FinancialAssistant:
         res = await self.executor.execute_tool("get_financial_summary", args)
         tools_called.append({"tool": "get_financial_summary", "result": res})
         reply = (
-            f"**FinAI Financial Summary**:\n"
+            f"**FinAIOS Financial Summary**:\n"
             f"- **Total Recognized Income**: {res['formatted_income']}\n"
             f"- **Total Operational Expenses**: {res['formatted_expenses']}\n"
             f"- **Net Operating Cash Flow**: {res['formatted_net_cashflow']}\n\n"

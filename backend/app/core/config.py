@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     )
 
     # Application
-    APP_NAME: str = "FinAI"
+    APP_NAME: str = "FinAIOS"
     APP_ENV: str = "development"
     DEBUG: bool = True
     LOG_LEVEL: str = "INFO"

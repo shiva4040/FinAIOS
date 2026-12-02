@@ -5,6 +5,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
 import { settingsApi } from '../api/settings';
+import { AIConfigPanel } from '../components/ai/AIConfigPanel';
 import { GlassCard } from '../components/common/GlassCard';
 import { Button } from '../components/common/Button';
 import { Input, Select } from '../components/common/Input';
@@ -18,6 +19,7 @@ import {
   Check,
   Moon,
   Sun,
+  Sparkles,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
@@ -197,6 +199,7 @@ export const SettingsPage = () => {
 
   const tabs = [
     { id: 'profile', label: 'Profile', icon: User },
+    { id: 'ai', label: 'AI Chatbot API', icon: Sparkles },
     { id: 'security', label: 'Security', icon: Shield },
     { id: 'preferences', label: 'Preferences', icon: Sliders },
     { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -276,6 +279,12 @@ export const SettingsPage = () => {
               </Button>
             </div>
           </form>
+        </GlassCard>
+      )}
+
+      {activeTab === 'ai' && (
+        <GlassCard>
+          <AIConfigPanel />
         </GlassCard>
       )}
 
@@ -472,7 +481,7 @@ export const SettingsPage = () => {
               },
               {
                 key: 'aiWeeklyBriefing',
-                title: 'FinAI Weekly Intelligence Briefing',
+                title: 'FinAIOS Weekly Intelligence Briefing',
                 desc: 'Summary of cash flow velocity',
               },
               {

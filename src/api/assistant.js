@@ -14,4 +14,8 @@ export const assistantApi = {
     apiClient.patch(`/assistant/conversations/${conversationId}`, { title }),
   deleteConversation: (conversationId) =>
     apiClient.delete(`/assistant/conversations/${conversationId}`),
+  getConfig: () => apiClient.get('/assistant/config'),
+  updateConfig: (payload) => apiClient.put('/assistant/config', payload),
+  testConfig: (payload = {}) => apiClient.post('/assistant/config/test', payload),
+  clearConfig: () => apiClient.delete('/assistant/config'),
 };

@@ -4,6 +4,8 @@ import { useFinance } from '../context/FinanceContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { assistantApi } from '../api/assistant';
+import { apiClient } from '../api/client';
+import { AIConfigPanel } from '../components/ai/AIConfigPanel';
 import { GlassCard } from '../components/common/GlassCard';
 import { Button } from '../components/common/Button';
 import { Badge } from '../components/common/Badge';
@@ -27,6 +29,7 @@ import {
   Cpu,
   Layers,
   ArrowRight,
+  KeyRound,
 } from 'lucide-react';
 
 export const AIAssistantPage = () => {
@@ -51,13 +54,17 @@ export const AIAssistantPage = () => {
   // Conversation Deletion State
   const [deletingConvId, setDeletingConvId] = useState(null);
 
+  // User-Supplied AI API Key Drawer
+  const [showApiConfig, setShowApiConfig] = useState(false);
+  const [aiConfig, setAiConfig] = useState(null);
+
   const chatContainerRef = useRef(null);
   const chatBottomRef = useRef(null);
   const isAtBottomRef = useRef(true);
 
   // Load conversations on mount
   const loadConversations = useCallback(async () => {
-    if (!localStorage.getItem('finai_token')) {
+    if (!apiClient.getToken()) {
       return;
     }
     try {
@@ -75,6 +82,11 @@ export const AIAssistantPage = () => {
     loadConversations();
   }, [loadConversations]);
 
+  useEffect(() => {
+    if (!apiClient.getToken()) return;
+    assistantApi.getConfig().then(setAiConfig).catch(() => {});
+  }, []);
+
   // Load messages whenever activeConvId changes
   useEffect(() => {
     if (!activeConvId) {
@@ -82,7 +94,7 @@ export const AIAssistantPage = () => {
       return;
     }
 
-    if (!localStorage.getItem('finai_token')) {
+    if (!apiClient.getToken()) {
       return;
     }
 
@@ -268,7 +280,7 @@ export const AIAssistantPage = () => {
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-100 font-sans flex items-center gap-2">
-              FinAI Financial Copilot
+              FinAIOS Financial Copilot
               <Badge variant="indigo" size="sm">
                 Live DB
               </Badge>
@@ -279,15 +291,36 @@ export const AIAssistantPage = () => {
           </div>
         </div>
 
-        <Button
-          variant="primary"
-          size="sm"
-          icon={Plus}
-          onClick={handleCreateNewConversation}
-        >
-          New Chat
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={KeyRound}
+            onClick={() => setShowApiConfig((prev) => !prev)}
+          >
+            {aiConfig?.configured
+              ? `API Key: ${aiConfig.provider.toUpperCase()}`
+              : 'Paste AI API Key'}
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={Plus}
+            onClick={handleCreateNewConversation}
+          >
+            New Chat
+          </Button>
+        </div>
       </div>
+
+      {showApiConfig && (
+        <GlassCard className="p-4 sm:p-5 shrink-0 animate-fade-in">
+          <AIConfigPanel
+            compact
+            onConfigChange={(next) => setAiConfig(next)}
+          />
+        </GlassCard>
+      )}
 
       {/* Main Chat Layout: Sidebar + Chat Window */}
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 flex-1 min-h-0">
@@ -406,7 +439,7 @@ export const AIAssistantPage = () => {
                   Welcome, {user?.name || 'Treasury Officer'}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-400 mt-1.5 leading-relaxed">
-                  FinAI analyzes your real PostgreSQL transactions, invoices, and payment ledger entries to provide instant answers with complete financial accuracy.
+                  FinAIOS analyzes your real transactions, invoices, and payment ledger entries to provide instant answers with complete financial accuracy.
                 </p>
 
                 {/* Suggested Prompts */}
@@ -514,7 +547,7 @@ export const AIAssistantPage = () => {
                 </div>
                 <div className="bg-slate-900/90 border border-slate-700/60 rounded-2xl rounded-tl-none p-3.5 flex items-center gap-2 text-xs text-slate-300">
                   <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-                  <span>FinAI is querying verified ledger records...</span>
+                  <span>FinAIOS is querying verified ledger records...</span>
                 </div>
               </div>
             )}
@@ -550,7 +583,7 @@ export const AIAssistantPage = () => {
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask FinAI about income, expenses, cash runway, unpaid invoices... (Enter to send, Shift+Enter for newline)"
+                placeholder="Ask FinAIOS about income, expenses, cash runway, unpaid invoices... (Enter to send, Shift+Enter for newline)"
                 rows={1}
                 disabled={isSubmitting}
                 className="w-full resize-none max-h-32 min-h-[44px] py-2.5 pl-3.5 pr-12 rounded-xl glass-input text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
@@ -566,7 +599,7 @@ export const AIAssistantPage = () => {
               </button>
             </div>
             <p className="text-[10px] text-slate-500 mt-1.5 text-center">
-              FinAI verifies all figures with SQL tool-calling against your active enterprise ledger.
+              FinAIOS verifies all figures with SQL tool-calling against your active enterprise ledger.
             </p>
           </div>
         </GlassCard>

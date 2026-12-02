@@ -69,45 +69,45 @@ const PLATFORM_DOWNLOADS = {
     id: 'windows',
     label: 'Windows',
     ext: '.exe',
-    filename: 'FinAI-Windows-x64.exe',
-    url: `${RELEASE_BASE}/FinAI-Windows-x64.exe`,
+    filename: 'FinAIOS-Windows-x64.exe',
+    url: `${RELEASE_BASE}/FinAIOS-Windows-x64.exe`,
     subtitle: 'Windows 10 / 11 (64-bit)',
     steps: [
-      'Download FinAI-Windows-x64.exe',
-      'Double-click the .exe file to launch FinAI (zero commands needed)',
-      'FinAI opens automatically in Light Mode with local SQLite storage in ~/.finai/finai.db',
+      'Download FinAIOS-Windows-x64.exe',
+      'Double-click the .exe file to launch FinAIOS (zero commands needed)',
+      'FinAIOS opens automatically in Light Mode with local SQLite storage in ~/.finai/finai.db',
     ],
-    command: '.\\FinAI-Windows-x64.exe',
+    command: '.\\FinAIOS-Windows-x64.exe',
   },
   linux: {
     id: 'linux',
     label: 'Linux',
     ext: '.deb',
-    filename: 'FinAI-Linux-x64.deb',
-    url: `${RELEASE_BASE}/FinAI-Linux-x64.deb`,
-    altFilename: 'FinAI-Linux-x64.tar.gz',
-    altUrl: `${RELEASE_BASE}/FinAI-Linux-x64.tar.gz`,
+    filename: 'FinAIOS-Linux-x64.deb',
+    url: `${RELEASE_BASE}/FinAIOS-Linux-x64.deb`,
+    altFilename: 'FinAIOS-Linux-x64.tar.gz',
+    altUrl: `${RELEASE_BASE}/FinAIOS-Linux-x64.tar.gz`,
     subtitle: 'Ubuntu / Debian (.deb) & Universal (.tar.gz)',
     steps: [
-      'Download FinAI-Linux-x64.deb (or .tar.gz for any distro)',
-      'Double-click .deb to install or install with sudo apt install ./FinAI-Linux-x64.deb',
-      'Launch FinAI from Applications — opens directly into Light Mode workspace',
+      'Download FinAIOS-Linux-x64.deb (or .tar.gz for any distro)',
+      'Double-click .deb to install or install with sudo apt install ./FinAIOS-Linux-x64.deb',
+      'Launch FinAIOS from Applications — opens directly into Light Mode workspace',
     ],
-    command: 'sudo apt install ./FinAI-Linux-x64.deb\nfinai',
+    command: 'sudo apt install ./FinAIOS-Linux-x64.deb\nfinaios',
   },
   macos: {
     id: 'macos',
     label: 'macOS',
     ext: '.dmg',
-    filename: 'FinAI-macOS.dmg',
-    url: `${RELEASE_BASE}/FinAI-macOS.dmg`,
+    filename: 'FinAIOS-macOS.dmg',
+    url: `${RELEASE_BASE}/FinAIOS-macOS.dmg`,
     subtitle: 'Apple Silicon & Intel (.dmg)',
     steps: [
-      'Download FinAI-macOS.dmg',
-      'Open the disk image and drag FinAI to Applications',
-      'Double-click FinAI — opens natively with local ~/.finai/finai.db database',
+      'Download FinAIOS-macOS.dmg',
+      'Open the disk image and drag FinAIOS to Applications',
+      'Double-click FinAIOS — opens natively with local ~/.finai/finai.db database',
     ],
-    command: 'open /Applications/FinAI.app',
+    command: 'open /Applications/FinAIOS.app',
   },
 };
 
@@ -202,8 +202,8 @@ export const LandingPage = () => {
     },
     {
       icon: Bot,
-      title: 'Gemini AI Copilot',
-      desc: 'Domain-locked financial assistant with live SQL tool calling and deterministic fallback accuracy.',
+      title: 'BYOK Gemini & OpenAI Copilot',
+      desc: 'Paste your own Gemini or OpenAI API key right inside the app, test live connectivity, and query live ledger metrics.',
     },
     {
       icon: Users,
@@ -245,7 +245,7 @@ export const LandingPage = () => {
               <Sparkles className="w-4 h-4" />
             </div>
             <span className="font-bold text-base tracking-tight text-slate-900 whitespace-nowrap">
-              FinAI
+              FinAIOS
             </span>
           </Link>
 
@@ -443,10 +443,6 @@ export const LandingPage = () => {
 
           {/* Attribution Pill */}
           <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500 pt-1">
-            <span>
-              Owner: <strong className="text-slate-800 font-semibold">Satyam Chaurasia</strong>
-            </span>
-            <span className="text-slate-300">•</span>
             <span>
               Built &amp; Coded by <strong className="text-slate-800 font-semibold">Shiva</strong>
             </span>
@@ -745,8 +741,7 @@ export const LandingPage = () => {
       {/* Clean Minimal Footer */}
       <footer className="relative z-10 border-t border-slate-200 bg-white/90 backdrop-blur-md py-8 px-4 text-center text-xs text-slate-500">
         <p>
-          FinAI • Project Owner: <strong className="text-slate-800">Satyam Chaurasia</strong> •
-          Main Developer, Builder &amp; Provider: <strong className="text-slate-800">Shiva</strong>
+          FinAIOS • Built &amp; Provided by <strong className="text-slate-800">Shiva</strong>
         </p>
       </footer>
     </div>

@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.APP_NAME,
-    description="FinAI — AI-Powered Financial Management Platform API",
+    description="FinAIOS — AI-Powered Financial Operating System API",
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",

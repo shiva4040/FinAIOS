@@ -11,11 +11,17 @@ from app.schemas.ai import (
     ConversationResponse,
     MessageResponse,
     ConversationUpdate,
+    AIConfigResponse,
+    AIConfigUpdate,
+    AIConfigTestRequest,
+    AIConfigTestResponse,
 )
 from app.schemas.auth import GenericMessageResponse
 from app.repositories.conversation_repo import ConversationRepository
+from app.repositories.preference_repo import PreferenceRepository
+from app.core.secret_box import encrypt_secret, decrypt_secret
 from app.ai.assistant import FinancialAssistant
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import NotFoundException, BadRequestException
 
 router = APIRouter(prefix="/assistant", tags=["AI Financial Assistant"])
 
@@ -106,3 +112,109 @@ async def delete_conversation(
     await repo.delete_conversation(conv)
     await session.commit()
     return GenericMessageResponse(message="Conversation deleted successfully")
+
+
+@router.get("/config", response_model=AIConfigResponse)
+async def get_ai_config(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db)
+):
+    """Get active AI chatbot provider & masked API key configuration."""
+    assistant = FinancialAssistant(session=session, user_id=current_user.id)
+    summary = await assistant.get_config_summary()
+    return AIConfigResponse(**summary)
+
+
+@router.put("/config", response_model=AIConfigResponse)
+async def update_ai_config(
+    req: AIConfigUpdate,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db)
+):
+    """Save or update user's pasted Gemini / OpenAI API key for AI chatbots."""
+    pref_repo = PreferenceRepository(session)
+    pref = await pref_repo.get_by_user_id(current_user.id)
+
+    fields = {"ai_provider": req.provider}
+    if req.model is not None:
+        fields["ai_model"] = req.model.strip() or None
+    if req.api_key is not None:
+        trimmed = req.api_key.strip()
+        if trimmed:
+            if len(trimmed) < 10:
+                raise BadRequestException("API key looks too short. Paste a valid Gemini or OpenAI API key.")
+            fields["ai_api_key_encrypted"] = encrypt_secret(trimmed)
+
+    await pref_repo.update(pref, **fields)
+    await session.commit()
+
+    assistant = FinancialAssistant(session=session, user_id=current_user.id)
+    summary = await assistant.get_config_summary()
+    return AIConfigResponse(**summary)
+
+
+@router.post("/config/test", response_model=AIConfigTestResponse)
+async def test_ai_config(
+    req: AIConfigTestRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db)
+):
+    """Verify connectivity of either a newly pasted API key or the saved user key."""
+    pref_repo = PreferenceRepository(session)
+    pref = await pref_repo.get_by_user_id(current_user.id)
+
+    candidate_key = (req.api_key or "").strip() or decrypt_secret(pref.ai_api_key_encrypted)
+    client, provider, model, _, _ = FinancialAssistant.resolve_runtime_from_values(
+        raw_api_key=candidate_key,
+        preferred_provider=req.provider or pref.ai_provider or "auto",
+        custom_model=req.model or pref.ai_model,
+        fallback_to_env=True,
+    )
+    if not client:
+        return AIConfigTestResponse(
+            ok=False,
+            provider="local",
+            model=None,
+            detail="No API key provided or saved. Paste your Gemini or OpenAI key first.",
+        )
+
+    try:
+        # Lightweight verification ping using chat completions or model lookup
+        resp = await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": "Reply with OK"}],
+            max_tokens=8,
+            temperature=0,
+        )
+        reply = (resp.choices[0].message.content or "").strip() if resp.choices else "OK"
+        return AIConfigTestResponse(
+            ok=True,
+            provider=provider,
+            model=model,
+            detail=f"Connected cleanly to {provider.upper()} ({model}). Probe response: {reply[:40]}",
+        )
+    except Exception as exc:
+        return AIConfigTestResponse(
+            ok=False,
+            provider=provider,
+            model=model,
+            detail=f"Verification failed for {provider.upper()}: {str(exc)[:180]}",
+        )
+
+
+@router.delete("/config", response_model=AIConfigResponse)
+async def clear_ai_config(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db)
+):
+    """Remove the user's saved AI API key and return to default mode."""
+    pref_repo = PreferenceRepository(session)
+    pref = await pref_repo.get_by_user_id(current_user.id)
+    pref.ai_api_key_encrypted = None
+    pref.ai_provider = "auto"
+    pref.ai_model = None
+    await session.commit()
+
+    assistant = FinancialAssistant(session=session, user_id=current_user.id)
+    summary = await assistant.get_config_summary()
+    return AIConfigResponse(**summary)

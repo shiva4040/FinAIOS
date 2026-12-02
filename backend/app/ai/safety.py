@@ -19,7 +19,7 @@ MONTH_NAMES = {
 }
 
 FINAI_DOMAIN_KEYWORDS = {
-    "finai", "finance", "financial", "money", "balance", "cash", "cashflow",
+    "finai", "finaios", "finance", "financial", "money", "balance", "cash", "cashflow",
     "cash flow", "income", "revenue", "earn", "earned", "earning", "salary",
     "expense", "expenses", "spend", "spent", "spending", "cost", "burn",
     "transaction", "transactions", "ledger", "entry", "entries", "payment",
@@ -30,9 +30,9 @@ FINAI_DOMAIN_KEYWORDS = {
     "runway", "profit", "margin", "net", "tax", "gst", "csv", "import",
     "export", "budget", "month", "year", "week", "today", "yesterday",
     "quarter", "compare", "comparison", "largest", "biggest", "top",
-    "consulting", "retainer", "project", "owner", "coder", "builder",
-    "developer", "creator", "author", "provider", "shiva", "satyam",
-    "chaurasia", "feature", "features", "help", "currency", "inr", "usd",
+    "consulting", "retainer", "project", "coder", "builder",
+    "developer", "creator", "author", "provider", "shiva",
+    "feature", "features", "help", "currency", "inr", "usd",
 }
 
 GREETING_WORDS = {
@@ -47,13 +47,13 @@ FOLLOWUP_HINTS = {
 
 
 def is_project_attribution_query(query: str) -> bool:
-    """Detects questions asking who owns, coded, built, or provided FinAI."""
+    """Detects questions asking who coded, built, or created FinAIOS."""
     q = query.lower().strip()
     attribution_nouns = (
-        "owner", "own", "owns", "coder", "code", "coded", "builder", "build",
+        "coder", "code", "coded", "builder", "build",
         "built", "developer", "develop", "developed", "creator", "create",
         "created", "maker", "made", "author", "provider", "provide", "provided",
-        "who is satyam", "who is shiva", "satyam", "chaurasia", "credits",
+        "who is shiva", "credits",
     )
     return any(term in q for term in attribution_nouns)
 

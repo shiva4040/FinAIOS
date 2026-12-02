@@ -115,10 +115,12 @@ def run_migrations(bundle_root: Path, db_path: Path) -> None:
 def _find_chromium_app_binary() -> str | None:
     candidates = [
         "msedge",
+        "microsoft-edge",
         "chrome",
         "google-chrome",
         "chromium",
         "chromium-browser",
+        "brave-browser",
     ]
     for name in candidates:
         found = shutil.which(name)
@@ -192,7 +194,7 @@ def main() -> None:
     port = int(os.environ.get("FINAI_PORT", find_free_port(8000)))
     base_url = f"http://127.0.0.1:{port}"
     app_url = f"{base_url}/login"
-    print(f"FinAI desktop workspace running at {app_url}")
+    print(f"FinAIOS desktop workspace running at {app_url}")
     print(f"Local encrypted workspace: {data_dir}")
     print("Close this window or press Ctrl+C to stop.")
 

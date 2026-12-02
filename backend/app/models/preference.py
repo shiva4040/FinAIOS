@@ -23,6 +23,9 @@ class UserPreference(Base):
     language: Mapped[str] = mapped_column(String(10), default="en", nullable=False)
     theme: Mapped[str] = mapped_column(String(10), default="dark", nullable=False)
     notification_preferences: Mapped[str] = mapped_column(Text, default='{"email": true, "push": true, "invoice_reminders": true}', nullable=False)
+    ai_provider: Mapped[str] = mapped_column(String(20), default="auto", nullable=False)
+    ai_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    ai_api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

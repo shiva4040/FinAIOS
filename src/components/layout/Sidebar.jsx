@@ -81,7 +81,7 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
           <div>
             <div className="flex items-center gap-1.5">
               <span className="font-extrabold text-base tracking-tight text-slate-100 font-sans">
-                Fin<span className="text-indigo-400">AI</span>
+                Fin<span className="text-indigo-400">AIOS</span>
               </span>
               <span className="text-[10px] font-semibold tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
                 v2.6
@@ -196,8 +196,7 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
           </button>
         </div>
         <p className="mt-2.5 text-center text-[10px] text-slate-500 tracking-wide">
-          Developed by <span className="text-slate-400 font-medium">Shiva</span> • Owned by{' '}
-          <span className="text-slate-400 font-medium">Satyam Chaurasia</span>
+          Built by <span className="text-slate-400 font-medium">Shiva</span>
         </p>
       </div>
     </div>

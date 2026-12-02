@@ -13,7 +13,36 @@ class ChatResponse(BaseModel):
     conversation_id: str
     message: str
     tools_called: List[Dict[str, Any]] = []
+    provider_used: str = "local"
     created_at: datetime
+
+
+class AIConfigResponse(BaseModel):
+    configured: bool
+    provider: str  # active provider: "gemini" | "openai" | "local"
+    preferred_provider: str = "auto"  # "auto" | "gemini" | "openai"
+    model: Optional[str] = None
+    masked_key: Optional[str] = None
+    source: str = "none"  # "user" | "environment" | "none"
+
+
+class AIConfigUpdate(BaseModel):
+    provider: str = Field("auto", pattern="^(auto|gemini|openai)$")
+    api_key: Optional[str] = Field(None, max_length=512)
+    model: Optional[str] = Field(None, max_length=100)
+
+
+class AIConfigTestRequest(BaseModel):
+    provider: str = Field("auto", pattern="^(auto|gemini|openai)$")
+    api_key: Optional[str] = Field(None, max_length=512)
+    model: Optional[str] = Field(None, max_length=100)
+
+
+class AIConfigTestResponse(BaseModel):
+    ok: bool
+    provider: str
+    model: Optional[str] = None
+    detail: str
 
 
 class MessageResponse(BaseModel):

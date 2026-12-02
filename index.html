@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>FinAI — AI-Powered Financial Operating System</title>
-    <meta name="description" content="Next-generation AI-powered financial management system with predictive analytics, real-time cash flow intelligence, invoicing, and intelligent insights." />
+    <title>FinAIOS — AI-Powered Financial Operating System</title>
+    <meta name="description" content="Next-generation AI-powered financial operating system with real-time cash flow intelligence, invoicing, and intelligent insights." />
     <!-- Google Fonts: Inter & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,10 +14,12 @@
       (function() {
         try {
           const storedTheme = localStorage.getItem('finai_theme');
-          if (storedTheme === 'light') {
-            document.documentElement.classList.remove('dark');
-          } else {
+          if (storedTheme === 'dark') {
+            document.documentElement.classList.remove('light');
             document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+            document.documentElement.classList.add('light');
           }
         } catch (e) {}
       })();

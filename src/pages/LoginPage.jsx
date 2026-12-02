@@ -89,16 +89,16 @@ export const LoginPage = () => {
             <Sparkles className="w-7 h-7 text-indigo-100" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
-            Fin<span className="text-indigo-400">AI</span> Operating System
+            Fin<span className="text-indigo-400">AIOS</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1.5">
-            Autonomous Financial Intelligence & Treasury Operations
+            Autonomous Financial Intelligence &amp; Treasury Operating System
           </p>
         </div>
 
         <div className="glass-panel rounded-2xl border border-white/10 shadow-2xl p-5 sm:p-8 backdrop-blur-xl">
           <div className="mb-6">
-            <h2 className="text-lg font-semibold text-slate-100">Sign in to FinAI</h2>
+            <h2 className="text-lg font-semibold text-slate-100">Sign in to FinAIOS</h2>
             <p className="text-xs text-slate-400 mt-0.5">Enter your account credentials</p>
           </div>
 
@@ -159,7 +159,7 @@ export const LoginPage = () => {
 
           <div className="mt-6 pt-5 border-t border-white/10 text-center space-y-2">
             <p className="text-xs text-slate-400">
-              Don&apos;t have a FinAI workspace yet?{' '}
+              Don&apos;t have a FinAIOS workspace yet?{' '}
               <Link
                 to="/signup"
                 className="text-indigo-400 hover:text-indigo-300 font-semibold transition-colors"

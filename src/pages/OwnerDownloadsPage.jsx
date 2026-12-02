@@ -66,7 +66,7 @@ export const OwnerDownloadsPage = () => {
             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to FinAI</span>
+            <span>Back to FinAIOS</span>
           </Link>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
