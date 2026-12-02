@@ -135,26 +135,29 @@ class ApiClient {
     }
   }
 
+  _requestWithBody(method, endpoint, body, options = {}) {
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+    return this.request(endpoint, {
+      ...options,
+      method,
+      body: isFormData ? body : (body !== undefined ? JSON.stringify(body) : undefined),
+    });
+  }
+
   get(endpoint, options = {}) {
     return this.request(endpoint, { ...options, method: 'GET' });
   }
 
   post(endpoint, body, options = {}) {
-    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
-    return this.request(endpoint, {
-      ...options,
-      method: 'POST',
-      body: isFormData ? body : (body !== undefined ? JSON.stringify(body) : undefined),
-    });
+    return this._requestWithBody('POST', endpoint, body, options);
+  }
+
+  put(endpoint, body, options = {}) {
+    return this._requestWithBody('PUT', endpoint, body, options);
   }
 
   patch(endpoint, body, options = {}) {
-    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
-    return this.request(endpoint, {
-      ...options,
-      method: 'PATCH',
-      body: isFormData ? body : (body !== undefined ? JSON.stringify(body) : undefined),
-    });
+    return this._requestWithBody('PATCH', endpoint, body, options);
   }
 
   delete(endpoint, options = {}) {
