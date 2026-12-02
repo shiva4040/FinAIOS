@@ -19,6 +19,7 @@ import {
   Check,
   Moon,
   Sun,
+  Monitor,
   Sparkles,
 } from 'lucide-react';
 
@@ -408,11 +409,33 @@ export const SettingsPage = () => {
           <div>
             <h3 className="text-base font-semibold text-slate-100">Interface Theme System</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Select between subtle translucent dark glass or crisp clean light glass
+              Sync automatically with your Windows / Linux system theme or lock Light / Dark mode
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div
+              onClick={() => handleThemeSelect('system')}
+              className={`p-5 rounded-2xl border cursor-pointer transition-all ${
+                theme === 'system'
+                  ? 'border-indigo-500 bg-indigo-500/10 shadow-glass-glow ring-1 ring-indigo-500'
+                  : 'glass-subtle hover:border-white/20'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Monitor className="w-5 h-5 text-emerald-500" />
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    System Sync
+                  </h4>
+                </div>
+                {theme === 'system' && <Badge variant="purple" size="sm">Active</Badge>}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Automatically follows your operating system Light or Dark appearance in real time.
+              </p>
+            </div>
+
             <div
               onClick={() => handleThemeSelect('dark')}
               className={`p-5 rounded-2xl border cursor-pointer transition-all ${

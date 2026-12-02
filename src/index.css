@@ -16,6 +16,16 @@
   #root {
     overflow-x: hidden;
     min-height: 100%;
+    font-variant-numeric: tabular-nums;
+  }
+
+  html,
+  html.light {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   /* Date picker icon inversion in dark mode */

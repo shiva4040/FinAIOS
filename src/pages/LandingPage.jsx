@@ -1,33 +1,25 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import { Reveal } from '../components/common/Reveal';
 import { isSoundEnabled, toggleSound, playClickSound } from '../utils/sound';
 import {
   Sparkles,
   Download,
-  ArrowRight,
   Bot,
   Receipt,
   FileText,
   Users,
   BarChart3,
   ShieldCheck,
-  Copy,
-  Check,
   ExternalLink,
   Monitor,
-  Terminal,
   Menu,
   X,
   CheckCircle2,
   Package,
   Laptop,
-  Cpu,
   Lock,
-  KeyRound,
   HardDrive,
-  ShieldAlert,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -74,10 +66,9 @@ const PLATFORM_DOWNLOADS = {
     subtitle: 'Windows 10 / 11 (64-bit)',
     steps: [
       'Download FinAIOS-Windows-x64.exe',
-      'Double-click the .exe file to launch FinAIOS (zero commands needed)',
-      'FinAIOS opens automatically in Light Mode with local SQLite storage in ~/.finai/finai.db',
+      'Double-click to install and open the native FinAIOS desktop window',
+      'Your ledger and invoices save privately on your computer',
     ],
-    command: '.\\FinAIOS-Windows-x64.exe',
   },
   linux: {
     id: 'linux',
@@ -89,11 +80,10 @@ const PLATFORM_DOWNLOADS = {
     altUrl: `${RELEASE_BASE}/FinAIOS-Linux-x64.tar.gz`,
     subtitle: 'Ubuntu / Debian (.deb) & Universal (.tar.gz)',
     steps: [
-      'Download FinAIOS-Linux-x64.deb (or .tar.gz for any distro)',
-      'Double-click .deb to install or install with sudo apt install ./FinAIOS-Linux-x64.deb',
-      'Launch FinAIOS from Applications — opens directly into Light Mode workspace',
+      'Download FinAIOS-Linux-x64.deb or extract the .tar.gz archive',
+      'Install the package cleanly and launch FinAIOS from Applications',
+      'Adapts seamlessly to your Linux system theme and desktop window',
     ],
-    command: 'sudo apt install ./FinAIOS-Linux-x64.deb\nfinaios',
   },
   macos: {
     id: 'macos',
@@ -104,61 +94,29 @@ const PLATFORM_DOWNLOADS = {
     subtitle: 'Apple Silicon & Intel (.dmg)',
     steps: [
       'Download FinAIOS-macOS.dmg',
-      'Open the disk image and drag FinAIOS to Applications',
-      'Double-click FinAIOS — opens natively with local ~/.finai/finai.db database',
+      'Drag FinAIOS into your Applications folder',
+      'Launch directly as a native macOS desktop app',
     ],
-    command: 'open /Applications/FinAIOS.app',
   },
 };
 
-const LIVE_PREVIEW_METRICS = [
-  { label: 'Architecture', value: 'React 19 + FastAPI' },
-  { label: 'Security', value: 'Argon2id + 48B JWT Key' },
-  { label: 'Storage', value: '100% Local SQLite Database' },
-  { label: 'Platforms', value: '.exe • .deb • .dmg • .zip' },
-];
-
-const SECURITY_PILLARS = [
+const TRUST_HIGHLIGHTS = [
   {
     icon: Lock,
-    badge: 'Cryptographic Auth',
-    title: 'Argon2id + Rotating JWT Sessions',
-    desc: 'Passwords are hashed with Argon2id. Rotating refresh tokens support reuse revocation and optional sessionStorage-only mode.',
-  },
-  {
-    icon: KeyRound,
-    badge: 'Zero Shared Secrets',
-    title: 'Per-Install 48-Byte JWT Key',
-    desc: 'Every standalone install auto-generates a unique secrets.token_urlsafe(48) signing key locked with 0600 file permissions.',
-  },
-  {
-    icon: ShieldAlert,
-    badge: 'Hardened Perimeter',
-    title: 'Rate Limiting & Strict Headers',
-    desc: 'Auth endpoints enforce IP rate limits alongside X-Frame-Options: DENY, nosniff, Referrer-Policy, and no-store API headers.',
+    title: 'Protected Financial Ledger',
+    desc: 'Every account is secured locally with encrypted credentials, isolated sessions, and automatic lock protection.',
   },
   {
     icon: HardDrive,
-    badge: 'Private Ownership',
-    title: 'On-Device ~/.finai/finai.db Ledger',
-    desc: 'All transactions, invoices, customers, and vendors persist strictly on your own machine—full create, edit, and delete freedom.',
+    title: '100% On-Device Storage',
+    desc: 'All transactions, invoices, and customer records stay strictly on your own computer—never held on external servers.',
   },
 ];
 
 export const LandingPage = () => {
-  const { isAuthenticated } = useAuth();
   const [selectedOs, setSelectedOs] = useState(() => detectUserOS());
-  const [copiedId, setCopiedId] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeMetricIdx, setActiveMetricIdx] = useState(0);
   const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setActiveMetricIdx((prev) => (prev + 1) % LIVE_PREVIEW_METRICS.length);
-    }, 2600);
-    return () => clearInterval(timer);
-  }, []);
 
   const detectedOs = useMemo(() => detectUserOS(), []);
   const primaryPlatform = PLATFORM_DOWNLOADS[selectedOs] || PLATFORM_DOWNLOADS.windows;
@@ -178,59 +136,44 @@ export const LandingPage = () => {
     setSoundOn(next);
   };
 
-  const handleCopy = async (id, text) => {
-    playClickSound('confirm');
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
-  };
-
   const features = [
     {
       icon: Receipt,
       title: 'Live Ledger & CSV Import',
-      desc: 'Track inflows and expenses with Decimal precision, custom categories, and delimiter-aware batch CSV ingestion.',
+      desc: 'Track income and expenses with precision categories, instant editing, and batch CSV imports.',
     },
     {
       icon: FileText,
       title: 'Invoicing & PDF Vouchers',
-      desc: 'Itemized invoices with automatic tax, discounts, payment reconciliation, and instant ReportLab PDF downloads.',
+      desc: 'Generate clean itemized invoices with automatic tax totals, payment tracking, and PDF exports.',
     },
     {
       icon: Bot,
-      title: 'BYOK Gemini & OpenAI Copilot',
-      desc: 'Paste your own Gemini or OpenAI API key right inside the app, test live connectivity, and query live ledger metrics.',
+      title: 'BYOK AI Financial Copilot',
+      desc: 'Paste your own Gemini or OpenAI API key inside Settings or Chat to query live ledger numbers.',
     },
     {
       icon: Users,
       title: 'Clients & Vendors CRM',
-      desc: 'Real-time counterparty profiles tracking total invoiced, settled payments, and vendor spend.',
+      desc: 'Keep complete customer and vendor histories, outstanding balances, and settled payments organized.',
     },
     {
       icon: BarChart3,
-      title: 'Analytics & Reports',
-      desc: 'Interactive Recharts visualizations with date-range filtering and sanitized CSV / PDF audit exports.',
+      title: 'Reports & Cash Flow Charts',
+      desc: 'Interactive monthly charts and clean PDF / CSV exports ready for audits.',
     },
     {
       icon: ShieldCheck,
-      title: 'Zero-Command Execution',
-      desc: 'Double-click to auto-migrate your database, start the local engine, and open directly in crisp Light Mode.',
+      title: 'Native System Integration',
+      desc: 'Runs in its own desktop window with zero terminal prompts and matches your OS Light or Dark look.',
     },
   ];
 
   return (
     <div className="min-h-screen bg-white text-slate-900 selection:bg-indigo-100 selection:text-indigo-900 overflow-x-hidden">
-      {/* Minimal classic white ambient wash */}
-      <div
-        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
-        aria-hidden="true"
-      >
-        <div className="absolute -top-44 left-1/2 -translate-x-1/2 w-[820px] h-[440px] rounded-full bg-gradient-to-tr from-indigo-100/60 via-slate-100/80 to-emerald-50/50 blur-3xl animate-pulse-subtle" />
-        <div className="absolute bottom-[-180px] right-[-100px] w-[420px] h-[420px] rounded-full bg-slate-100/70 blur-3xl animate-float" />
+      {/* Minimal ambient light wash */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
+        <div className="absolute -top-44 left-1/2 -translate-x-1/2 w-[780px] h-[420px] rounded-full bg-gradient-to-tr from-indigo-100/50 via-slate-100/70 to-emerald-50/40 blur-3xl animate-pulse-subtle" />
       </div>
 
       {/* Minimal Translucent Sticky Navigation */}
@@ -258,13 +201,6 @@ export const LandingPage = () => {
               Downloads
             </a>
             <a
-              href="#security"
-              onClick={() => playClickSound('soft')}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap"
-            >
-              Security
-            </a>
-            <a
               href="#features"
               onClick={() => playClickSound('soft')}
               className="hover:text-slate-900 transition-colors whitespace-nowrap"
@@ -272,11 +208,11 @@ export const LandingPage = () => {
               Features
             </a>
             <a
-              href="#setup"
+              href="#privacy"
               onClick={() => playClickSound('soft')}
               className="hover:text-slate-900 transition-colors whitespace-nowrap"
             >
-              Quick Start
+              Privacy
             </a>
           </nav>
 
@@ -294,20 +230,11 @@ export const LandingPage = () => {
             <a
               href={primaryPlatform.url}
               onClick={() => handleDownloadClick(primaryPlatform.id, primaryPlatform.filename)}
-              className="btn-tactile hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200/80 text-slate-900 whitespace-nowrap"
+              className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-sm whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download {primaryPlatform.ext}</span>
             </a>
-
-            <Link
-              to={isAuthenticated ? '/dashboard' : '/login'}
-              onClick={() => playClickSound('click')}
-              className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-sm whitespace-nowrap"
-            >
-              <span>{isAuthenticated ? 'Dashboard' : 'Open App'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
 
             <button
               type="button"
@@ -333,17 +260,7 @@ export const LandingPage = () => {
               }}
               className="py-1.5"
             >
-              Native Installers (.exe / .deb / .dmg)
-            </a>
-            <a
-              href="#security"
-              onClick={() => {
-                playClickSound('soft');
-                setMobileMenuOpen(false);
-              }}
-              className="py-1.5"
-            >
-              Security Architecture
+              Downloads (.exe / .deb / .dmg)
             </a>
             <a
               href="#features"
@@ -356,42 +273,29 @@ export const LandingPage = () => {
               Features
             </a>
             <a
-              href="#setup"
+              href="#privacy"
               onClick={() => {
                 playClickSound('soft');
                 setMobileMenuOpen(false);
               }}
               className="py-1.5"
             >
-              Quick Start
-            </a>
-            <a
-              href={primaryPlatform.url}
-              onClick={() => handleDownloadClick(primaryPlatform.id, primaryPlatform.filename)}
-              className="py-1.5 text-indigo-600 font-semibold"
-            >
-              Download {primaryPlatform.filename}
+              Privacy
             </a>
           </div>
         )}
       </header>
 
-      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-22 space-y-24 sm:space-y-28">
-        {/* Hero Section */}
+      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24 space-y-24 sm:space-y-28">
+        {/* Clean Minimal Hero Section */}
         <section className="text-center max-w-3xl mx-auto space-y-6 animate-fade-up">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 backdrop-blur-md border border-slate-200/90 shadow-sm text-xs font-medium text-slate-700">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Minimal Classic Ledger • Windows, Linux &amp; macOS</span>
-          </div>
-
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-slate-900 leading-[1.08]">
-            Simple, secured financial intelligence.
+            Simple, private desktop financial software.
           </h1>
 
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
-            Manage ledgers, invoices, clients, and AI treasury insights with zero setup commands.
-            Download the native desktop software, open directly in Light Mode, and store every
-            transaction locally on your own machine.
+            Manage ledgers, invoices, clients, and AI insights in a dedicated desktop app that
+            blends into your system and keeps your database on your computer.
           </p>
 
           {/* Primary Download & Action Row */}
@@ -427,50 +331,30 @@ export const LandingPage = () => {
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
-
-          {/* Dynamic animated telemetry pill */}
-          <div className="pt-2 flex justify-center">
-            <div className="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/80 backdrop-blur-md border border-slate-200/80 shadow-sm text-xs text-slate-600 transition-all duration-500">
-              <Cpu className="w-3.5 h-3.5 text-indigo-600 animate-pulse" />
-              <span className="font-medium text-slate-500">
-                {LIVE_PREVIEW_METRICS[activeMetricIdx].label}:
-              </span>
-              <span className="font-semibold text-slate-900 transition-opacity duration-300">
-                {LIVE_PREVIEW_METRICS[activeMetricIdx].value}
-              </span>
-            </div>
-          </div>
-
-          {/* Attribution Pill */}
-          <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500 pt-1">
-            <span>
-              Built &amp; Coded by <strong className="text-slate-800 font-semibold">Shiva</strong>
-            </span>
-          </div>
         </section>
 
-        {/* Scroll-Animated Glassmorphism Desktop Showcase */}
-        <Reveal variant="scale" delay={80} as="section">
+        {/* Native Desktop Software Overview */}
+        <Reveal variant="scale" delay={60} as="section">
           <div className="rounded-3xl bg-white/75 backdrop-blur-xl border border-slate-200/90 p-6 sm:p-9 shadow-xl shadow-slate-200/40">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-center">
               <div className="lg:col-span-7 space-y-4">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">
-                  Zero-Command Desktop Experience
+                  Native Desktop Application
                 </span>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                  Install once. Double-click and work.
+                  Opens as real software. Zero commands.
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                  Every native installer packages the pre-built React workspace in default Light
-                  Mode alongside the FastAPI server and automatic SQLite migrations—no terminal
-                  commands, Node.js, or Python setup required.
+                  Double-click FinAIOS after installing to launch directly in its own native desktop
+                  window—no terminal windows, no browser tabs, and automatic syncing with your
+                  operating system theme.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-700 pt-1">
                   {[
-                    'Opens straight into crisp Light Mode',
-                    'Full Create, Edit & Delete control',
-                    'Private local DB in ~/.finai/finai.db',
-                    'Signed sessions & rate-limited auth',
+                    'Native OS window with zero console',
+                    'Adapts cleanly to system Light / Dark UI',
+                    'Full Create, Edit & Delete ledger control',
+                    'Paste your own Gemini or OpenAI API key',
                   ].map((item) => (
                     <div key={item} className="flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -486,19 +370,20 @@ export const LandingPage = () => {
                     <div className="flex items-center gap-2">
                       <Laptop className="w-4 h-4 text-indigo-600" />
                       <span className="text-xs font-semibold text-slate-900">
-                        Detected OS: {PLATFORM_DOWNLOADS[detectedOs].label}
+                        FinAIOS for {PLATFORM_DOWNLOADS[detectedOs].label}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                       Desktop App
                     </span>
                   </div>
-                  <div className="space-y-2 text-xs font-mono text-slate-600 bg-slate-50/90 rounded-xl p-3.5 border border-slate-100">
-                    <p className="text-slate-900 font-semibold">Launch {primaryPlatform.filename}</p>
-                    <p>→ Generating unique 48-byte JWT secret</p>
-                    <p>→ Locking ~/.finai/finai.db (local SQLite)</p>
-                    <p className="text-emerald-600">✓ Desktop Light Window Ready</p>
-                  </div>
+                  <ol className="space-y-2 text-xs text-slate-600 list-decimal list-inside">
+                    {primaryPlatform.steps.map((step) => (
+                      <li key={step} className="leading-relaxed">
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
                 </div>
               </div>
             </div>
@@ -509,11 +394,10 @@ export const LandingPage = () => {
         <section id="downloads" className="space-y-7">
           <Reveal variant="up" className="text-center max-w-xl mx-auto space-y-2">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Native Software for Every Platform
+              Download FinAIOS
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">
-              Select your operating system to download the standalone installer with everything
-              bundled inside.
+              Choose your operating system for the standalone desktop installer.
             </p>
           </Reveal>
 
@@ -575,16 +459,15 @@ export const LandingPage = () => {
             })}
           </div>
 
-          {/* Universal Source / Script Package */}
+          {/* Portable Archive */}
           <Reveal variant="up" delay={140}>
             <div className="rounded-2xl bg-slate-50/90 backdrop-blur-md border border-slate-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover-lift">
               <div className="space-y-0.5">
                 <p className="text-xs font-semibold text-slate-900">
-                  Universal Cross-Platform Bundle (.zip)
+                  Source &amp; Portable Bundle (.zip)
                 </p>
                 <p className="text-xs text-slate-500">
-                  Includes dist/, backend/, launch.py, start_finai.bat, and start_finai.sh served
-                  over HTTPS.
+                  Full cross-platform source bundle if you prefer building or running from source.
                 </p>
               </div>
               <a
@@ -594,64 +477,20 @@ export const LandingPage = () => {
                 className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 shadow-sm whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Download Universal .zip</span>
+                <span>Download .zip</span>
               </a>
             </div>
           </Reveal>
-        </section>
-
-        {/* Dedicated Transaction Security Architecture Section */}
-        <section id="security" className="space-y-7">
-          <Reveal variant="up" className="text-center max-w-2xl mx-auto space-y-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-3 py-1 rounded-full">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Financial-Grade Security</span>
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Hardened for Real Financial Transactions
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600">
-              Built with layered cryptographic protection, strict perimeter headers, and isolated
-              on-device storage so your accounting stays yours.
-            </p>
-          </Reveal>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {SECURITY_PILLARS.map((pillar, idx) => {
-              const Icon = pillar.icon;
-              return (
-                <Reveal
-                  key={pillar.title}
-                  variant={idx % 2 === 0 ? 'left' : 'right'}
-                  delay={idx * 80}
-                >
-                  <div className="h-full rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 p-6 space-y-3 shadow-sm hover-lift">
-                    <div className="flex items-center justify-between">
-                      <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 rounded-full">
-                        {pillar.badge}
-                      </span>
-                    </div>
-                    <h3 className="text-base font-bold text-slate-900">{pillar.title}</h3>
-                    <p className="text-xs text-slate-600 leading-relaxed">{pillar.desc}</p>
-                  </div>
-                </Reveal>
-              );
-            })}
-          </div>
         </section>
 
         {/* Minimal Features Grid */}
         <section id="features" className="space-y-8">
           <Reveal variant="up" className="text-center max-w-xl mx-auto space-y-2">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Everything You Need, Nothing Extra
+              Built for Everyday Clarity
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">
-              Clean Swiss minimalism backed by real SQLite accounting, fluid animations, and Gemini
-              intelligence.
+              Essential accounting, invoicing, and AI insights with minimal visual noise.
             </p>
           </Reveal>
 
@@ -673,75 +512,35 @@ export const LandingPage = () => {
           </div>
         </section>
 
-        {/* Quick Start Section */}
-        <Reveal variant="up" delay={80} as="section" id="setup">
-          <div className="rounded-3xl bg-white/90 backdrop-blur-md border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900">
-                  Quick Start for {primaryPlatform.label}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">{primaryPlatform.subtitle}</p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {Object.values(PLATFORM_DOWNLOADS).map((plat) => (
-                  <button
-                    key={plat.id}
-                    type="button"
-                    onClick={() => handleSelectOs(plat.id)}
-                    className={`btn-tactile px-3 py-1.5 rounded-xl text-xs font-semibold ${
-                      selectedOs === plat.id
-                        ? 'bg-slate-900 text-white shadow-sm'
-                        : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {plat.label} ({plat.ext})
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <ol className="space-y-2.5 text-xs text-slate-700 list-decimal list-inside">
-                {primaryPlatform.steps.map((step) => (
-                  <li key={step} className="leading-relaxed">
-                    {step}
-                  </li>
-                ))}
-              </ol>
-
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2 min-w-0">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                  <span className="flex items-center gap-1.5">
-                    <Terminal className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Optional Terminal Launch</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('setup', primaryPlatform.command)}
-                    className="btn-tactile text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
-                  >
-                    {copiedId === 'setup' ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedId === 'setup' ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-                <pre className="text-[11px] font-mono text-slate-800 bg-white p-3 rounded-xl border border-slate-200 overflow-x-auto whitespace-pre-wrap">
-                  {primaryPlatform.command}
-                </pre>
-              </div>
-            </div>
+        {/* Concise Privacy & Security Overview */}
+        <section id="privacy" className="space-y-7">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {TRUST_HIGHLIGHTS.map((pillar, idx) => {
+              const Icon = pillar.icon;
+              return (
+                <Reveal
+                  key={pillar.title}
+                  variant={idx % 2 === 0 ? 'left' : 'right'}
+                  delay={idx * 80}
+                >
+                  <div className="h-full rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 p-6 space-y-3 shadow-sm hover-lift">
+                    <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900">{pillar.title}</h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">{pillar.desc}</p>
+                  </div>
+                </Reveal>
+              );
+            })}
           </div>
-        </Reveal>
+        </section>
       </main>
 
       {/* Clean Minimal Footer */}
       <footer className="relative z-10 border-t border-slate-200 bg-white/90 backdrop-blur-md py-8 px-4 text-center text-xs text-slate-500">
         <p>
-          FinAIOS • Built &amp; Provided by <strong className="text-slate-800">Shiva</strong>
+          FinAIOS • Built by <strong className="text-slate-800">Shiva</strong>
         </p>
       </footer>
     </div>

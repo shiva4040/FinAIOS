@@ -77,7 +77,23 @@ function RouteLoader() {
   );
 }
 
+function isDesktopAppEnvironment() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('desktop') === '1') {
+      sessionStorage.setItem('finaios_desktop', '1');
+      return true;
+    }
+    return Boolean(window.pywebview) || sessionStorage.getItem('finaios_desktop') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
+  const isDesktopApp = isDesktopAppEnvironment();
+
   return (
     <ThemeProvider>
       <ToastProvider>
@@ -86,8 +102,11 @@ export function App() {
             <BrowserRouter>
               <Suspense fallback={<RouteLoader />}>
                 <Routes>
-                  {/* Public Project Info & Download Page */}
-                  <Route path="/" element={<LandingPage />} />
+                  {/* Public Project Info & Download Page (inside Desktop Software, jump straight into app) */}
+                  <Route
+                    path="/"
+                    element={isDesktopApp ? <Navigate to="/login" replace /> : <LandingPage />}
+                  />
                   <Route path="/download" element={<LandingPage />} />
 
                   {/* Unlisted Private Owner Download Counter */}

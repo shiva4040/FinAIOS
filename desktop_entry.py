@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Standalone cross-platform executable entry point for FinAI.
-Bundles FastAPI backend + Alembic migrations + built React frontend (dist/)
-and stores user workspace data cleanly in ~/.finai/.
+Standalone native desktop application entry point for FinAIOS (Windows, Linux, macOS).
+Bundles FastAPI backend + Alembic migrations + built React frontend (dist/),
+stores encrypted workspace data cleanly in ~/.finai/, and launches a zero-terminal
+native desktop application window powered by the OS webview runtime.
 """
 import os
 import re
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -23,21 +25,22 @@ def get_bundle_root() -> Path:
     return Path(__file__).resolve().parent
 
 
-def find_free_port(preferred: int = 8000) -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        if s.connect_ex(("127.0.0.1", preferred)) != 0:
-            return preferred
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _harden_posix_permissions(path: Path, mode: int) -> None:
     if os.name == "posix" and path.exists():
         try:
             os.chmod(path, mode)
         except OSError:
             pass
+
+
+def _setup_windowed_stdio(data_dir: Path) -> None:
+    """Under PyInstaller --windowed (--noconsole), sys.stdout/stderr may be None."""
+    if sys.stdout is None or sys.stderr is None:
+        log_file = open(data_dir / "finaios.log", "a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = log_file
+        if sys.stderr is None:
+            sys.stderr = log_file
 
 
 def _inject_generated_jwt_secret(env_text: str) -> str:
@@ -50,6 +53,15 @@ def _inject_generated_jwt_secret(env_text: str) -> str:
             flags=re.MULTILINE,
         )
     return env_text.rstrip() + f"\nJWT_SECRET_KEY={secret}\n"
+
+
+def find_free_port(preferred: int = 8000) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if s.connect_ex(("127.0.0.1", preferred)) != 0:
+            return preferred
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def prepare_user_workspace(bundle_root: Path) -> tuple[Path, Path]:
@@ -70,6 +82,8 @@ def prepare_user_workspace(bundle_root: Path) -> tuple[Path, Path]:
             text = (
                 text.replace("APP_ENV=development", "APP_ENV=production")
                 .replace("DEBUG=True", "DEBUG=False")
+                .replace("APP_NAME=FinAI\n", "APP_NAME=FinAIOS\n")
+                .replace("APP_NAME=FinAI\r\n", "APP_NAME=FinAIOS\r\n")
                 .replace(
                     "postgresql+asyncpg://finai_user:finai_password@localhost:5432/finai_db",
                     f"sqlite+aiosqlite:///{db_posix}",
@@ -84,7 +98,7 @@ def prepare_user_workspace(bundle_root: Path) -> tuple[Path, Path]:
         else:
             secret = secrets.token_urlsafe(48)
             env_path.write_text(
-                f"APP_ENV=production\nDEBUG=False\n"
+                f"APP_NAME=FinAIOS\nAPP_ENV=production\nDEBUG=False\n"
                 f"JWT_SECRET_KEY={secret}\n"
                 f"DATABASE_URL=sqlite+aiosqlite:///{db_posix}\n"
                 f"DATABASE_SYNC_URL=sqlite:///{db_posix}\n",
@@ -112,7 +126,19 @@ def run_migrations(bundle_root: Path, db_path: Path) -> None:
     _harden_posix_permissions(db_path, 0o600)
 
 
-def _find_chromium_app_binary() -> str | None:
+def _wait_until_server_ready(base_url: str, timeout: float = 20.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(f"{base_url}/health", timeout=2.0) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.2)
+    return False
+
+
+def _open_fallback_window(url: str) -> None:
     candidates = [
         "msedge",
         "microsoft-edge",
@@ -122,12 +148,14 @@ def _find_chromium_app_binary() -> str | None:
         "chromium-browser",
         "brave-browser",
     ]
+    browser_bin = None
     for name in candidates:
         found = shutil.which(name)
         if found:
-            return found
+            browser_bin = found
+            break
 
-    if os.name == "nt":
+    if not browser_bin and os.name == "nt":
         win_paths = [
             Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
             Path(os.environ.get("ProgramFiles", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
@@ -136,30 +164,9 @@ def _find_chromium_app_binary() -> str | None:
         ]
         for p in win_paths:
             if p.is_file():
-                return str(p)
-    elif sys.platform == "darwin":
-        mac_paths = [
-            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-            Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
-            Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
-        ]
-        for p in mac_paths:
-            if p.is_file():
-                return str(p)
-    return None
-
-
-def open_browser_when_ready(url: str) -> None:
-    # Wait briefly until uvicorn binds the local socket before opening desktop UI.
-    deadline = time.time() + 10.0
-    port = int(url.rsplit(":", 1)[-1].split("/", 1)[0])
-    while time.time() < deadline:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(("127.0.0.1", port)) == 0:
+                browser_bin = str(p)
                 break
-        time.sleep(0.25)
 
-    browser_bin = _find_chromium_app_binary()
     if browser_bin:
         try:
             subprocess.Popen(
@@ -187,24 +194,64 @@ def main() -> None:
         os.environ["FINAI_DIST_DIR"] = str(dist_dir)
 
     data_dir, db_path = prepare_user_workspace(bundle_root)
+    _setup_windowed_stdio(data_dir)
     os.chdir(str(data_dir))
 
     run_migrations(bundle_root, db_path)
 
     port = int(os.environ.get("FINAI_PORT", find_free_port(8000)))
     base_url = f"http://127.0.0.1:{port}"
-    app_url = f"{base_url}/login"
-    print(f"FinAIOS desktop workspace running at {app_url}")
-    print(f"Local encrypted workspace: {data_dir}")
-    print("Close this window or press Ctrl+C to stop.")
-
-    if os.environ.get("FINAI_NO_BROWSER") != "1":
-        threading.Thread(target=open_browser_when_ready, args=(app_url,), daemon=True).start()
+    app_url = f"{base_url}/login?desktop=1"
 
     import uvicorn
     from app.main import app as fastapi_app
 
-    uvicorn.run(fastapi_app, host="127.0.0.1", port=port, log_level="info")
+    # Run uvicorn with log_config=None so --windowed builds never fail on None sys.stderr.isatty()
+    config = uvicorn.Config(
+        fastapi_app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        log_config=None,
+    )
+    server = uvicorn.Server(config)
+
+    if os.environ.get("FINAI_NO_BROWSER") == "1":
+        print(f"FinAIOS headless server running at {base_url}")
+        server.run()
+        return
+
+    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_thread.start()
+    _wait_until_server_ready(base_url, timeout=20.0)
+
+    launched_native = False
+    try:
+        import webview
+
+        webview.create_window(
+            "FinAIOS",
+            url=app_url,
+            width=1280,
+            height=820,
+            min_size=(960, 640),
+            background_color="#ffffff",
+        )
+        webview.start()
+        launched_native = True
+    except Exception as exc:
+        print(f"Native desktop webview unavailable ({exc}); opening desktop fallback window.")
+
+    if not launched_native:
+        _open_fallback_window(app_url)
+        try:
+            while server_thread.is_alive():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+
+    server.should_exit = True
+    server_thread.join(timeout=3.0)
 
 
 if __name__ == "__main__":

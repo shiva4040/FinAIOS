@@ -20,7 +20,7 @@ import {
 
 export const Navbar = ({ onToggleMobile }) => {
   const { user } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
   const { notifications } = useFinance();
   const navigate = useNavigate();
 
@@ -64,7 +64,7 @@ export const Navbar = ({ onToggleMobile }) => {
               <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 truncate">
                 <Search className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 transition-colors shrink-0" />
                 <span className="hidden sm:inline truncate">Search transactions, invoices, entities...</span>
-                <span className="sm:hidden truncate">Search FinAI...</span>
+                <span className="sm:hidden truncate">Search FinAIOS...</span>
               </div>
               <div className="hidden sm:flex items-center gap-1 font-mono text-[10px] text-slate-500 dark:text-slate-400 bg-slate-200/50 dark:bg-white/5 px-2 py-0.5 rounded border border-slate-300/60 dark:border-white/10 shrink-0 ml-2">
                 <span>⌘</span>K
@@ -132,17 +132,17 @@ export const Navbar = ({ onToggleMobile }) => {
               className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold glass-subtle hover:bg-indigo-50 dark:hover:bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 transition-all hover:scale-[1.02]"
             >
               <Sparkles className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 animate-pulse" />
-              <span>FinAI Copilot</span>
+              <span>FinAIOS Copilot</span>
             </NavLink>
 
             {/* Dark / Light Mode Switch */}
             <button
               onClick={toggleTheme}
               className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
-              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               aria-label="Toggle theme"
             >
-              {theme === 'dark' ? (
+              {isDark ? (
                 <Sun className="w-4 h-4 text-amber-400 hover:rotate-45 transition-transform" />
               ) : (
                 <Moon className="w-4 h-4 text-indigo-600" />

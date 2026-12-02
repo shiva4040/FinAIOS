@@ -13,8 +13,14 @@
     <script>
       (function() {
         try {
-          const storedTheme = localStorage.getItem('finai_theme');
-          if (storedTheme === 'dark') {
+          var isDesktop = window.location.search.indexOf('desktop=1') !== -1 || sessionStorage.getItem('finaios_desktop') === '1';
+          if (window.location.search.indexOf('desktop=1') !== -1) {
+            sessionStorage.setItem('finaios_desktop', '1');
+          }
+          var storedTheme = localStorage.getItem('finai_theme') || (isDesktop ? 'system' : 'light');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var useDark = storedTheme === 'dark' || (storedTheme === 'system' && prefersDark);
+          if (useDark) {
             document.documentElement.classList.remove('light');
             document.documentElement.classList.add('dark');
           } else {
