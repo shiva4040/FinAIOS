@@ -52,6 +52,8 @@ jobs:
             --collect-submodules argon2 `
             --collect-submodules reportlab `
             --hidden-import greenlet `
+            --hidden-import python_multipart `
+            --hidden-import multipart `
             --hidden-import sqlalchemy.dialects.sqlite.aiosqlite `
             --hidden-import pydantic_settings `
             --exclude-module pytest `
@@ -91,6 +93,8 @@ jobs:
             --collect-submodules argon2 \
             --collect-submodules reportlab \
             --hidden-import greenlet \
+            --hidden-import python_multipart \
+            --hidden-import multipart \
             --hidden-import sqlalchemy.dialects.sqlite.aiosqlite \
             --hidden-import pydantic_settings \
             --exclude-module pytest \
@@ -161,6 +165,8 @@ jobs:
             --collect-submodules argon2 \
             --collect-submodules reportlab \
             --hidden-import greenlet \
+            --hidden-import python_multipart \
+            --hidden-import multipart \
             --hidden-import sqlalchemy.dialects.sqlite.aiosqlite \
             --hidden-import pydantic_settings \
             --exclude-module pytest \

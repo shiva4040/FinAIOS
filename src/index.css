@@ -203,8 +203,20 @@ html.light [class*="bg-slate-900/30"] {
 
 html.light [class*="bg-slate-900/80"],
 html.light [class*="bg-slate-900/90"],
-html.light [class*="bg-slate-900"] {
+html.light [class*="bg-slate-900"]:not(.btn-tactile) {
   background-color: #ffffff !important;
+}
+
+html.light .btn-tactile.bg-slate-900,
+html.light .btn-tactile.bg-slate-900 * {
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+}
+
+html.light .btn-tactile.bg-slate-900:hover,
+html.light .btn-tactile.bg-slate-900:hover * {
+  background-color: #1e293b !important;
+  color: #ffffff !important;
 }
 
 html.light [class*="bg-slate-950/75"],

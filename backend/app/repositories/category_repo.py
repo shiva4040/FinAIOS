@@ -29,8 +29,8 @@ class CategoryRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
-    async def ensure_system_categories(self) -> None:
-        """Seeds standard system categories if they do not exist."""
+    async def ensure_system_categories(self) -> bool:
+        """Seeds standard system categories if they do not exist. Returns True if newly seeded."""
         stmt = select(func.count()).select_from(Category).where(Category.is_system == True)
         result = await self.session.execute(stmt)
         count = result.scalar() or 0
@@ -46,6 +46,8 @@ class CategoryRepository:
                 )
                 self.session.add(cat)
             await self.session.flush()
+            return True
+        return False
 
     async def list_for_user(
         self,
@@ -53,8 +55,9 @@ class CategoryRepository:
         category_type: Optional[str] = None,
         search: Optional[str] = None
     ) -> List[Category]:
-        # Always ensure system categories are present
-        await self.ensure_system_categories()
+        # Always ensure system categories are persisted cleanly
+        if await self.ensure_system_categories():
+            await self.session.commit()
 
         conditions = [
             or_(Category.user_id == user_id, Category.is_system == True)

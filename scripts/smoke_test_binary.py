@@ -25,7 +25,8 @@ def req_json(url: str, method: str = "GET", body: dict | None = None, token: str
     try:
         with urllib.request.urlopen(r, timeout=10) as resp:
             raw = resp.read().decode("utf-8")
-            return resp.status, json.loads(raw) if raw.strip().startswith("{") else {"raw": raw}
+            parsed = json.loads(raw) if raw.strip().startswith(("{", "[")) else {"raw": raw}
+            return resp.status, parsed
     except urllib.error.HTTPError as err:
         raw = err.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"{method} {url} -> HTTP {err.code}: {raw}")
@@ -98,9 +99,11 @@ def main() -> None:
         token = reg["tokens"]["access_token"]
         print("[SMOKE] Auth /register OK")
 
+        # 4. System Categories persist & Live CRUD: Income + Expense + Dashboard check
+        _, cats = req_json(f"{base}/api/v1/categories", token=token)
+        assert isinstance(cats, list) and len(cats) > 0
+        salary_cat = next((c["id"] for c in cats if c["type"] == "income"), None)
         today_str = date.today().isoformat()
-
-        # 4. Live CRUD: Income + Expense + Edit + Dashboard check
         _, inc = req_json(
             f"{base}/api/v1/income",
             method="POST",
@@ -109,6 +112,7 @@ def main() -> None:
                 "type": "income",
                 "amount": "25000.00",
                 "description": "Smoke Test Revenue",
+                "category_id": salary_cat,
                 "transaction_date": today_str,
             },
         )
