@@ -15,6 +15,8 @@ from app.api.v1.endpoints import (
     notifications,
     settings,
     assistant,
+    billing,
+    system,
 )
 
 api_router = APIRouter()
@@ -34,3 +36,5 @@ api_router.include_router(reports.router)
 api_router.include_router(notifications.router)
 api_router.include_router(settings.router)
 api_router.include_router(assistant.router)
+api_router.include_router(billing.router)
+api_router.include_router(system.router)

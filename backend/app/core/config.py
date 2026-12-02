@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     FREE_TRIAL_TOKENS: int = 10000
+    PRO_TRIAL_TOKENS: int = 100000
+    GOLD_TRIAL_TOKENS: int = 1000000
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [

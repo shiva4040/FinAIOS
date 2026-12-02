@@ -1494,12 +1494,6 @@ class FinaiosApiEngine(
     private fun handleGetAssistantConfig(db: SQLiteDatabase, userId: String): HttpResponseData {
         val prefs = loadAssistantPrefs(db, userId)
         val effective = when {
-            prefs.apiKey.startsWith("AIza") -> "gemini"
-            prefs.apiKey.startsWith("sk-") -> "openai"
-            prefs.provider != "auto" -> prefs.provider
-            else -> "local"
-        }
-        val effective = when {
             prefs.apiKey.startsWith("AIza") || prefs.apiKey.startsWith("AQ.") -> "gemini"
             prefs.apiKey.startsWith("sk-") -> "openai"
             prefs.apiKey.isNotBlank() && prefs.provider != "auto" -> prefs.provider

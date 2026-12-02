@@ -310,3 +310,108 @@ async def test_guest_free_tokens_env_quota_and_byok_fallback(
     assert b4["key_source"] == "user"
     assert b4["trial_exhausted"] is False
 
+
+@pytest.mark.asyncio
+async def test_subscription_tiers_basic_pro_gold_and_executive_pack(client: AsyncClient):
+    """Basic tier has starter quota & locks Executive Pack; Pro (100K) and Gold (1M) unlock both."""
+    from app.core.config import settings
+
+    headers = await register_and_headers(client, "tieruser@finaios.in", "Tier Tester")
+
+    plans_res = await client.get("/api/v1/billing/plans", headers=headers)
+    assert plans_res.status_code == 200
+    plans_data = plans_res.json()
+    assert plans_data["current_tier"] == "basic"
+    assert plans_data["current_label"] == "Basic"
+    assert plans_data["free_tokens_limit"] == settings.FREE_TRIAL_TOKENS
+    assert [p["id"] for p in plans_data["plans"]] == ["basic", "pro", "gold"]
+
+    locked = await client.get("/api/v1/billing/executive-pack", headers=headers)
+    assert locked.status_code == 403
+
+    pro_res = await client.post(
+        "/api/v1/billing/upgrade",
+        headers=headers,
+        json={"tier": "pro", "license_key": "FAI-PRO-TEST-2026"},
+    )
+    assert pro_res.status_code == 200
+    pro_data = pro_res.json()
+    assert pro_data["current_tier"] == "pro"
+    assert pro_data["current_label"] == "Pro"
+    assert pro_data["free_tokens_limit"] == settings.PRO_TRIAL_TOKENS
+    assert pro_data["license_key_masked"] is not None
+
+    unlocked_pro = await client.get("/api/v1/billing/executive-pack", headers=headers)
+    assert unlocked_pro.status_code == 200
+    assert unlocked_pro.json()["tier"] == "pro"
+
+    gold_res = await client.post(
+        "/api/v1/billing/upgrade",
+        headers=headers,
+        json={"tier": "gold"},
+    )
+    assert gold_res.status_code == 200
+    gold_data = gold_res.json()
+    assert gold_data["current_tier"] == "gold"
+    assert gold_data["current_label"] == "Gold Premium"
+    assert gold_data["free_tokens_limit"] == settings.GOLD_TRIAL_TOKENS
+    assert gold_data["free_tokens_remaining"] == settings.GOLD_TRIAL_TOKENS
+
+    unlocked_gold = await client.get("/api/v1/billing/executive-pack", headers=headers)
+    assert unlocked_gold.status_code == 200
+    assert unlocked_gold.json()["tier"] == "gold"
+
+
+@pytest.mark.asyncio
+async def test_system_auto_updater_version_comparison(client: AsyncClient, monkeypatch):
+    """System updater detects newer GitHub releases and exposes install metadata."""
+    import json
+    from app.api.v1.endpoints import system as system_ep
+
+    headers = await register_and_headers(client, "updater@finaios.in", "Updater Tester")
+    system_ep._CACHE["ts"] = 0.0
+    system_ep._CACHE["data"] = None
+
+    class _FakeHttpResp:
+        def __init__(self, payload: dict):
+            self._data = json.dumps(payload).encode("utf-8")
+
+        def read(self):
+            return self._data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    fake_release = {
+        "tag_name": "v9.9.9",
+        "html_url": "https://github.com/shiva4040/finAI/releases/tag/v9.9.9",
+        "body": "Test auto-updater release notes",
+        "assets": [
+            {
+                "name": "FinAIOS-Windows-x64.exe",
+                "browser_download_url": "https://github.com/shiva4040/finAI/releases/download/v9.9.9/FinAIOS-Windows-x64.exe",
+            },
+            {
+                "name": "FinAIOS-Linux-x64.deb",
+                "browser_download_url": "https://github.com/shiva4040/finAI/releases/download/v9.9.9/FinAIOS-Linux-x64.deb",
+            },
+            {
+                "name": "FinAIOS-macOS.dmg",
+                "browser_download_url": "https://github.com/shiva4040/finAI/releases/download/v9.9.9/FinAIOS-macOS.dmg",
+            },
+        ],
+    }
+
+    monkeypatch.setattr(system_ep.urllib.request, "urlopen", lambda req, timeout=8: _FakeHttpResp(fake_release))
+
+    check_res = await client.get("/api/v1/system/updates?force=true", headers=headers)
+    assert check_res.status_code == 200
+    payload = check_res.json()
+    assert payload["update_available"] is True
+    assert payload["latest_version"] == "9.9.9"
+    assert payload["download_url"].startswith("https://github.com/shiva4040/finAI/")
+
+

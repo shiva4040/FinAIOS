@@ -26,6 +26,13 @@ from app.schemas.ai import ChatResponse
 from app.utils.money import format_currency_inr
 
 
+PLAN_CATALOG = {
+    "basic": {"label": "Basic", "multiplier": 1},
+    "pro": {"label": "Pro", "multiplier": 10},
+    "gold": {"label": "Gold Premium", "multiplier": 100},
+}
+
+
 class FinancialAssistant:
     GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
@@ -43,6 +50,8 @@ class FinancialAssistant:
         self.free_tokens_limit: int = max(0, int(settings.FREE_TRIAL_TOKENS))
         self.free_tokens_remaining: int = max(0, int(settings.FREE_TRIAL_TOKENS))
         self.trial_exhausted: bool = False
+        self.plan_tier: str = "basic"
+        self.plan_label: str = "Basic"
 
     @classmethod
     def resolve_runtime_from_values(
@@ -102,7 +111,16 @@ class FinancialAssistant:
         return client, "openai", model, source, key
 
     @staticmethod
-    def compute_trial_state(pref) -> tuple[bool, bool, int, int, int, bool]:
+    def limit_for_tier(tier: Optional[str]) -> int:
+        clean = (tier or "basic").lower()
+        if clean == "gold":
+            return max(0, int(settings.GOLD_TRIAL_TOKENS))
+        if clean == "pro":
+            return max(0, int(settings.PRO_TRIAL_TOKENS))
+        return max(0, int(settings.FREE_TRIAL_TOKENS))
+
+    @classmethod
+    def compute_trial_state(cls, pref) -> tuple[bool, bool, int, int, int, bool]:
         """Returns (has_personal_key, has_env_key, used, limit, remaining, trial_exhausted)."""
         user_key = decrypt_secret(pref.ai_api_key_encrypted)
         has_personal_key = not is_placeholder_key(user_key)
@@ -110,10 +128,12 @@ class FinancialAssistant:
             not is_placeholder_key(settings.GEMINI_API_KEY)
             or not is_placeholder_key(settings.OPENAI_API_KEY)
         )
+        tier = (getattr(pref, "plan_tier", None) or "basic").lower()
+        tier_default = cls.limit_for_tier(tier)
         limit = (
             int(pref.ai_free_tokens_limit)
             if pref.ai_free_tokens_limit is not None
-            else max(0, int(settings.FREE_TRIAL_TOKENS))
+            else tier_default
         )
         used = max(0, int(pref.ai_free_tokens_used or 0))
         remaining = max(0, limit - used)
@@ -122,6 +142,9 @@ class FinancialAssistant:
 
     async def get_config_summary(self) -> Dict[str, Any]:
         pref = await self.pref_repo.get_by_user_id(self.user_id)
+        tier = (getattr(pref, "plan_tier", None) or "basic").lower()
+        if tier not in PLAN_CATALOG:
+            tier = "basic"
         has_personal_key, _, used, limit, remaining, trial_exhausted = self.compute_trial_state(pref)
         user_key = decrypt_secret(pref.ai_api_key_encrypted)
         _, provider, model, source, active_key = self.resolve_runtime_from_values(
@@ -141,10 +164,15 @@ class FinancialAssistant:
             "free_tokens_limit": limit,
             "free_tokens_remaining": remaining,
             "trial_exhausted": trial_exhausted,
+            "plan_tier": tier,
+            "plan_label": PLAN_CATALOG[tier]["label"],
         }
 
     async def _init_runtime_for_user(self):
         pref = await self.pref_repo.get_by_user_id(self.user_id)
+        tier = (getattr(pref, "plan_tier", None) or "basic").lower()
+        if tier not in PLAN_CATALOG:
+            tier = "basic"
         has_personal_key, _, used, limit, remaining, trial_exhausted = self.compute_trial_state(pref)
         user_key = decrypt_secret(pref.ai_api_key_encrypted)
         client, provider, model, source, _ = self.resolve_runtime_from_values(
@@ -161,6 +189,8 @@ class FinancialAssistant:
         self.free_tokens_limit = limit
         self.free_tokens_remaining = remaining
         self.trial_exhausted = trial_exhausted
+        self.plan_tier = tier
+        self.plan_label = PLAN_CATALOG[tier]["label"]
         return pref
 
     async def chat(
@@ -239,6 +269,8 @@ class FinancialAssistant:
             free_tokens_limit=self.free_tokens_limit,
             free_tokens_remaining=self.free_tokens_remaining,
             trial_exhausted=self.trial_exhausted,
+            plan_tier=self.plan_tier,
+            plan_label=self.plan_label,
             created_at=datetime.now(timezone.utc)
         )
 

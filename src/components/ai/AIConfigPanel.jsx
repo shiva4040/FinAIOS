@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import {
   KeyRound,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  Crown,
 } from 'lucide-react';
 import { assistantApi } from '../../api/assistant';
 import { useToast } from '../../context/ToastContext';
@@ -210,11 +212,20 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
               }}
             />
           </div>
-          <p className="text-[11px] text-slate-600 dark:text-slate-400">
-            {config.trial_exhausted
-              ? 'Your free starter tokens are finished. Create and paste your own free Gemini or OpenAI API key below to continue.'
-              : 'New workspace guests start with free trial tokens powered by the host .env key. Paste your own key below anytime for unlimited access.'}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+              {config.trial_exhausted
+                ? 'Your starter tokens are finished. Upgrade to Pro/Gold or paste your own Gemini or OpenAI API key below.'
+                : `Active Plan: ${config.plan_label || 'Basic'}. Upgrade to Pro (100K) or Gold (1M) or paste your own key anytime.`}
+            </p>
+            <Link
+              to="/settings/plans"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-semibold transition-colors shrink-0"
+            >
+              <Crown className="w-3 h-3" />
+              <span>Upgrade to Pro / Gold</span>
+            </Link>
+          </div>
         </div>
       )}
 

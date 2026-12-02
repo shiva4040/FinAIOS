@@ -28,6 +28,9 @@ class UserPreference(Base):
     ai_api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     ai_free_tokens_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     ai_free_tokens_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    plan_tier: Mapped[str] = mapped_column(String(20), default="basic", nullable=False)
+    plan_license_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    plan_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

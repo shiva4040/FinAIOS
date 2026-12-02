@@ -20,6 +20,8 @@ class ChatResponse(BaseModel):
     free_tokens_limit: int = 10000
     free_tokens_remaining: int = 10000
     trial_exhausted: bool = False
+    plan_tier: str = "basic"
+    plan_label: str = "Basic"
     created_at: datetime
 
 
@@ -34,6 +36,8 @@ class AIConfigResponse(BaseModel):
     free_tokens_limit: int = 10000
     free_tokens_remaining: int = 10000
     trial_exhausted: bool = False
+    plan_tier: str = "basic"
+    plan_label: str = "Basic"
 
 
 class AIConfigUpdate(BaseModel):

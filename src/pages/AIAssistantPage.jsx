@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useFinance } from '../context/FinanceContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -30,6 +30,7 @@ import {
   Layers,
   ArrowRight,
   KeyRound,
+  Crown,
 } from 'lucide-react';
 
 export const AIAssistantPage = () => {
@@ -191,6 +192,8 @@ export const AIAssistantPage = () => {
           ...(prev || {}),
           configured: !response.trial_exhausted && (response.key_source === 'user' || response.key_source === 'environment'),
           source: response.key_source || prev?.source || 'none',
+          plan_tier: response.plan_tier || prev?.plan_tier || 'basic',
+          plan_label: response.plan_label || prev?.plan_label || 'Basic',
           free_tokens_used: response.free_tokens_used ?? prev?.free_tokens_used ?? 0,
           free_tokens_limit: response.free_tokens_limit ?? prev?.free_tokens_limit ?? 10000,
           free_tokens_remaining: response.free_tokens_remaining,
@@ -314,6 +317,17 @@ export const AIAssistantPage = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          <Link
+            to="/settings/plans"
+            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-all"
+            title="View Plans or Upgrade Token Quota"
+          >
+            <Crown className="w-3.5 h-3.5" />
+            <span>
+              {aiConfig?.plan_label || 'Basic'}
+              {(!aiConfig?.plan_tier || aiConfig.plan_tier === 'basic') ? ' • Upgrade' : ''}
+            </span>
+          </Link>
           {aiConfig && aiConfig.source !== 'user' && (
             <Badge
               variant={aiConfig.trial_exhausted ? 'warning' : 'income'}

@@ -53,7 +53,13 @@ export const formatDate = (dateInput) => {
 export const formatRelativeTime = (timestamp) => {
   if (!timestamp) return '';
   const now = new Date();
-  const past = new Date(timestamp);
+  const normalized =
+    typeof timestamp === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(timestamp) &&
+    !/(Z|[+-]\d{2}:\d{2})$/.test(timestamp)
+      ? `${timestamp}Z`
+      : timestamp;
+  const past = new Date(normalized);
   const diffInMinutes = Math.floor((now - past) / (1000 * 60));
 
   if (diffInMinutes < 1) return 'Just now';

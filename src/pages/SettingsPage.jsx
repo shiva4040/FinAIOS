@@ -5,11 +5,14 @@ import { useTheme } from '../context/ThemeContext';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
 import { settingsApi } from '../api/settings';
+import { billingApi } from '../api/billing';
+import { systemApi } from '../api/system';
 import { AIConfigPanel } from '../components/ai/AIConfigPanel';
 import { GlassCard } from '../components/common/GlassCard';
 import { Button } from '../components/common/Button';
 import { Input, Select } from '../components/common/Input';
 import { Badge } from '../components/common/Badge';
+import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import {
   User,
   Shield,
@@ -24,6 +27,12 @@ import {
   Maximize2,
   Minimize2,
   Laptop,
+  Crown,
+  RefreshCw,
+  DownloadCloud,
+  ExternalLink,
+  Lock,
+  CheckCircle2,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
@@ -40,7 +49,7 @@ export const SettingsPage = () => {
     updateSystemPrefs,
     toggleFullscreen,
   } = useTheme();
-  const { currency, setCurrency, userSettings, setUserSettings } = useFinance();
+  const { currency, setCurrency, userSettings, setUserSettings, fetchNotifications } = useFinance();
   const { showToast } = useToast();
 
   const pathParts = location.pathname.split('/');
@@ -79,6 +88,16 @@ export const SettingsPage = () => {
     paymentReceipts: true,
     anomalyDetection: true,
   });
+
+  const [billingStatus, setBillingStatus] = useState(null);
+  const [loadingBilling, setLoadingBilling] = useState(false);
+  const [upgradingTier, setUpgradingTier] = useState(null);
+  const [licenseKeyInput, setLicenseKeyInput] = useState('');
+  const [execPack, setExecPack] = useState(null);
+
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -210,9 +229,138 @@ export const SettingsPage = () => {
     }
   };
 
+  const loadBillingAndExecPack = async () => {
+    setLoadingBilling(true);
+    try {
+      const data = await billingApi.getPlans();
+      setBillingStatus(data);
+      if (data.current_tier !== 'basic') {
+        try {
+          const pack = await billingApi.getExecutivePack();
+          setExecPack(pack);
+        } catch {
+          setExecPack(null);
+        }
+      } else {
+        setExecPack(null);
+      }
+    } catch (err) {
+      showToast({
+        title: 'Unable to load plans',
+        message: err?.message || 'Could not fetch plan catalog.',
+        type: 'error',
+      });
+    } finally {
+      setLoadingBilling(false);
+    }
+  };
+
+  const handleCheckUpdates = async (force = false) => {
+    setCheckingUpdate(true);
+    try {
+      const desktopBridge = window.pywebview?.api;
+      const res =
+        force && desktopBridge?.check_for_updates
+          ? await desktopBridge.check_for_updates(true)
+          : await systemApi.checkUpdates(force);
+      setUpdateInfo(res);
+      if (force) {
+        showToast({
+          title: res.update_available ? `Update v${res.latest_version} Ready` : 'Up to Date',
+          message: res.update_available
+            ? 'Click Update Automatically Now to apply without redownloading manually.'
+            : `You are running FinAIOS v${res.current_version}.`,
+          type: res.update_available ? 'info' : 'success',
+        });
+      }
+    } catch (err) {
+      if (force) {
+        showToast({
+          title: 'Update Check Failed',
+          message: err?.message || 'Unable to contact release server.',
+          type: 'error',
+        });
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleUpgradePlan = async (tier) => {
+    setUpgradingTier(tier);
+    try {
+      const updated = await billingApi.upgradePlan(tier, licenseKeyInput.trim() || null);
+      setBillingStatus(updated);
+      if (setUserSettings) {
+        setUserSettings((prev) => ({
+          ...(prev || {}),
+          plan_tier: updated.current_tier,
+        }));
+      }
+      fetchNotifications?.();
+      if (updated.current_tier !== 'basic') {
+        try {
+          const pack = await billingApi.getExecutivePack();
+          setExecPack(pack);
+        } catch {
+          setExecPack(null);
+        }
+      } else {
+        setExecPack(null);
+      }
+      showToast({
+        title: `${updated.current_label} Plan Active`,
+        message: `Your AI token allocation is now ${updated.free_tokens_limit.toLocaleString()} tokens.`,
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Plan Activation Failed',
+        message: err?.message || 'Unable to switch plan tier.',
+        type: 'error',
+      });
+    } finally {
+      setUpgradingTier(null);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    setInstallingUpdate(true);
+    try {
+      const desktopBridge = window.pywebview?.api;
+      const res = desktopBridge?.install_update
+        ? await desktopBridge.install_update()
+        : await systemApi.installUpdate();
+      showToast({
+        title: res.started ? 'Installing Update Automatically' : 'Update Status',
+        message: res.message,
+        type: res.started ? 'success' : 'info',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Auto-Update Failed',
+        message: err?.message || 'Could not apply automatic update.',
+        type: 'error',
+      });
+    } finally {
+      setInstallingUpdate(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'plans') {
+      loadBillingAndExecPack();
+    } else if (activeTab === 'updates') {
+      handleCheckUpdates(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
   const tabs = [
     { id: 'profile', label: 'Profile', icon: User },
+    { id: 'plans', label: 'Plans & Pro', icon: Crown },
     { id: 'ai', label: 'AI Chatbot API', icon: Sparkles },
+    { id: 'updates', label: 'Updates', icon: RefreshCw },
     { id: 'security', label: 'Security', icon: Shield },
     { id: 'preferences', label: 'Preferences', icon: Sliders },
     { id: 'appearance', label: 'Appearance', icon: Palette },
@@ -222,11 +370,11 @@ export const SettingsPage = () => {
   return (
     <div className="space-y-6 sm:space-y-8 animate-fade-in max-w-5xl mx-auto">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
+        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
           Workspace Settings & Configuration
         </h1>
-        <p className="text-xs sm:text-sm text-slate-400 mt-1">
-          Manage your account credentials, security, localization, and appearance
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+          Manage your plans, auto-updates, AI keys, security, and adaptive appearance
         </p>
       </div>
 
@@ -699,8 +847,10 @@ export const SettingsPage = () => {
                 className="p-3.5 rounded-xl glass-subtle flex items-center justify-between text-xs"
               >
                 <div>
-                  <span className="font-semibold text-slate-200 block">{item.title}</span>
-                  <p className="text-slate-400 mt-0.5 text-[11px]">{item.desc}</p>
+                  <span className="font-semibold text-slate-900 dark:text-slate-200 block">
+                    {item.title}
+                  </span>
+                  <p className="text-slate-500 dark:text-slate-400 mt-0.5 text-[11px]">{item.desc}</p>
                 </div>
                 <button
                   type="button"
@@ -711,11 +861,13 @@ export const SettingsPage = () => {
                     }))
                   }
                   className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 ${
-                    notificationsConfig[item.key] ? 'bg-indigo-600' : 'bg-slate-700'
+                    notificationsConfig[item.key]
+                      ? 'bg-indigo-600'
+                      : 'bg-slate-300 dark:bg-slate-700'
                   }`}
                 >
                   <div
-                    className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                    className={`w-5 h-5 rounded-full bg-white transition-transform shadow-sm ${
                       notificationsConfig[item.key] ? 'translate-x-5' : 'translate-x-0'
                     }`}
                   />
@@ -728,6 +880,271 @@ export const SettingsPage = () => {
             <Button variant="primary" onClick={handleSaveNotificationPrefs}>
               Update Triggers
             </Button>
+          </div>
+        </GlassCard>
+      )}
+
+      {/* Plans & Subscriptions (Basic / Pro / Gold Premium) */}
+      {activeTab === 'plans' && (
+        <div className="space-y-6">
+          <GlassCard className="p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/70 dark:border-white/10 pb-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Crown className="w-5 h-5 text-amber-500" />
+                  <span>FinAIOS Subscription Tiers</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Expand starter AI token limits and unlock Pro & Gold Executive Intelligence modules
+                </p>
+              </div>
+
+              {billingStatus && (
+                <div className="flex items-center gap-2">
+                  <Badge
+                    variant={
+                      billingStatus.current_tier === 'gold'
+                        ? 'warning'
+                        : billingStatus.current_tier === 'pro'
+                          ? 'purple'
+                          : 'neutral'
+                    }
+                    size="sm"
+                  >
+                    Active: {billingStatus.current_label}
+                  </Badge>
+                  <Badge variant="income" size="sm">
+                    {billingStatus.free_tokens_remaining.toLocaleString()} /{' '}
+                    {billingStatus.free_tokens_limit.toLocaleString()} tokens left
+                  </Badge>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {(billingStatus?.plans || []).map((plan) => {
+                const isActive = billingStatus?.current_tier === plan.id;
+                return (
+                  <div
+                    key={plan.id}
+                    className={`rounded-2xl p-5 border flex flex-col justify-between transition-all ${
+                      plan.id === 'gold'
+                        ? 'border-amber-500/40 bg-amber-500/5'
+                        : plan.highlighted
+                          ? 'border-indigo-500/40 bg-indigo-500/5'
+                          : 'border-slate-200 dark:border-white/10 bg-white/40 dark:bg-white/[0.02]'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                          {plan.name}
+                        </span>
+                        <Badge
+                          variant={
+                            plan.id === 'gold'
+                              ? 'warning'
+                              : plan.id === 'pro'
+                                ? 'purple'
+                                : 'neutral'
+                          }
+                          size="sm"
+                        >
+                          {plan.badge}
+                        </Badge>
+                      </div>
+                      <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+                        {plan.price_monthly}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {plan.description}
+                      </p>
+                      <ul className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                        {plan.features.map((feat) => (
+                          <li
+                            key={feat}
+                            className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                            <span>{feat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="pt-5">
+                      <Button
+                        type="button"
+                        variant={isActive ? 'secondary' : plan.id === 'gold' ? 'primary' : 'primary'}
+                        className="w-full"
+                        disabled={isActive || upgradingTier !== null || loadingBilling}
+                        isLoading={upgradingTier === plan.id}
+                        onClick={() => handleUpgradePlan(plan.id)}
+                      >
+                        {isActive ? 'Current Active Plan' : `Activate ${plan.name}`}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+              <Input
+                label="Optional Commercial / Organization License Key"
+                placeholder="FAI-PRO-... or leave blank for instant trial upgrade"
+                value={licenseKeyInput}
+                onChange={(e) => setLicenseKeyInput(e.target.value)}
+              />
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                {billingStatus?.license_key_masked ? (
+                  <span>
+                    Saved License Key:{' '}
+                    <code className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                      {billingStatus.license_key_masked}
+                    </code>
+                  </span>
+                ) : (
+                  <span>Upgrading updates your token allowance immediately in your workspace.</span>
+                )}
+              </div>
+            </div>
+          </GlassCard>
+
+          <GlassCard className="p-6 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                {execPack ? (
+                  <Crown className="w-4 h-4 text-amber-500" />
+                ) : (
+                  <Lock className="w-4 h-4 text-slate-400" />
+                )}
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Executive Intelligence Pack
+                </h3>
+              </div>
+              <Badge variant={execPack ? 'income' : 'neutral'} size="sm">
+                {execPack ? `Unlocked (${execPack.tier.toUpperCase()})` : 'Requires Pro or Gold'}
+              </Badge>
+            </div>
+            {execPack ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl glass-subtle">
+                  <span className="text-slate-500 dark:text-slate-400 block">Advisory Status</span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5 block">
+                    {execPack.executive_summary}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl glass-subtle">
+                  <span className="text-slate-500 dark:text-slate-400 block">
+                    Recommended Tax Reserve
+                  </span>
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5 block">
+                    {execPack.recommended_tax_reserve_pct}% of net margin
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl glass-subtle">
+                  <span className="text-slate-500 dark:text-slate-400 block">
+                    Unlocked Features
+                  </span>
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5 block">
+                    {execPack.features_unlocked?.join(' • ')}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Activate <strong>Pro</strong> or <strong>Gold Premium</strong> above to unlock real-time executive margin advisories and tax reserve forecasting.
+              </p>
+            )}
+          </GlassCard>
+        </div>
+      )}
+
+      {/* Automatic Software Updates */}
+      {activeTab === 'updates' && (
+        <GlassCard className="p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/70 dark:border-white/10 pb-4">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <DownloadCloud className="w-5 h-5 text-indigo-500" />
+                <span>In-App Software Updater</span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Automatically checks FinAIOS releases and applies updates without manual re-downloading
+              </p>
+            </div>
+            <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
+              {updateInfo?.update_available
+                ? `v${updateInfo.latest_version} Available`
+                : `v${updateInfo?.current_version || '1.1.2'} Latest`}
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            <div className="p-4 rounded-xl glass-subtle">
+              <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
+              <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
+                v{updateInfo?.current_version || '1.1.2'}
+              </span>
+            </div>
+            <div className="p-4 rounded-xl glass-subtle">
+              <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
+              <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
+                v{updateInfo?.latest_version || '1.1.2'}
+              </span>
+            </div>
+            <div className="p-4 rounded-xl glass-subtle">
+              <span className="text-slate-500 dark:text-slate-400 block">Target Package</span>
+              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1 block truncate">
+                {updateInfo?.asset_name || 'FinAIOS Desktop Package'}
+              </span>
+            </div>
+          </div>
+
+          {updateInfo?.release_notes && (
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] space-y-1.5">
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Release Notes
+              </div>
+              <MarkdownRenderer content={updateInfo.release_notes} />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              icon={RefreshCw}
+              isLoading={checkingUpdate}
+              onClick={() => handleCheckUpdates(true)}
+            >
+              Check for Updates
+            </Button>
+
+            <div className="flex items-center gap-2">
+              {updateInfo?.release_url && (
+                <a
+                  href={updateInfo.release_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 border border-slate-200 dark:border-white/10 transition-colors"
+                >
+                  <span>View Release</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+              <Button
+                type="button"
+                variant="primary"
+                icon={DownloadCloud}
+                disabled={!updateInfo?.update_available || !updateInfo?.download_url}
+                isLoading={installingUpdate}
+                onClick={handleInstallUpdate}
+              >
+                Update Automatically Now
+              </Button>
+            </div>
           </div>
         </GlassCard>
       )}

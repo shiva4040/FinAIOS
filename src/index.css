@@ -194,27 +194,60 @@ html.light select option {
 html.light [class*="border-white/10"],
 html.light [class*="border-white/5"],
 html.light [class*="border-white/15"],
-html.light [class*="border-white/20"] {
-  border-color: rgba(15, 23, 42, 0.08) !important;
+html.light [class*="border-white/20"],
+html.light [class*="border-slate-800"],
+html.light [class*="border-slate-700"] {
+  border-color: rgba(15, 23, 42, 0.1) !important;
 }
 
 html.light [class*="divide-white/5"] > * + *,
-html.light [class*="divide-white/10"] > * + * {
-  border-color: rgba(15, 23, 42, 0.07) !important;
+html.light [class*="divide-white/10"] > * + *,
+html.light [class*="divide-slate-800"] > * + * {
+  border-color: rgba(15, 23, 42, 0.08) !important;
 }
 
-/* Light mode table header stripes and panels */
+/* Light mode surface overrides so dark cards never leak into Light Theme */
 html.light [class*="bg-slate-900/40"],
 html.light [class*="bg-slate-900/50"],
 html.light [class*="bg-slate-900/60"],
-html.light [class*="bg-slate-900/30"] {
-  background-color: rgba(241, 245, 249, 0.75) !important;
+html.light [class*="bg-slate-900/30"],
+html.light [class*="bg-slate-800/40"],
+html.light [class*="bg-slate-800/50"],
+html.light [class*="bg-slate-800/60"],
+html.light [class*="bg-slate-800/80"],
+html.light .bg-slate-800 {
+  background-color: rgba(241, 245, 249, 0.9) !important;
 }
 
+html.light [class*="bg-slate-950/60"],
+html.light [class*="bg-slate-950/80"],
+html.light [class*="bg-slate-950/90"],
 html.light [class*="bg-slate-900/80"],
 html.light [class*="bg-slate-900/90"],
 html.light [class*="bg-slate-900"]:not(.btn-tactile) {
   background-color: #ffffff !important;
+}
+
+/* Light mode accent contrast */
+html.light .text-indigo-300,
+html.light .text-indigo-400 {
+  color: #4f46e5 !important;
+}
+html.light .text-emerald-400 {
+  color: #059669 !important;
+}
+html.light .text-amber-400 {
+  color: #d97706 !important;
+}
+html.light .text-rose-400 {
+  color: #e11d48 !important;
+}
+html.light .text-sky-400 {
+  color: #0284c7 !important;
+}
+
+html.light [class*="hover:bg-slate-800"]:hover {
+  background-color: rgba(226, 232, 240, 0.65) !important;
 }
 
 html.light .btn-tactile.bg-slate-900,

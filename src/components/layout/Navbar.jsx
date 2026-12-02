@@ -5,6 +5,9 @@ import { useTheme } from '../../context/ThemeContext';
 import { useFinance } from '../../context/FinanceContext';
 import { NotificationsDropdown } from './NotificationsDropdown';
 import { GlobalSearchModal } from '../common/GlobalSearchModal';
+import { billingApi } from '../../api/billing';
+import { systemApi } from '../../api/system';
+import { apiClient } from '../../api/client';
 import {
   Search,
   Bell,
@@ -16,19 +19,43 @@ import {
   Receipt,
   FileText,
   UserPlus,
+  Crown,
+  Download,
 } from 'lucide-react';
 
 export const Navbar = ({ onToggleMobile }) => {
   const { user } = useAuth();
   const { isDark, toggleTheme } = useTheme();
-  const { notifications } = useFinance();
+  const { notifications, userSettings } = useFinance();
   const navigate = useNavigate();
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isNewMenuOpen, setIsNewMenuOpen] = useState(false);
+  const [planInfo, setPlanInfo] = useState(null);
+  const [updateInfo, setUpdateInfo] = useState(null);
 
   const unreadCount = notifications.filter((n) => !n.is_read && !n.read).length;
+
+  useEffect(() => {
+    if (!apiClient.getToken()) return;
+    let active = true;
+    billingApi
+      .getPlans()
+      .then((res) => {
+        if (active) setPlanInfo(res);
+      })
+      .catch(() => {});
+    systemApi
+      .checkUpdates(false)
+      .then((res) => {
+        if (active) setUpdateInfo(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id, userSettings?.plan_tier]);
 
   // Keyboard shortcut Cmd/Ctrl + K for search
   useEffect(() => {
@@ -126,6 +153,35 @@ export const Navbar = ({ onToggleMobile }) => {
               )}
             </div>
 
+            {/* Auto-Update Available Pill */}
+            {updateInfo?.update_available && (
+              <button
+                type="button"
+                onClick={() => navigate('/settings/updates')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 transition-all"
+                title={`Install FinAIOS v${updateInfo.latest_version}`}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Update v{updateInfo.latest_version}</span>
+              </button>
+            )}
+
+            {/* Plan Tier Pill */}
+            <NavLink
+              to="/settings/plans"
+              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                (planInfo?.current_tier || 'basic') === 'gold'
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35 hover:bg-amber-500/25'
+                  : (planInfo?.current_tier || 'basic') === 'pro'
+                    ? 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/35 hover:bg-indigo-500/25'
+                    : 'bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-indigo-400/50'
+              }`}
+              title="Manage Plan & Pro Tokens"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>{planInfo?.current_label || 'Basic'}</span>
+            </NavLink>
+
             {/* AI Assistant Quick Pill (visible on xl screens to prevent 1024px collision) */}
             <NavLink
               to="/ai-assistant"
@@ -180,7 +236,7 @@ export const Navbar = ({ onToggleMobile }) => {
                   className="w-8 h-8 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-white/10 group-hover:ring-indigo-400 transition-all"
                 />
               ) : (
-                <div className="w-8 h-8 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-xs font-bold text-indigo-400 uppercase group-hover:border-indigo-400 transition-all">
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-600/20 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase group-hover:border-indigo-400 transition-all">
                   {(user?.name || user?.email || 'U').slice(0, 2)}
                 </div>
               )}

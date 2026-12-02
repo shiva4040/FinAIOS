@@ -339,6 +339,45 @@ class DesktopBridge:
                 self.set_fullscreen(False)
         return self.get_system_profile()
 
+    def check_for_updates(self, force: bool = False) -> dict:
+        try:
+            from app.api.v1.endpoints.system import fetch_latest_release
+
+            return fetch_latest_release(force=bool(force))
+        except Exception as exc:
+            return {
+                "current_version": "1.1.2",
+                "latest_version": "1.1.2",
+                "update_available": False,
+                "checked_offline": True,
+                "error": str(exc),
+            }
+
+    def install_update(self) -> dict:
+        try:
+            import threading
+            from app.api.v1.endpoints.system import fetch_latest_release, _run_background_installer
+
+            info = fetch_latest_release(force=True)
+            if not info.get("update_available") or not info.get("download_url"):
+                return {
+                    "started": False,
+                    "target_version": info.get("latest_version", "1.1.2"),
+                    "message": "FinAIOS is already up to date.",
+                }
+            threading.Thread(
+                target=_run_background_installer,
+                args=(info["download_url"], info["asset_name"]),
+                daemon=True,
+            ).start()
+            return {
+                "started": True,
+                "target_version": info["latest_version"],
+                "message": f"Installing FinAIOS v{info['latest_version']} automatically...",
+            }
+        except Exception as exc:
+            return {"started": False, "target_version": "1.1.2", "message": str(exc)}
+
 
 def main() -> None:
     bundle_root = get_bundle_root()
