@@ -41,7 +41,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt pywebview pyinstaller
       - run: |
-          python -m PyInstaller --noconfirm --onefile --windowed --name FinAIOS-Windows-x64 `
+          python -m PyInstaller --noconfirm --onedir --windowed --name FinAIOS `
             --icon assets/icons/finaios.ico `
             --paths backend `
             --add-data "dist;dist" `
@@ -66,12 +66,42 @@ jobs:
             --exclude-module tkinter `
             desktop_entry.py
         shell: pwsh
-      - name: Smoke test compiled Windows .exe
-        run: python scripts/smoke_test_binary.py dist/FinAIOS-Windows-x64.exe 8018
+      - name: Build Windows Setup Installer (Inno Setup)
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+          }
+          & $iscc scripts\FinAIOS.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        shell: pwsh
+      - name: End-to-End Windows Installer, Registry, Shortcuts & API Test
+        run: |
+          $installDir = "C:\FinAIOS-E2E"
+          Start-Process -FilePath "release-windows\FinAIOS-Windows-x64.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=`"$installDir`"","/TASKS=desktopicon" -Wait -NoNewWindow
+          if (-not (Test-Path "$installDir\FinAIOS.exe")) { throw "Installed FinAIOS.exe missing!" }
+          $dllCount = (Get-ChildItem "$installDir\_internal" -Recurse -Filter *.dll | Measure-Object).Count
+          Write-Output "INSTALLED_DLL_COUNT=$dllCount"
+          if ($dllCount -lt 5) { throw "Expected bundled runtime DLLs inside _internal" }
+          $reg = @(
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+          ) | ForEach-Object { Get-ItemProperty $_ -ErrorAction SilentlyContinue } | Where-Object { $_.DisplayName -eq "FinAIOS" } | Select-Object -First 1
+          if (-not $reg) { throw "Control Panel / Programs & Features registration missing!" }
+          Write-Output "REGISTRY_ENTRY=$($reg.DisplayName) | Icon=$($reg.DisplayIcon)"
+          $desktopLnk = @("$env:USERPROFILE\Desktop\FinAIOS.lnk", "$env:PUBLIC\Desktop\FinAIOS.lnk") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $startLnk = @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\FinAIOS.lnk", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\FinAIOS.lnk") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          Write-Output "SHORTCUTS desktop=$desktopLnk start=$startLnk"
+          if (-not $desktopLnk -or -not $startLnk) { throw "Desktop or Start Menu FinAIOS shortcut missing!" }
+          python scripts/smoke_test_binary.py "$installDir\FinAIOS.exe" 8018
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Start-Process -FilePath "$installDir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -NoNewWindow
+        shell: pwsh
       - uses: actions/upload-artifact@v4
         with:
           name: installer-windows
-          path: dist/FinAIOS-Windows-x64.exe
+          path: release-windows/FinAIOS-Windows-x64.exe
 
   build-linux:
     needs: build-frontend
@@ -90,7 +120,7 @@ jobs:
           sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 libcairo2-dev libgirepository1.0-dev pkg-config python3-dev xvfb
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt pywebview "PyGObject==3.50.0" pyinstaller
-          python -m PyInstaller --noconfirm --onefile --windowed --name finaios \
+          python -m PyInstaller --noconfirm --onedir --windowed --name finaios \
             --paths backend \
             --add-data "dist:dist" \
             --add-data "assets/icons:assets/icons" \
@@ -117,16 +147,18 @@ jobs:
           mkdir -p release-linux
           tar -czf release-linux/FinAIOS-Linux-x64.tar.gz -C dist finaios
 
-          mkdir -p pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
-          cp dist/finaios pkg/usr/local/bin/finaios
+          mkdir -p pkg/DEBIAN pkg/opt/finaios pkg/usr/local/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps pkg/usr/share/pixmaps
+          cp -R dist/finaios/* pkg/opt/finaios/
+          chmod 755 pkg/opt/finaios/finaios
+          ln -s /opt/finaios/finaios pkg/usr/local/bin/finaios
           cp assets/icons/finaios-512.png pkg/usr/share/icons/hicolor/512x512/apps/finaios.png
-          chmod 755 pkg/usr/local/bin/finaios
-          chmod 644 pkg/usr/share/icons/hicolor/512x512/apps/finaios.png
+          cp assets/icons/finaios-512.png pkg/usr/share/pixmaps/finaios.png
+          chmod 644 pkg/usr/share/icons/hicolor/512x512/apps/finaios.png pkg/usr/share/pixmaps/finaios.png
           python3 - << 'PYEOF'
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.0.8\n"
+              "Version: 1.0.9\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -139,8 +171,9 @@ jobs:
               "[Desktop Entry]\n"
               "Name=FinAIOS\n"
               "Comment=Financial Operating System\n"
-              "Exec=/usr/local/bin/finaios\n"
+              "Exec=/opt/finaios/finaios\n"
               "Icon=finaios\n"
+              "StartupWMClass=FinAIOS\n"
               "Terminal=false\n"
               "Type=Application\n"
               "Categories=Office;Finance;\n",
@@ -149,6 +182,9 @@ jobs:
           PYEOF
           dpkg-deb --build pkg release-linux/FinAIOS-Linux-x64.deb
           sudo apt-get install -y ./release-linux/FinAIOS-Linux-x64.deb
+          dpkg -s finaios | grep -E "Package:|Status:|Version:"
+          ls -la /opt/finaios/_internal | head -n 10
+          test -f /usr/share/icons/hicolor/512x512/apps/finaios.png
           which finaios
           python3 scripts/smoke_test_binary.py /usr/local/bin/finaios 8019
           timeout 8 xvfb-run -a /usr/local/bin/finaios || [ $? -eq 124 ]
@@ -275,7 +311,7 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.8' }}
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.9' }}
           name: "FinAIOS Adaptive Desktop & Mobile Release"
           body: |
             Native zero-terminal desktop & mobile applications for **FinAIOS** (Built by Shiva):

@@ -62,11 +62,11 @@ const PLATFORM_DOWNLOADS = {
     ext: '.exe',
     filename: 'FinAIOS-Windows-x64.exe',
     url: `${RELEASE_BASE}/FinAIOS-Windows-x64.exe`,
-    subtitle: 'Windows 10 / 11 (64-bit)',
+    subtitle: 'Windows 10 / 11 Setup Installer (64-bit)',
     steps: [
       'Download FinAIOS-Windows-x64.exe',
-      'Double-click to install and open the native FinAIOS desktop window',
-      'Your ledger and invoices save privately on your computer',
+      'Run the FinAIOS Setup Wizard to install Start Menu & Desktop icons',
+      'Launch as a borderless fullscreen app (registered in Control Panel)',
     ],
   },
   linux: {
