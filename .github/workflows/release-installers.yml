@@ -121,7 +121,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.0.4\n"
+              "Version: 1.0.5\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -196,8 +196,62 @@ jobs:
           name: installer-macos
           path: release-macos/FinAIOS-macOS.dmg
 
+  build-android:
+    needs: build-frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - uses: actions/download-artifact@v4
+        with:
+          name: finai-dist
+          path: mobile/android/app/src/main/assets/dist
+      - name: Build Kotlin Android APK & Run Unit Tests
+        working-directory: mobile/android
+        run: |
+          gradle --no-daemon testDebugUnitTest assembleDebug
+          mkdir -p ../../release-android
+          cp app/build/outputs/apk/debug/app-debug.apk ../../release-android/FinAIOS-Android.apk
+          unzip -l ../../release-android/FinAIOS-Android.apk | grep -E "classes.dex|assets/dist/index.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-android
+          path: release-android/FinAIOS-Android.apk
+
+  build-ios:
+    needs: build-frontend
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: finai-dist
+          path: mobile/ios/Resources/dist
+      - name: Generate Xcode Project & Build iOS IPA
+        working-directory: mobile/ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project FinAIOS.xcodeproj -scheme FinAIOS -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          xcodebuild -project FinAIOS.xcodeproj -scheme FinAIOS -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CONFIGURATION_BUILD_DIR=build-iphoneos build
+          mkdir -p Payload ../../release-ios
+          cp -R build-iphoneos/FinAIOS.app Payload/FinAIOS.app
+          zip -qr ../../release-ios/FinAIOS-iOS.ipa Payload
+          unzip -l ../../release-ios/FinAIOS-iOS.ipa | grep -E "Payload/FinAIOS.app/FinAIOS|Payload/FinAIOS.app/dist/index.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-ios
+          path: release-ios/FinAIOS-iOS.ipa
+
   publish-release:
-    needs: [build-windows, build-linux, build-macos]
+    needs: [build-windows, build-linux, build-macos, build-android, build-ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -206,17 +260,21 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.4' }}
-          name: "FinAIOS Native Desktop Release"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.5' }}
+          name: "FinAIOS Native Desktop & Mobile Release"
           body: |
-            Native zero-terminal desktop applications for **FinAIOS** (Built by Shiva):
+            Native zero-terminal desktop & mobile applications for **FinAIOS** (Built by Shiva):
             - **Windows:** `FinAIOS-Windows-x64.exe` (native WebView2 desktop window, no console)
             - **Linux:** `FinAIOS-Linux-x64.deb` & `FinAIOS-Linux-x64.tar.gz` (native GTK WebKit2 window, `Terminal=false`)
             - **macOS:** `FinAIOS-macOS.dmg` (native WKWebView desktop app)
+            - **Android (Kotlin):** `FinAIOS-Android.apk` (native Kotlin + SQLite offline ledger app)
+            - **iOS (Swift):** `FinAIOS-iOS.ipa` (native Swift + SQLite unsigned sideload package)
           files: |
             artifacts/FinAIOS-Windows-x64.exe
             artifacts/FinAIOS-Linux-x64.deb
             artifacts/FinAIOS-Linux-x64.tar.gz
             artifacts/FinAIOS-macOS.dmg
+            artifacts/FinAIOS-Android.apk
+            artifacts/FinAIOS-iOS.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

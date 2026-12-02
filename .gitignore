@@ -21,6 +21,15 @@ build
 *.db
 *.sqlite3
 
+# Mobile build artifacts & synced web assets
+mobile/android/.gradle
+mobile/android/**/build
+mobile/android/app/src/main/assets/dist
+mobile/ios/build
+mobile/ios/build-iphoneos
+mobile/ios/Resources/dist
+mobile/ios/*.xcodeproj
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -31,6 +31,8 @@ const PACKAGE_ZIP_URL = '/downloads/FinAI-CrossPlatform-Package.zip';
 function detectUserOS() {
   if (typeof navigator === 'undefined') return 'windows';
   const ua = `${navigator.userAgent} ${navigator.platform || ''}`.toLowerCase();
+  if (ua.includes('android')) return 'android';
+  if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ipod')) return 'ios';
   if (ua.includes('win')) return 'windows';
   if (ua.includes('mac')) return 'macos';
   if (ua.includes('linux') || ua.includes('x11')) return 'linux';
@@ -96,6 +98,32 @@ const PLATFORM_DOWNLOADS = {
       'Download FinAIOS-macOS.dmg',
       'Drag FinAIOS into your Applications folder',
       'Launch directly as a native macOS desktop app',
+    ],
+  },
+  android: {
+    id: 'android',
+    label: 'Android',
+    ext: '.apk',
+    filename: 'FinAIOS-Android.apk',
+    url: `${RELEASE_BASE}/FinAIOS-Android.apk`,
+    subtitle: 'Native Kotlin Android App (Android 8.0+)',
+    steps: [
+      'Download FinAIOS-Android.apk on your Android device',
+      'Tap to install (allow install from browser/files if prompted)',
+      'Open FinAIOS offline with private SQLite ledger & BYOK AI',
+    ],
+  },
+  ios: {
+    id: 'ios',
+    label: 'iOS',
+    ext: '.ipa',
+    filename: 'FinAIOS-iOS.ipa',
+    url: `${RELEASE_BASE}/FinAIOS-iOS.ipa`,
+    subtitle: 'Native Swift Package (.ipa, unsigned sideload)',
+    steps: [
+      'Download FinAIOS-iOS.ipa (unsigned sideload build)',
+      'Sign and install on iPhone/iPad via AltStore, Sideloadly, or Xcode',
+      'Run FinAIOS offline with local SQLite ledger & iOS Light/Dark UI',
     ],
   },
 };
@@ -374,7 +402,7 @@ export const LandingPage = () => {
                       </span>
                     </div>
                     <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Desktop App
+                      {detectedOs === 'android' || detectedOs === 'ios' ? 'Mobile App' : 'Desktop App'}
                     </span>
                   </div>
                   <ol className="space-y-2 text-xs text-slate-600 list-decimal list-inside">
@@ -397,11 +425,11 @@ export const LandingPage = () => {
               Download FinAIOS
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">
-              Choose your operating system for the standalone desktop installer.
+              Choose your operating system for native desktop or mobile installation.
             </p>
           </Reveal>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {Object.values(PLATFORM_DOWNLOADS).map((plat, idx) => {
               const isDetected = plat.id === selectedOs;
               return (
