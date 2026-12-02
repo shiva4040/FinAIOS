@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate razor-sharp FinAIOS application icons across all platforms:
+Generate razor-sharp FinAIOS financial application icons across all platforms:
 - Web / PWA: public/favicon.svg, public/icon-192.png, public/icon-512.png, public/apple-touch-icon.png
 - Desktop: assets/icons/finaios.ico (Windows), assets/icons/finaios.icns (macOS), assets/icons/finaios-512.png (Linux)
 - Android: mobile/android/app/src/main/res/mipmap-*/ic_launcher*.png
@@ -17,7 +17,6 @@ def render_master_icon(size: int = 1024, rounded_circle: bool = False) -> Image.
     scale = 2
     s = size * scale
 
-    # Clean squircle or circle alpha mask
     pad = int(s * 0.04)
     radius = int(s * 0.22)
     mask = Image.new("L", (s, s), 0)
@@ -27,51 +26,69 @@ def render_master_icon(size: int = 1024, rounded_circle: bool = False) -> Image.
     else:
         mdraw.rounded_rectangle([pad, pad, s - pad, s - pad], radius=radius, fill=255)
 
-    # Rich dark obsidian -> indigo canvas (composited first inside square, then clipped cleanly by mask)
-    canvas = Image.new("RGBA", (s, s), (10, 14, 26, 255))
+    # Rich financial obsidian-to-navy backdrop with emerald & indigo ambient glow
+    canvas = Image.new("RGBA", (s, s), (9, 13, 24, 255))
     glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(glow)
-    gdraw.ellipse([int(s * 0.42), int(s * 0.02), int(s * 0.98), int(s * 0.58)], fill=(99, 102, 241, 140))
-    gdraw.ellipse([int(s * 0.04), int(s * 0.44), int(s * 0.60), int(s * 0.96)], fill=(16, 185, 129, 90))
+    gdraw.ellipse([int(s * 0.38), int(s * 0.04), int(s * 0.96), int(s * 0.62)], fill=(99, 102, 241, 135))
+    gdraw.ellipse([int(s * 0.05), int(s * 0.42), int(s * 0.64), int(s * 0.96)], fill=(16, 185, 129, 105))
     glow = glow.filter(ImageFilter.GaussianBlur(radius=int(s * 0.14)))
     canvas = Image.alpha_composite(canvas, glow)
 
-    # Subtle inner border highlight strictly inside mask
     cdraw = ImageDraw.Draw(canvas)
     rim_w = max(4, int(s * 0.010))
     if rounded_circle:
         cdraw.ellipse([pad + rim_w, pad + rim_w, s - pad - rim_w, s - pad - rim_w],
-                      outline=(148, 163, 184, 55), width=rim_w)
+                      outline=(148, 163, 184, 52), width=rim_w)
     else:
         cdraw.rounded_rectangle([pad + rim_w, pad + rim_w, s - pad - rim_w, s - pad - rim_w],
-                                radius=radius - rim_w, outline=(148, 163, 184, 55), width=rim_w)
+                                radius=radius - rim_w, outline=(148, 163, 184, 52), width=rim_w)
 
-    # Crisp emerald financial ascending vector mark (matching FinAI's iconic check-chart)
-    p1 = (int(s * 0.23), int(s * 0.52))
-    p2 = (int(s * 0.41), int(s * 0.70))
-    p3 = (int(s * 0.77), int(s * 0.34))
-    stroke_w = int(s * 0.095)
+    # Crisp Financial Bar Chart Columns (ascending left-to-right on shared ledger baseline)
+    base_y = int(s * 0.77)
+    bar_w = int(s * 0.13)
+    bar_r = int(bar_w * 0.34)
+    bars = [
+        (int(s * 0.22), int(s * 0.56), (99, 102, 241, 255)),   # Indigo bar
+        (int(s * 0.43), int(s * 0.45), (56, 189, 248, 255)),   # Sky cyan bar
+        (int(s * 0.64), int(s * 0.34), (16, 185, 129, 255)),   # Emerald bar
+    ]
 
-    halo = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    hdraw = ImageDraw.Draw(halo)
-    hdraw.line([p1, p2, p3], fill=(16, 185, 129, 95), width=int(stroke_w * 1.45), joint="curve")
-    halo = halo.filter(ImageFilter.GaussianBlur(radius=int(s * 0.032)))
-    canvas = Image.alpha_composite(canvas, halo)
+    # Subtle chart glow
+    bar_glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    bgdraw = ImageDraw.Draw(bar_glow)
+    for bx, top_y, col in bars:
+        bgdraw.rounded_rectangle([bx, top_y, bx + bar_w, base_y], radius=bar_r, fill=(col[0], col[1], col[2], 85))
+    bar_glow = bar_glow.filter(ImageFilter.GaussianBlur(radius=int(s * 0.025)))
+    canvas = Image.alpha_composite(canvas, bar_glow)
     cdraw = ImageDraw.Draw(canvas)
 
-    cdraw.line([p1, p2, p3], fill=(16, 185, 129, 255), width=stroke_w, joint="curve")
-    r_cap = stroke_w // 2
-    for pt in (p1, p2, p3):
-        cdraw.ellipse([pt[0] - r_cap, pt[1] - r_cap, pt[0] + r_cap, pt[1] + r_cap], fill=(16, 185, 129, 255))
+    for bx, top_y, col in bars:
+        cdraw.rounded_rectangle([bx, top_y, bx + bar_w, base_y], radius=bar_r, fill=col)
 
-    # Crisp indigo AI orb cleanly floating above the chart trough (zero overlap)
-    nx, ny = int(s * 0.54), int(s * 0.31)
-    nr = int(s * 0.092)
-    cdraw.ellipse([nx - nr, ny - nr, nx + nr, ny + nr], fill=(99, 102, 241, 255))
-    inner_r = int(nr * 0.42)
-    cdraw.ellipse([nx - inner_r, ny - inner_r, nx + inner_r, ny + inner_r], fill=(224, 231, 255, 245))
+    # Crisp upward financial trend arrow ascending across the columns (↗)
+    ax1, ay1 = int(s * 0.24), int(s * 0.43)
+    ax2, ay2 = int(s * 0.48), int(s * 0.31)
+    ax3, ay3 = int(s * 0.74), int(s * 0.20)
+    arrow_w = int(s * 0.042)
+    cap_r = arrow_w // 2
 
-    # Clip cleanly with mask onto transparent background
+    cdraw.line([(ax1, ay1), (ax2, ay2), (ax3, ay3)], fill=(248, 250, 252, 245), width=arrow_w, joint="curve")
+    for pt in ((ax1, ay1), (ax2, ay2), (ax3, ay3)):
+        cdraw.ellipse([pt[0] - cap_r, pt[1] - cap_r, pt[0] + cap_r, pt[1] + cap_r], fill=(248, 250, 252, 245))
+
+    # Arrowhead chevron at (ax3, ay3)
+    head_len = int(s * 0.095)
+    cdraw.line([(ax3 - head_len, ay3 - int(s * 0.012)), (ax3, ay3), (ax3 - int(s * 0.015), ay3 + head_len)],
+               fill=(248, 250, 252, 245), width=arrow_w, joint="curve")
+
+    # Subtle ledger baseline beneath bars
+    cdraw.rounded_rectangle(
+        [int(s * 0.20), base_y + int(s * 0.03), int(s * 0.80), base_y + int(s * 0.055)],
+        radius=int(s * 0.012),
+        fill=(148, 163, 184, 140),
+    )
+
     out = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     out.paste(canvas, (0, 0), mask)
     return out.resize((size, size), Image.Resampling.LANCZOS)
@@ -103,15 +120,18 @@ def main() -> None:
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">\n'
         '  <defs>\n'
         '    <linearGradient id="bg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">\n'
-        '      <stop offset="0%" stop-color="#0A0E1A"/>\n'
+        '      <stop offset="0%" stop-color="#090D18"/>\n'
         '      <stop offset="100%" stop-color="#1E1B4B"/>\n'
         '    </linearGradient>\n'
         '  </defs>\n'
         '  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>\n'
         '  <rect x="3" y="3" width="58" height="58" rx="13" stroke="rgba(148,163,184,0.22)" stroke-width="1.2"/>\n'
-        '  <path d="M15 33L26 45L49 22" stroke="#10B981" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>\n'
-        '  <circle cx="34.5" cy="20" r="5.8" fill="#6366F1"/>\n'
-        '  <circle cx="34.5" cy="20" r="2.4" fill="#E0E7FF"/>\n'
+        '  <rect x="14" y="36" width="8.5" height="13.5" rx="3" fill="#6366F1"/>\n'
+        '  <rect x="27.5" y="29" width="8.5" height="20.5" rx="3" fill="#38BDF8"/>\n'
+        '  <rect x="41" y="22" width="8.5" height="27.5" rx="3" fill="#10B981"/>\n'
+        '  <path d="M15 27.5L31 20L47.5 13" stroke="#F8FAFC" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>\n'
+        '  <path d="M41.5 12.2L47.5 13L46.5 19" stroke="#F8FAFC" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>\n'
+        '  <rect x="13" y="51.5" width="38" height="1.8" rx="0.9" fill="#94A3B8" fill-opacity="0.55"/>\n'
         '</svg>\n',
         encoding="utf-8",
     )
@@ -160,7 +180,7 @@ def main() -> None:
         ("ipad", "83.5x83.5", "2x", 167, "icon-83.5@2x.png"),
         ("ios-marketing", "1024x1024", "1x", 1024, "icon-1024.png"),
     ]
-    ios_base = Image.new("RGB", (1024, 1024), (10, 14, 26))
+    ios_base = Image.new("RGB", (1024, 1024), (9, 13, 24))
     ios_base.paste(master_sq, (0, 0), master_sq)
 
     images_meta = []
@@ -177,7 +197,7 @@ def main() -> None:
         json.dumps({"images": images_meta, "info": {"version": 1, "author": "xcode"}}, indent=2) + "\n",
         encoding="utf-8",
     )
-    print("Regenerated crisp FinAIOS icons across Web, Windows, Linux, macOS, Android, and iOS.")
+    print("Generated new Financial Bar & Growth Arrow FinAIOS icons across all platforms.")
 
 
 if __name__ == "__main__":

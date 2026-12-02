@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Reveal } from '../components/common/Reveal';
-import { isSoundEnabled, toggleSound, playClickSound } from '../utils/sound';
+import { playClickSound } from '../utils/sound';
 import {
   Sparkles,
   Download,
@@ -20,13 +20,10 @@ import {
   Laptop,
   Lock,
   HardDrive,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 
 const GITHUB_REPO_URL = 'https://github.com/shiva4040/finAI';
 const RELEASE_BASE = 'https://github.com/shiva4040/finAI/releases/latest/download';
-const PACKAGE_ZIP_URL = '/downloads/FinAI-CrossPlatform-Package.zip';
 
 function detectUserOS() {
   if (typeof navigator === 'undefined') return 'windows';
@@ -144,7 +141,6 @@ const TRUST_HIGHLIGHTS = [
 export const LandingPage = () => {
   const [selectedOs, setSelectedOs] = useState(() => detectUserOS());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
 
   const detectedOs = useMemo(() => detectUserOS(), []);
   const primaryPlatform = PLATFORM_DOWNLOADS[selectedOs] || PLATFORM_DOWNLOADS.windows;
@@ -157,11 +153,6 @@ export const LandingPage = () => {
   const handleDownloadClick = (platform, filename) => {
     playClickSound('confirm');
     recordDownloadEvent(platform, filename);
-  };
-
-  const handleToggleSound = () => {
-    const next = toggleSound();
-    setSoundOn(next);
   };
 
   const features = [
@@ -222,7 +213,21 @@ export const LandingPage = () => {
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-slate-600">
+          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-slate-600">
+            <a
+              href="#hero"
+              onClick={() => playClickSound('soft')}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap"
+            >
+              Overview
+            </a>
+            <a
+              href="#desktop-overview"
+              onClick={() => playClickSound('soft')}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap"
+            >
+              Native Apps
+            </a>
             <a
               href="#downloads"
               onClick={() => playClickSound('soft')}
@@ -247,16 +252,6 @@ export const LandingPage = () => {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleToggleSound}
-              title={soundOn ? 'Mute UI click sounds' : 'Enable UI click sounds'}
-              aria-label={soundOn ? 'Mute UI click sounds' : 'Enable UI click sounds'}
-              className="btn-tactile p-2 rounded-xl bg-slate-100/80 hover:bg-slate-200/70 text-slate-600 hover:text-slate-900 border border-slate-200/70"
-            >
-              {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            </button>
-
             <a
               href={primaryPlatform.url}
               onClick={() => handleDownloadClick(primaryPlatform.id, primaryPlatform.filename)}
@@ -283,6 +278,26 @@ export const LandingPage = () => {
         {mobileMenuOpen && (
           <div className="md:hidden border-t border-slate-200 bg-white/95 backdrop-blur-xl px-4 py-3 flex flex-col gap-2 text-xs font-medium text-slate-700 animate-fade-in">
             <a
+              href="#hero"
+              onClick={() => {
+                playClickSound('soft');
+                setMobileMenuOpen(false);
+              }}
+              className="py-1.5"
+            >
+              Overview
+            </a>
+            <a
+              href="#desktop-overview"
+              onClick={() => {
+                playClickSound('soft');
+                setMobileMenuOpen(false);
+              }}
+              className="py-1.5"
+            >
+              Native Apps
+            </a>
+            <a
               href="#downloads"
               onClick={() => {
                 playClickSound('soft');
@@ -290,7 +305,7 @@ export const LandingPage = () => {
               }}
               className="py-1.5"
             >
-              Downloads (.exe / .deb / .dmg)
+              Downloads (.exe / .deb / .dmg / .apk / .ipa)
             </a>
             <a
               href="#features"
@@ -316,9 +331,12 @@ export const LandingPage = () => {
         )}
       </header>
 
-      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24 space-y-24 sm:space-y-28">
+      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 pt-4 pb-20 sm:pb-28 space-y-24 sm:space-y-32">
         {/* Clean Minimal Hero Section */}
-        <section className="text-center max-w-3xl mx-auto space-y-6 animate-fade-up">
+        <section
+          id="hero"
+          className="min-h-[calc(100vh-5rem)] flex flex-col justify-center items-center text-center max-w-3xl mx-auto space-y-6 py-12 sm:py-16 animate-fade-up"
+        >
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-slate-900 leading-[1.08]">
             Simple, private desktop financial software.
           </h1>
@@ -364,8 +382,11 @@ export const LandingPage = () => {
         </section>
 
         {/* Native Desktop Software Overview */}
-        <Reveal variant="scale" delay={60} as="section">
-          <div className="rounded-3xl bg-white/75 backdrop-blur-xl border border-slate-200/90 p-6 sm:p-9 shadow-xl shadow-slate-200/40">
+        <Reveal variant="scale" delay={60} as="section" className="scroll-mt-24">
+          <div
+            id="desktop-overview"
+            className="rounded-3xl bg-white/75 backdrop-blur-xl border border-slate-200/90 p-6 sm:p-9 shadow-xl shadow-slate-200/40"
+          >
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-center">
               <div className="lg:col-span-7 space-y-4">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">
@@ -488,29 +509,6 @@ export const LandingPage = () => {
               );
             })}
           </div>
-
-          {/* Portable Archive */}
-          <Reveal variant="up" delay={140}>
-            <div className="rounded-2xl bg-slate-50/90 backdrop-blur-md border border-slate-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover-lift">
-              <div className="space-y-0.5">
-                <p className="text-xs font-semibold text-slate-900">
-                  Source &amp; Portable Bundle (.zip)
-                </p>
-                <p className="text-xs text-slate-500">
-                  Full cross-platform source bundle if you prefer building or running from source.
-                </p>
-              </div>
-              <a
-                href={PACKAGE_ZIP_URL}
-                download="FinAI-CrossPlatform-Package.zip"
-                onClick={() => handleDownloadClick('bundle', 'FinAI-CrossPlatform-Package.zip')}
-                className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 shadow-sm whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Download .zip</span>
-              </a>
-            </div>
-          </Reveal>
         </section>
 
         {/* Minimal Features Grid */}

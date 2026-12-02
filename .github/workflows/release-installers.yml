@@ -125,7 +125,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.0.6\n"
+              "Version: 1.0.7\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -273,7 +273,7 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.6' }}
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.7' }}
           name: "FinAIOS Adaptive Desktop & Mobile Release"
           body: |
             Native zero-terminal desktop & mobile applications for **FinAIOS** (Built by Shiva):
