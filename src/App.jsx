@@ -9,6 +9,7 @@ import { ToastProvider } from './context/ToastContext';
 import { AppLayout } from './components/layout/AppLayout';
 
 // Pages
+import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { SignupPage } from './pages/SignupPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -34,13 +35,16 @@ export function App() {
           <FinanceProvider>
             <BrowserRouter>
               <Routes>
+                {/* Public Project Info & Download Page */}
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/download" element={<LandingPage />} />
+
                 {/* Public Authentication Routes */}
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/signup" element={<SignupPage />} />
 
                 {/* Authenticated Application Shell */}
-                <Route path="/" element={<AppLayout />}>
-                  <Route index element={<Navigate to="/dashboard" replace />} />
+                <Route element={<AppLayout />}>
                   <Route path="dashboard" element={<DashboardPage />} />
                   <Route path="transactions" element={<TransactionsPage />} />
                   <Route path="income" element={<IncomePage />} />
@@ -59,7 +63,7 @@ export function App() {
                 </Route>
 
                 {/* Catch-all fallback */}
-                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>
           </FinanceProvider>

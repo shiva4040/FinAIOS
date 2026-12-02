@@ -157,7 +157,7 @@ export const LoginPage = () => {
             </Button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-white/10 text-center">
+          <div className="mt-6 pt-5 border-t border-white/10 text-center space-y-2">
             <p className="text-xs text-slate-400">
               Don&apos;t have a FinAI workspace yet?{' '}
               <Link
@@ -165,6 +165,11 @@ export const LoginPage = () => {
                 className="text-indigo-400 hover:text-indigo-300 font-semibold transition-colors"
               >
                 Create Account
+              </Link>
+            </p>
+            <p className="text-[11px] text-slate-500">
+              <Link to="/" className="hover:text-slate-300 transition-colors">
+                ← Project Overview &amp; Software Download
               </Link>
             </p>
           </div>
