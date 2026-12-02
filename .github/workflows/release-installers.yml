@@ -92,28 +92,28 @@ jobs:
           cp dist/finai pkg/usr/local/bin/finai
           chmod 755 pkg/usr/local/bin/finai
           python3 - << 'PYEOF'
-from pathlib import Path
-Path("pkg/DEBIAN/control").write_text(
-    "Package: finai\n"
-    "Version: 1.0.0\n"
-    "Section: office\n"
-    "Priority: optional\n"
-    "Architecture: amd64\n"
-    "Maintainer: Shiva <shiva@finai.local>\n"
-    "Description: FinAI - AI-Powered Financial Management Software (Owner: Satyam Chaurasia)\n",
-    encoding="utf-8",
-)
-Path("pkg/usr/share/applications/finai.desktop").write_text(
-    "[Desktop Entry]\n"
-    "Name=FinAI\n"
-    "Comment=AI-Powered Financial Management System\n"
-    "Exec=/usr/local/bin/finai\n"
-    "Terminal=true\n"
-    "Type=Application\n"
-    "Categories=Office;Finance;\n",
-    encoding="utf-8",
-)
-PYEOF
+          from pathlib import Path
+          Path("pkg/DEBIAN/control").write_text(
+              "Package: finai\n"
+              "Version: 1.0.0\n"
+              "Section: office\n"
+              "Priority: optional\n"
+              "Architecture: amd64\n"
+              "Maintainer: Shiva <shiva@finai.local>\n"
+              "Description: FinAI - AI-Powered Financial Management Software (Owner: Satyam Chaurasia)\n",
+              encoding="utf-8",
+          )
+          Path("pkg/usr/share/applications/finai.desktop").write_text(
+              "[Desktop Entry]\n"
+              "Name=FinAI\n"
+              "Comment=AI-Powered Financial Management System\n"
+              "Exec=/usr/local/bin/finai\n"
+              "Terminal=true\n"
+              "Type=Application\n"
+              "Categories=Office;Finance;\n",
+              encoding="utf-8",
+          )
+          PYEOF
           dpkg-deb --build pkg release-linux/FinAI-Linux-x64.deb
       - uses: actions/upload-artifact@v4
         with:
