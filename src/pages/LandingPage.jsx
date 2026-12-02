@@ -212,9 +212,11 @@ export const LandingPage = () => {
             onClick={() => playClickSound('soft')}
             className="flex items-center gap-2.5 shrink-0 group"
           >
-            <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
-              <Sparkles className="w-4 h-4" />
-            </div>
+            <img
+              src="/favicon.svg"
+              alt="FinAIOS"
+              className="w-8 h-8 rounded-xl shadow-sm transition-transform duration-300 group-hover:scale-105 group-active:scale-95"
+            />
             <span className="font-bold text-base tracking-tight text-slate-900 whitespace-nowrap">
               FinAIOS
             </span>

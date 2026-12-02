@@ -74,10 +74,11 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
       {/* Brand Header */}
       <div className="flex items-center justify-between px-6 py-5 border-b border-white/10 shrink-0">
         <NavLink to="/dashboard" className="flex items-center gap-3 group">
-          <div className="relative flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-indigo-800 text-white shadow-lg shadow-indigo-600/30 border border-indigo-400/30 group-hover:scale-105 transition-transform">
-            <Sparkles className="w-5 h-5 text-indigo-100" />
-            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="FinAIOS"
+            className="w-10 h-10 rounded-xl shadow-lg shadow-indigo-600/25 group-hover:scale-105 transition-transform"
+          />
           <div>
             <div className="flex items-center gap-1.5">
               <span className="font-extrabold text-base tracking-tight text-slate-100 font-sans">

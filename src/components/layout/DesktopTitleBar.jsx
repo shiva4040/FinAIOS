@@ -62,7 +62,7 @@ export const DesktopTitleBar = () => {
         </div>
       ) : (
         <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200 font-semibold tracking-tight">
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          <img src="/favicon.svg" alt="" className="w-4 h-4 rounded" />
           <span>FinAIOS</span>
           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-white/10 text-slate-600 dark:text-slate-300">
             {systemProfile.platform_label}

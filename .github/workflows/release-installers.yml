@@ -42,8 +42,10 @@ jobs:
           pip install -r backend/requirements.txt pywebview pyinstaller
       - run: |
           python -m PyInstaller --noconfirm --onefile --windowed --name FinAIOS-Windows-x64 `
+            --icon assets/icons/finaios.ico `
             --paths backend `
             --add-data "dist;dist" `
+            --add-data "assets/icons;assets/icons" `
             --add-data "backend/migrations;backend/migrations" `
             --add-data "backend/alembic.ini;backend" `
             --add-data "backend/.env.example;backend" `
@@ -114,14 +116,16 @@ jobs:
           mkdir -p release-linux
           tar -czf release-linux/FinAIOS-Linux-x64.tar.gz -C dist finaios
 
-          mkdir -p pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications
+          mkdir -p pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/512x512/apps
           cp dist/finaios pkg/usr/local/bin/finaios
+          cp assets/icons/finaios-512.png pkg/usr/share/icons/hicolor/512x512/apps/finaios.png
           chmod 755 pkg/usr/local/bin/finaios
+          chmod 644 pkg/usr/share/icons/hicolor/512x512/apps/finaios.png
           python3 - << 'PYEOF'
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.0.5\n"
+              "Version: 1.0.6\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -135,6 +139,7 @@ jobs:
               "Name=FinAIOS\n"
               "Comment=Financial Operating System\n"
               "Exec=/usr/local/bin/finaios\n"
+              "Icon=finaios\n"
               "Terminal=false\n"
               "Type=Application\n"
               "Categories=Office;Finance;\n",
@@ -167,6 +172,7 @@ jobs:
           python3 -m pip install --upgrade pip
           pip3 install -r backend/requirements.txt pywebview pyinstaller
           python3 -m PyInstaller --noconfirm --onedir --windowed --name FinAIOS \
+            --icon assets/icons/finaios.icns \
             --paths backend \
             --add-data "dist:dist" \
             --add-data "backend/migrations:backend/migrations" \
@@ -267,8 +273,8 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.5' }}
-          name: "FinAIOS Native Desktop & Mobile Release"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.6' }}
+          name: "FinAIOS Adaptive Desktop & Mobile Release"
           body: |
             Native zero-terminal desktop & mobile applications for **FinAIOS** (Built by Shiva):
             - **Windows:** `FinAIOS-Windows-x64.exe` (native WebView2 desktop window, no console)

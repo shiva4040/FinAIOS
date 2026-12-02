@@ -18,8 +18,12 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "15.0"
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     sources:
       - path: Sources
+      - path: Resources/Assets.xcassets
       - path: Resources/dist
         type: folder
     info:
