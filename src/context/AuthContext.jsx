@@ -66,7 +66,7 @@ export const AuthProvider = ({ children }) => {
       throw new Error('Authentication failed: no access token returned');
     }
 
-    apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token);
+    apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token, rememberMe);
     setUser(res.user);
     setIsAuthenticated(true);
     return res.user;
@@ -82,7 +82,7 @@ export const AuthProvider = ({ children }) => {
       throw new Error('Registration failed: no access token returned');
     }
 
-    apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token);
+    apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token, rememberMe);
     setUser(res.user);
     setIsAuthenticated(true);
     return res.user;

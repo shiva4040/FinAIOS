@@ -2,6 +2,7 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Loader2 } from 'lucide-react';
+import { playClickSound } from '../../utils/sound';
 
 export const Button = ({
   children,
@@ -12,10 +13,13 @@ export const Button = ({
   icon: Icon,
   className = '',
   type = 'button',
+  soundVariant = 'click',
+  silent = false,
   onClick,
   ...props
 }) => {
-  const baseStyles = 'inline-flex items-center justify-center font-medium transition-all duration-200 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none select-none';
+  const baseStyles =
+    'inline-flex items-center justify-center font-medium transition-all duration-200 active:scale-[0.96] hover:-translate-y-0.5 disabled:opacity-50 disabled:pointer-events-none select-none';
 
   const variants = {
     primary:
@@ -39,11 +43,20 @@ export const Button = ({
     icon: 'p-2 rounded-xl',
   };
 
+  const handleClick = (e) => {
+    if (!silent) {
+      playClickSound(soundVariant);
+    }
+    if (onClick) {
+      onClick(e);
+    }
+  };
+
   return (
     <button
       type={type}
       disabled={disabled || isLoading}
-      onClick={onClick}
+      onClick={handleClick}
       className={twMerge(clsx(baseStyles, variants[variant], sizes[size], className))}
       {...props}
     >

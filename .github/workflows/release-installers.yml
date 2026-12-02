@@ -1,0 +1,182 @@
+name: Build & Release Native Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finai-dist
+          path: dist/
+
+  build-windows:
+    needs: build-frontend
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: finai-dist
+          path: dist
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pyinstaller
+      - run: |
+          python -m PyInstaller --noconfirm --onefile --name FinAI-Windows-x64 `
+            --paths backend `
+            --add-data "dist;dist" `
+            --add-data "backend/migrations;backend/migrations" `
+            --add-data "backend/alembic.ini;backend" `
+            --add-data "backend/.env.example;backend" `
+            --collect-submodules app `
+            --collect-submodules aiosqlite `
+            --collect-submodules argon2 `
+            --collect-submodules reportlab `
+            desktop_entry.py
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: dist/FinAI-Windows-x64.exe
+
+  build-linux:
+    needs: build-frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: finai-dist
+          path: dist
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pyinstaller
+          python -m PyInstaller --noconfirm --onefile --name finai \
+            --paths backend \
+            --add-data "dist:dist" \
+            --add-data "backend/migrations:backend/migrations" \
+            --add-data "backend/alembic.ini:backend" \
+            --add-data "backend/.env.example:backend" \
+            --collect-submodules app \
+            --collect-submodules aiosqlite \
+            --collect-submodules argon2 \
+            --collect-submodules reportlab \
+            desktop_entry.py
+
+          mkdir -p release-linux
+          tar -czf release-linux/FinAI-Linux-x64.tar.gz -C dist finai
+
+          mkdir -p pkg/DEBIAN pkg/usr/local/bin pkg/usr/share/applications
+          cp dist/finai pkg/usr/local/bin/finai
+          chmod 755 pkg/usr/local/bin/finai
+          python3 - << 'PYEOF'
+from pathlib import Path
+Path("pkg/DEBIAN/control").write_text(
+    "Package: finai\n"
+    "Version: 1.0.0\n"
+    "Section: office\n"
+    "Priority: optional\n"
+    "Architecture: amd64\n"
+    "Maintainer: Shiva <shiva@finai.local>\n"
+    "Description: FinAI - AI-Powered Financial Management Software (Owner: Satyam Chaurasia)\n",
+    encoding="utf-8",
+)
+Path("pkg/usr/share/applications/finai.desktop").write_text(
+    "[Desktop Entry]\n"
+    "Name=FinAI\n"
+    "Comment=AI-Powered Financial Management System\n"
+    "Exec=/usr/local/bin/finai\n"
+    "Terminal=true\n"
+    "Type=Application\n"
+    "Categories=Office;Finance;\n",
+    encoding="utf-8",
+)
+PYEOF
+          dpkg-deb --build pkg release-linux/FinAI-Linux-x64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux
+          path: release-linux/
+
+  build-macos:
+    needs: build-frontend
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: finai-dist
+          path: dist
+      - run: |
+          python3 -m pip install --upgrade pip
+          pip3 install -r backend/requirements.txt pyinstaller
+          python3 -m PyInstaller --noconfirm --onedir --windowed --name FinAI \
+            --paths backend \
+            --add-data "dist:dist" \
+            --add-data "backend/migrations:backend/migrations" \
+            --add-data "backend/alembic.ini:backend" \
+            --add-data "backend/.env.example:backend" \
+            --collect-submodules app \
+            --collect-submodules aiosqlite \
+            --collect-submodules argon2 \
+            --collect-submodules reportlab \
+            desktop_entry.py
+
+          mkdir -p dmg_stage release-macos
+          cp -R dist/FinAI.app dmg_stage/
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create -volname "FinAI" -srcfolder dmg_stage -ov -format UDZO release-macos/FinAI-macOS.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos
+          path: release-macos/FinAI-macOS.dmg
+
+  publish-release:
+    needs: [build-windows, build-linux, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
+          name: "FinAI Cross-Platform Release"
+          body: |
+            Native standalone installers for FinAI (Owner: Satyam Chaurasia | Developer & Builder: Shiva):
+            - **Windows:** `FinAI-Windows-x64.exe`
+            - **Linux:** `FinAI-Linux-x64.deb` and `FinAI-Linux-x64.tar.gz`
+            - **macOS:** `FinAI-macOS.dmg`
+          files: |
+            artifacts/FinAI-Windows-x64.exe
+            artifacts/FinAI-Linux-x64.deb
+            artifacts/FinAI-Linux-x64.tar.gz
+            artifacts/FinAI-macOS.dmg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

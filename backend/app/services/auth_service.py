@@ -28,12 +28,13 @@ from app.models.user import User
 _login_attempts: Dict[str, list] = defaultdict(list)
 
 
-def check_rate_limit(ip_or_email: str) -> None:
+def check_rate_limit(ip_or_email: str, max_attempts: Optional[int] = None) -> None:
     now = time.time()
     window = 60.0  # 1 minute
+    limit = max_attempts if max_attempts is not None else settings.LOGIN_RATE_LIMIT_PER_MINUTE
     attempts = [t for t in _login_attempts[ip_or_email] if now - t < window]
     _login_attempts[ip_or_email] = attempts
-    if len(attempts) >= settings.LOGIN_RATE_LIMIT_PER_MINUTE:
+    if len(attempts) >= limit:
         raise BadRequestException("Too many login attempts. Please wait 1 minute before trying again.")
     _login_attempts[ip_or_email].append(now)
 
@@ -43,7 +44,14 @@ class AuthService:
         self.session = session
         self.user_repo = UserRepository(session)
 
-    async def register(self, name: str, email: str, password: str) -> Dict[str, Any]:
+    async def register(
+        self,
+        name: str,
+        email: str,
+        password: str,
+        client_id: str = "reg_default",
+    ) -> Dict[str, Any]:
+        check_rate_limit(client_id)
         validate_password_strength(password)
         normalized_email = email.strip().lower()
 
@@ -148,11 +156,12 @@ class AuthService:
         await self.user_repo.revoke_all_user_tokens(user.id)
         await self.session.commit()
 
-    async def forgot_password(self, email: str) -> Optional[str]:
+    async def forgot_password(self, email: str, client_id: str = "forgot_default") -> Optional[str]:
         """
         Generates a reset token if user exists.
         Always returns generic response to prevent user enumeration.
         """
+        check_rate_limit(client_id)
         normalized = email.strip().lower()
         user = await self.user_repo.get_by_email(normalized)
         if not user:
@@ -167,7 +176,13 @@ class AuthService:
         await self.session.commit()
         return raw_token
 
-    async def reset_password(self, raw_token: str, new_password: str) -> None:
+    async def reset_password(
+        self,
+        raw_token: str,
+        new_password: str,
+        client_id: str = "reset_default",
+    ) -> None:
+        check_rate_limit(client_id)
         if not raw_token:
             raise BadRequestException("Reset token is required")
 

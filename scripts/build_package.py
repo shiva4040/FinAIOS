@@ -13,6 +13,7 @@ OUTPUT_ZIP = ROOT_DIR / "public" / "downloads" / "FinAI-CrossPlatform-Package.zi
 INCLUDE_TOP_DIRS = ["dist", "backend", "src", "public"]
 INCLUDE_ROOT_FILES = [
     "launch.py",
+    "desktop_entry.py",
     "start_finai.bat",
     "start_finai.sh",
     "package.json",

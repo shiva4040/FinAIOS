@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import os
 from pathlib import Path
 from fastapi import FastAPI, status, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,9 +47,24 @@ app.add_middleware(
     allow_origins=settings.BACKEND_CORS_ORIGINS,
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$",
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
+
+
+@app.middleware("http")
+async def security_headers_middleware(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+    if settings.APP_ENV == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 # Central Exception Handlers
 app.add_exception_handler(AppException, app_exception_handler)
@@ -109,7 +125,8 @@ async def readiness_check():
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 # Optional standalone SPA serving when pre-built dist/ exists alongside backend/
-_DIST_DIR = Path(__file__).resolve().parents[3] / "dist"
+_ENV_DIST = os.environ.get("FINAI_DIST_DIR")
+_DIST_DIR = Path(_ENV_DIST) if _ENV_DIST else (Path(__file__).resolve().parents[3] / "dist")
 if (_DIST_DIR / "index.html").is_file():
     _ASSETS_DIR = _DIST_DIR / "assets"
     if _ASSETS_DIR.is_dir():

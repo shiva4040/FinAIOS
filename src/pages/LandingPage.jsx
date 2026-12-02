@@ -1,7 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Button } from '../components/common/Button';
+import { Reveal } from '../components/common/Reveal';
+import { isSoundEnabled, toggleSound, playClickSound } from '../utils/sound';
 import {
   Sparkles,
   Download,
@@ -15,21 +16,25 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Code2,
-  Database,
-  Layers,
   Monitor,
   Terminal,
   Menu,
   X,
-  PackageCheck,
   CheckCircle2,
+  Package,
+  Laptop,
   Cpu,
+  Lock,
+  KeyRound,
+  HardDrive,
+  ShieldAlert,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 const GITHUB_REPO_URL = 'https://github.com/shiva4040/finAI';
+const RELEASE_BASE = 'https://github.com/shiva4040/finAI/releases/latest/download';
 const PACKAGE_ZIP_URL = '/downloads/FinAI-CrossPlatform-Package.zip';
-const SOURCE_ZIP_URL = 'https://github.com/shiva4040/finAI/archive/refs/heads/main.zip';
 
 function detectUserOS() {
   if (typeof navigator === 'undefined') return 'windows';
@@ -40,167 +45,278 @@ function detectUserOS() {
   return 'windows';
 }
 
-const OS_GUIDE = {
+function recordDownloadEvent(platform, file) {
+  try {
+    const body = JSON.stringify({ platform, file });
+    if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      const blob = new Blob([body], { type: 'application/json' });
+      navigator.sendBeacon('/api/downloads', blob);
+      return;
+    }
+    fetch('/api/downloads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Non-blocking telemetry
+  }
+}
+
+const PLATFORM_DOWNLOADS = {
   windows: {
+    id: 'windows',
     label: 'Windows',
-    shell: 'One-Click / PowerShell',
-    runSteps: [
-      'Unzip FinAI-CrossPlatform-Package.zip',
-      'Double-click start_finai.bat (or run: python launch.py)',
-      'FinAI opens automatically at http://127.0.0.1:8000',
+    ext: '.exe',
+    filename: 'FinAI-Windows-x64.exe',
+    url: `${RELEASE_BASE}/FinAI-Windows-x64.exe`,
+    subtitle: 'Windows 10 / 11 (64-bit)',
+    steps: [
+      'Download FinAI-Windows-x64.exe',
+      'Double-click the .exe file to launch FinAI (zero commands needed)',
+      'FinAI opens automatically in Light Mode with local SQLite storage in ~/.finai/finai.db',
     ],
-    command: 'start_finai.bat\n# or in PowerShell:\npython launch.py',
+    command: '.\\FinAI-Windows-x64.exe',
   },
   linux: {
+    id: 'linux',
     label: 'Linux',
-    shell: 'Bash / Terminal',
-    runSteps: [
-      'unzip FinAI-CrossPlatform-Package.zip && cd FinAI',
-      'chmod +x start_finai.sh && ./start_finai.sh',
-      'Open http://127.0.0.1:8000 in your browser',
+    ext: '.deb',
+    filename: 'FinAI-Linux-x64.deb',
+    url: `${RELEASE_BASE}/FinAI-Linux-x64.deb`,
+    altFilename: 'FinAI-Linux-x64.tar.gz',
+    altUrl: `${RELEASE_BASE}/FinAI-Linux-x64.tar.gz`,
+    subtitle: 'Ubuntu / Debian (.deb) & Universal (.tar.gz)',
+    steps: [
+      'Download FinAI-Linux-x64.deb (or .tar.gz for any distro)',
+      'Double-click .deb to install or install with sudo apt install ./FinAI-Linux-x64.deb',
+      'Launch FinAI from Applications — opens directly into Light Mode workspace',
     ],
-    command: 'unzip FinAI-CrossPlatform-Package.zip\ncd FinAI\nchmod +x start_finai.sh\n./start_finai.sh',
+    command: 'sudo apt install ./FinAI-Linux-x64.deb\nfinai',
   },
   macos: {
+    id: 'macos',
     label: 'macOS',
-    shell: 'Zsh / Terminal',
-    runSteps: [
-      'Unzip FinAI-CrossPlatform-Package.zip and open Terminal in FinAI/',
-      'Run chmod +x start_finai.sh && ./start_finai.sh',
-      'FinAI opens automatically at http://127.0.0.1:8000',
+    ext: '.dmg',
+    filename: 'FinAI-macOS.dmg',
+    url: `${RELEASE_BASE}/FinAI-macOS.dmg`,
+    subtitle: 'Apple Silicon & Intel (.dmg)',
+    steps: [
+      'Download FinAI-macOS.dmg',
+      'Open the disk image and drag FinAI to Applications',
+      'Double-click FinAI — opens natively with local ~/.finai/finai.db database',
     ],
-    command: 'unzip FinAI-CrossPlatform-Package.zip\ncd FinAI\nchmod +x start_finai.sh\n./start_finai.sh',
-  },
-  docker: {
-    label: 'Docker (Any OS)',
-    shell: 'Docker Compose',
-    runSteps: [
-      'Navigate to FinAI/backend',
-      'Copy .env.example to .env and add your GEMINI_API_KEY',
-      'Run docker compose up -d to launch PostgreSQL + API',
-    ],
-    command: 'cd FinAI/backend\ncp .env.example .env\ndocker compose up -d',
+    command: 'open /Applications/FinAI.app',
   },
 };
 
+const LIVE_PREVIEW_METRICS = [
+  { label: 'Architecture', value: 'React 19 + FastAPI' },
+  { label: 'Security', value: 'Argon2id + 48B JWT Key' },
+  { label: 'Storage', value: '100% Local SQLite Database' },
+  { label: 'Platforms', value: '.exe • .deb • .dmg • .zip' },
+];
+
+const SECURITY_PILLARS = [
+  {
+    icon: Lock,
+    badge: 'Cryptographic Auth',
+    title: 'Argon2id + Rotating JWT Sessions',
+    desc: 'Passwords are hashed with Argon2id. Rotating refresh tokens support reuse revocation and optional sessionStorage-only mode.',
+  },
+  {
+    icon: KeyRound,
+    badge: 'Zero Shared Secrets',
+    title: 'Per-Install 48-Byte JWT Key',
+    desc: 'Every standalone install auto-generates a unique secrets.token_urlsafe(48) signing key locked with 0600 file permissions.',
+  },
+  {
+    icon: ShieldAlert,
+    badge: 'Hardened Perimeter',
+    title: 'Rate Limiting & Strict Headers',
+    desc: 'Auth endpoints enforce IP rate limits alongside X-Frame-Options: DENY, nosniff, Referrer-Policy, and no-store API headers.',
+  },
+  {
+    icon: HardDrive,
+    badge: 'Private Ownership',
+    title: 'On-Device ~/.finai/finai.db Ledger',
+    desc: 'All transactions, invoices, customers, and vendors persist strictly on your own machine—full create, edit, and delete freedom.',
+  },
+];
+
 export const LandingPage = () => {
   const { isAuthenticated } = useAuth();
-  const [copiedCmd, setCopiedCmd] = useState(null);
   const [selectedOs, setSelectedOs] = useState(() => detectUserOS());
+  const [copiedId, setCopiedId] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [activeMetricIdx, setActiveMetricIdx] = useState(0);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
 
-  const detectedOsLabel = useMemo(() => OS_GUIDE[detectUserOS()]?.label || 'Windows', []);
-  const activeGuide = OS_GUIDE[selectedOs] || OS_GUIDE.windows;
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActiveMetricIdx((prev) => (prev + 1) % LIVE_PREVIEW_METRICS.length);
+    }, 2600);
+    return () => clearInterval(timer);
+  }, []);
 
-  const copyText = async (id, text) => {
+  const detectedOs = useMemo(() => detectUserOS(), []);
+  const primaryPlatform = PLATFORM_DOWNLOADS[selectedOs] || PLATFORM_DOWNLOADS.windows;
+
+  const handleSelectOs = (osId) => {
+    playClickSound('click');
+    setSelectedOs(osId);
+  };
+
+  const handleDownloadClick = (platform, filename) => {
+    playClickSound('confirm');
+    recordDownloadEvent(platform, filename);
+  };
+
+  const handleToggleSound = () => {
+    const next = toggleSound();
+    setSoundOn(next);
+  };
+
+  const handleCopy = async (id, text) => {
+    playClickSound('confirm');
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedCmd(id);
-      setTimeout(() => setCopiedCmd(null), 2000);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1800);
     } catch {
-      // ignore clipboard restrictions
+      // ignore clipboard errors
     }
   };
 
   const features = [
     {
       icon: Receipt,
-      title: 'Full Ledger & CSV Ingestion',
-      desc: 'Track income and expenses with Decimal precision, dynamic custom categories, multi-delimiter CSV preview/import, and sanitized CSV export.',
-      accent: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+      title: 'Live Ledger & CSV Import',
+      desc: 'Track inflows and expenses with Decimal precision, custom categories, and delimiter-aware batch CSV ingestion.',
     },
     {
       icon: FileText,
-      title: 'Itemized Invoicing & PDF Vouchers',
-      desc: 'Generate invoices with per-line tax rates, discounts, payment tracking, overdue detection, and downloadable ReportLab PDF vouchers.',
-      accent: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
+      title: 'Invoicing & PDF Vouchers',
+      desc: 'Itemized invoices with automatic tax, discounts, payment reconciliation, and instant ReportLab PDF downloads.',
     },
     {
       icon: Bot,
-      title: 'Domain-Locked Gemini AI Copilot',
-      desc: 'Powered by Google Gemini tool calling and SQL-backed deterministic fallback to answer real balance, expense, and invoice questions accurately.',
-      accent: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20',
+      title: 'Gemini AI Copilot',
+      desc: 'Domain-locked financial assistant with live SQL tool calling and deterministic fallback accuracy.',
     },
     {
       icon: Users,
-      title: 'Client CRM & Vendor Registry',
-      desc: 'Dedicated counterparty profiles with live invoiced totals, payment history, outstanding receivables, and vendor spend matching.',
-      accent: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
+      title: 'Clients & Vendors CRM',
+      desc: 'Real-time counterparty profiles tracking total invoiced, settled payments, and vendor spend.',
     },
     {
       icon: BarChart3,
-      title: 'Live Financial Intelligence & Reports',
-      desc: 'Interactive Recharts cash-flow visualizations, category breakdowns, date-filtered summaries, and CSV/PDF audit exports.',
-      accent: 'text-purple-400 bg-purple-500/10 border-purple-500/20',
+      title: 'Analytics & Reports',
+      desc: 'Interactive Recharts visualizations with date-range filtering and sanitized CSV / PDF audit exports.',
     },
     {
       icon: ShieldCheck,
-      title: 'Multi-User Security & Isolation',
-      desc: 'Argon2 password hashing, JWT access/refresh token rotation, strict per-user data isolation, and real-time DB notifications.',
-      accent: 'text-rose-400 bg-rose-500/10 border-rose-500/20',
+      title: 'Zero-Command Execution',
+      desc: 'Double-click to auto-migrate your database, start the local engine, and open directly in crisp Light Mode.',
     },
   ];
 
   return (
-    <div className="min-h-screen relative bg-fin-bg-light dark:bg-fin-bg-dark text-slate-800 dark:text-slate-100 overflow-x-hidden">
-      <div className="ambient-glow" aria-hidden="true">
-        <div className="ambient-circle-1" />
-        <div className="ambient-circle-2" />
+    <div className="min-h-screen bg-white text-slate-900 selection:bg-indigo-100 selection:text-indigo-900 overflow-x-hidden">
+      {/* Minimal classic white ambient wash */}
+      <div
+        className="pointer-events-none fixed inset-0 overflow-hidden z-0"
+        aria-hidden="true"
+      >
+        <div className="absolute -top-44 left-1/2 -translate-x-1/2 w-[820px] h-[440px] rounded-full bg-gradient-to-tr from-indigo-100/60 via-slate-100/80 to-emerald-50/50 blur-3xl animate-pulse-subtle" />
+        <div className="absolute bottom-[-180px] right-[-100px] w-[420px] h-[420px] rounded-full bg-slate-100/70 blur-3xl animate-float" />
       </div>
 
-      {/* Responsive Navigation */}
-      <header className="sticky top-0 z-30 glass-panel border-b border-white/10 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-indigo-800 text-white flex items-center justify-center shadow-lg shadow-indigo-600/30 border border-indigo-400/30">
-              <Sparkles className="w-4 h-4 text-indigo-100" />
+      {/* Minimal Translucent Sticky Navigation */}
+      <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-xl border-b border-slate-200/80 transition-all duration-300">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <Link
+            to="/"
+            onClick={() => playClickSound('soft')}
+            className="flex items-center gap-2.5 shrink-0 group"
+          >
+            <div className="w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm transition-transform duration-300 group-hover:scale-105 group-active:scale-95">
+              <Sparkles className="w-4 h-4" />
             </div>
-            <div>
-              <span className="font-extrabold text-base tracking-tight text-slate-100 font-sans">
-                Fin<span className="text-indigo-400">AI</span>
-              </span>
-              <span className="ml-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                All-in-One Package
-              </span>
-            </div>
-          </div>
+            <span className="font-bold text-base tracking-tight text-slate-900 whitespace-nowrap">
+              FinAI
+            </span>
+          </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-slate-300">
-            <a href="#preview" className="hover:text-white transition-colors">
-              Overview
+          <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-slate-600">
+            <a
+              href="#downloads"
+              onClick={() => playClickSound('soft')}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap"
+            >
+              Downloads
             </a>
-            <a href="#features" className="hover:text-white transition-colors">
+            <a
+              href="#security"
+              onClick={() => playClickSound('soft')}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap"
+            >
+              Security
+            </a>
+            <a
+              href="#features"
+              onClick={() => playClickSound('soft')}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap"
+            >
               Features
             </a>
-            <a href="#stack" className="hover:text-white transition-colors">
-              Architecture
-            </a>
-            <a href="#download" className="hover:text-white transition-colors">
-              Download Package
+            <a
+              href="#setup"
+              onClick={() => playClickSound('soft')}
+              className="hover:text-slate-900 transition-colors whitespace-nowrap"
+            >
+              Quick Start
             </a>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              title={soundOn ? 'Mute UI click sounds' : 'Enable UI click sounds'}
+              aria-label={soundOn ? 'Mute UI click sounds' : 'Enable UI click sounds'}
+              className="btn-tactile p-2 rounded-xl bg-slate-100/80 hover:bg-slate-200/70 text-slate-600 hover:text-slate-900 border border-slate-200/70"
+            >
+              {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            </button>
+
             <a
-              href={PACKAGE_ZIP_URL}
-              download="FinAI-CrossPlatform-Package.zip"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-all"
+              href={primaryPlatform.url}
+              onClick={() => handleDownloadClick(primaryPlatform.id, primaryPlatform.filename)}
+              className="btn-tactile hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200/80 text-slate-900 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Download</span>
+              <span>Download {primaryPlatform.ext}</span>
             </a>
 
-            <Link to={isAuthenticated ? '/dashboard' : '/login'}>
-              <Button variant="primary" size="sm" icon={ArrowRight}>
-                {isAuthenticated ? 'Dashboard' : 'Open App'}
-              </Button>
+            <Link
+              to={isAuthenticated ? '/dashboard' : '/login'}
+              onClick={() => playClickSound('click')}
+              className="btn-tactile inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-sm whitespace-nowrap"
+            >
+              <span>{isAuthenticated ? 'Dashboard' : 'Open App'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
 
             <button
               type="button"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="md:hidden p-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-              aria-label="Toggle navigation menu"
+              onClick={() => {
+                playClickSound('soft');
+                setMobileMenuOpen((prev) => !prev);
+              }}
+              className="btn-tactile md:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+              aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
@@ -208,298 +324,429 @@ export const LandingPage = () => {
         </div>
 
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-white/10 px-4 py-3 flex flex-col gap-2 text-xs text-slate-300 bg-slate-950/80">
-            <a href="#preview" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-white">
-              Overview
-            </a>
-            <a href="#features" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-white">
-              Features
-            </a>
-            <a href="#stack" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-white">
-              Architecture
-            </a>
-            <a href="#download" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-white">
-              Download ({detectedOsLabel})
+          <div className="md:hidden border-t border-slate-200 bg-white/95 backdrop-blur-xl px-4 py-3 flex flex-col gap-2 text-xs font-medium text-slate-700 animate-fade-in">
+            <a
+              href="#downloads"
+              onClick={() => {
+                playClickSound('soft');
+                setMobileMenuOpen(false);
+              }}
+              className="py-1.5"
+            >
+              Native Installers (.exe / .deb / .dmg)
             </a>
             <a
-              href={PACKAGE_ZIP_URL}
-              download="FinAI-CrossPlatform-Package.zip"
-              className="py-1.5 text-emerald-400 font-semibold"
+              href="#security"
+              onClick={() => {
+                playClickSound('soft');
+                setMobileMenuOpen(false);
+              }}
+              className="py-1.5"
             >
-              Download Cross-Platform Package (.zip)
+              Security Architecture
+            </a>
+            <a
+              href="#features"
+              onClick={() => {
+                playClickSound('soft');
+                setMobileMenuOpen(false);
+              }}
+              className="py-1.5"
+            >
+              Features
+            </a>
+            <a
+              href="#setup"
+              onClick={() => {
+                playClickSound('soft');
+                setMobileMenuOpen(false);
+              }}
+              className="py-1.5"
+            >
+              Quick Start
+            </a>
+            <a
+              href={primaryPlatform.url}
+              onClick={() => handleDownloadClick(primaryPlatform.id, primaryPlatform.filename)}
+              className="py-1.5 text-indigo-600 font-semibold"
+            >
+              Download {primaryPlatform.filename}
             </a>
           </div>
         )}
       </header>
 
-      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-16 space-y-16 sm:space-y-20">
+      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-22 space-y-24 sm:space-y-28">
         {/* Hero Section */}
-        <section className="text-center max-w-4xl mx-auto space-y-6 animate-fade-in">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-subtle border border-indigo-500/30 text-xs font-medium text-indigo-300">
-            <Monitor className="w-3.5 h-3.5" />
-            <span>Self-Contained Package • Runs on Windows, Linux, macOS &amp; Docker</span>
+        <section className="text-center max-w-3xl mx-auto space-y-6 animate-fade-up">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 backdrop-blur-md border border-slate-200/90 shadow-sm text-xs font-medium text-slate-700">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Minimal Classic Ledger • Windows, Linux &amp; macOS</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-100 leading-[1.12] font-sans">
-            Autonomous Financial Intelligence, Packaged for{' '}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-sky-400 to-emerald-400">
-              Every Platform
-            </span>
+          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-slate-900 leading-[1.08]">
+            Simple, secured financial intelligence.
           </h1>
 
-          <p className="text-sm sm:text-base text-slate-400 leading-relaxed max-w-2xl mx-auto px-2">
-            Download the complete FinAI package with a pre-built React 19 UI, FastAPI backend,
-            SQLite/PostgreSQL database engine, PDF/CSV tools, and Gemini AI Copilot—ready to launch
-            with a single command on Windows, Linux, or macOS.
+          <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
+            Manage ledgers, invoices, clients, and AI treasury insights with zero setup commands.
+            Download the native desktop software, open directly in Light Mode, and store every
+            transaction locally on your own machine.
           </p>
 
-          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3 pt-2">
+          {/* Primary Download & Action Row */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
             <a
-              href={PACKAGE_ZIP_URL}
-              download="FinAI-CrossPlatform-Package.zip"
-              className="w-full sm:w-auto"
+              href={primaryPlatform.url}
+              onClick={() => handleDownloadClick(primaryPlatform.id, primaryPlatform.filename)}
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-lg shadow-slate-900/15 whitespace-nowrap"
             >
-              <Button variant="success" size="lg" icon={Download} className="w-full sm:w-auto">
-                Download Package for {detectedOsLabel} (.zip)
-              </Button>
+              <Download className="w-4 h-4" />
+              <span>
+                Download for {primaryPlatform.label} ({primaryPlatform.ext})
+              </span>
             </a>
 
             <a
-              href={SOURCE_ZIP_URL}
-              download="finAI-main.zip"
-              className="w-full sm:w-auto"
+              href="#downloads"
+              onClick={() => playClickSound('click')}
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-semibold bg-white/85 backdrop-blur-md hover:bg-slate-50 text-slate-800 border border-slate-200 shadow-sm whitespace-nowrap"
             >
-              <Button variant="secondary" size="lg" icon={Code2} className="w-full sm:w-auto">
-                Download Source (.zip)
-              </Button>
+              <Monitor className="w-4 h-4 text-slate-500" />
+              <span>All Platforms</span>
             </a>
 
-            <a href={GITHUB_REPO_URL} target="_blank" rel="noreferrer" className="w-full sm:w-auto">
-              <Button variant="outline" size="lg" icon={ExternalLink} className="w-full sm:w-auto">
-                GitHub Repo
-              </Button>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => playClickSound('soft')}
+              className="btn-tactile inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 whitespace-nowrap"
+            >
+              <span>GitHub</span>
+              <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
 
-          {/* Ownership & Builder Attribution */}
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-400">
-            <span className="px-3.5 py-1.5 rounded-xl glass-subtle border border-white/10">
-              Project Owner: <strong className="text-slate-100">Satyam Chaurasia</strong>
+          {/* Dynamic animated telemetry pill */}
+          <div className="pt-2 flex justify-center">
+            <div className="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-white/80 backdrop-blur-md border border-slate-200/80 shadow-sm text-xs text-slate-600 transition-all duration-500">
+              <Cpu className="w-3.5 h-3.5 text-indigo-600 animate-pulse" />
+              <span className="font-medium text-slate-500">
+                {LIVE_PREVIEW_METRICS[activeMetricIdx].label}:
+              </span>
+              <span className="font-semibold text-slate-900 transition-opacity duration-300">
+                {LIVE_PREVIEW_METRICS[activeMetricIdx].value}
+              </span>
+            </div>
+          </div>
+
+          {/* Attribution Pill */}
+          <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500 pt-1">
+            <span>
+              Owner: <strong className="text-slate-800 font-semibold">Satyam Chaurasia</strong>
             </span>
-            <span className="px-3.5 py-1.5 rounded-xl glass-subtle border border-white/10">
-              Main Developer, Builder &amp; Provider: <strong className="text-slate-100">Shiva</strong>
+            <span className="text-slate-300">•</span>
+            <span>
+              Built &amp; Coded by <strong className="text-slate-800 font-semibold">Shiva</strong>
             </span>
           </div>
         </section>
 
-        {/* Visual Showcase & Package Contents */}
-        <section id="preview" className="glass-panel rounded-3xl p-5 sm:p-8 border border-white/10 shadow-2xl">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-7 space-y-4">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400">
-                <PackageCheck className="w-4 h-4" />
-                <span>What&apos;s Inside FinAI-CrossPlatform-Package.zip</span>
+        {/* Scroll-Animated Glassmorphism Desktop Showcase */}
+        <Reveal variant="scale" delay={80} as="section">
+          <div className="rounded-3xl bg-white/75 backdrop-blur-xl border border-slate-200/90 p-6 sm:p-9 shadow-xl shadow-slate-200/40">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-center">
+              <div className="lg:col-span-7 space-y-4">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">
+                  Zero-Command Desktop Experience
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                  Install once. Double-click and work.
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  Every native installer packages the pre-built React workspace in default Light
+                  Mode alongside the FastAPI server and automatic SQLite migrations—no terminal
+                  commands, Node.js, or Python setup required.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-700 pt-1">
+                  {[
+                    'Opens straight into crisp Light Mode',
+                    'Full Create, Edit & Delete control',
+                    'Private local DB in ~/.finai/finai.db',
+                    'Signed sessions & rate-limited auth',
+                  ].map((item) => (
+                    <div key={item} className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>{item}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-slate-100">
-                Zero Node.js Setup Needed for End Users
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                The combined package bundles the optimized Vite production build (<code className="text-indigo-300">dist/</code>)
-                together with the FastAPI server (<code className="text-indigo-300">backend/</code>) and cross-platform
-                launchers (<code className="text-indigo-300">start_finai.bat</code>,{' '}
-                <code className="text-indigo-300">start_finai.sh</code>,{' '}
-                <code className="text-indigo-300">launch.py</code>). FastAPI automatically serves both the API and the
-                full React interface at <code className="text-emerald-300">http://127.0.0.1:8000</code>.
-              </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                {[
-                  'Pre-built React 19 UI (no npm required)',
-                  'Auto virtual-env & dependency installer',
-                  'Automatic Alembic SQLite initialization',
-                  'Zero pre-filled mock data (100% live DB)',
-                  'Gemini 3.5 Flash Lite AI tool-calling',
-                  'Windows, Linux, macOS & Docker ready',
-                ].map((item) => (
-                  <div key={item} className="flex items-center gap-2 text-slate-300">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>{item}</span>
+              <div className="lg:col-span-5 animate-float">
+                <div className="rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200 shadow-xl shadow-slate-200/60 p-5 space-y-4 hover-lift">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                      <Laptop className="w-4 h-4 text-indigo-600" />
+                      <span className="text-xs font-semibold text-slate-900">
+                        Detected OS: {PLATFORM_DOWNLOADS[detectedOs].label}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Desktop App
+                    </span>
                   </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 rounded-2xl bg-slate-950/80 border border-white/10 p-4 sm:p-5 space-y-3 font-mono text-xs">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
-                </div>
-                <span className="text-[10px] text-slate-500">FinAI Launcher</span>
-              </div>
-              <div className="space-y-1.5 text-[11px] leading-relaxed text-slate-300">
-                <p className="text-indigo-400">$ python launch.py</p>
-                <p className="text-slate-400">[FinAI] Creating isolated Python environment...</p>
-                <p className="text-slate-400">[FinAI] Applying database migrations...</p>
-                <p className="text-emerald-400">[FinAI] Serving UI + API at http://127.0.0.1:8000</p>
-              </div>
-              <div className="pt-2 border-t border-white/10 grid grid-cols-3 gap-2 text-center text-[10px]">
-                <div className="p-2 rounded-lg bg-white/5">
-                  <span className="block text-slate-400">API Routes</span>
-                  <span className="text-slate-100 font-bold">15 v1 Modules</span>
-                </div>
-                <div className="p-2 rounded-lg bg-white/5">
-                  <span className="block text-slate-400">ORM Models</span>
-                  <span className="text-slate-100 font-bold">14 Tables</span>
-                </div>
-                <div className="p-2 rounded-lg bg-white/5">
-                  <span className="block text-slate-400">Tests</span>
-                  <span className="text-emerald-400 font-bold">43 Passing</span>
+                  <div className="space-y-2 text-xs font-mono text-slate-600 bg-slate-50/90 rounded-xl p-3.5 border border-slate-100">
+                    <p className="text-slate-900 font-semibold">Launch {primaryPlatform.filename}</p>
+                    <p>→ Generating unique 48-byte JWT secret</p>
+                    <p>→ Locking ~/.finai/finai.db (local SQLite)</p>
+                    <p className="text-emerald-600">✓ Desktop Light Window Ready</p>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </section>
+        </Reveal>
 
-        {/* Features Grid */}
-        <section id="features" className="space-y-6">
-          <div className="text-center max-w-2xl mx-auto">
-            <h2 className="text-2xl sm:text-3xl font-bold text-slate-100">Core Capabilities</h2>
-            <p className="text-xs sm:text-sm text-slate-400 mt-1.5">
-              Every module is synchronized directly with the database—responsive on desktop, tablet, and mobile.
+        {/* Native Downloads Grid */}
+        <section id="downloads" className="space-y-7">
+          <Reveal variant="up" className="text-center max-w-xl mx-auto space-y-2">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+              Native Software for Every Platform
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600">
+              Select your operating system to download the standalone installer with everything
+              bundled inside.
             </p>
+          </Reveal>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {Object.values(PLATFORM_DOWNLOADS).map((plat, idx) => {
+              const isDetected = plat.id === selectedOs;
+              return (
+                <Reveal key={plat.id} variant="up" delay={idx * 90}>
+                  <div
+                    onClick={() => handleSelectOs(plat.id)}
+                    className={`h-full cursor-pointer rounded-2xl p-6 border transition-all duration-300 hover-lift ${
+                      isDetected
+                        ? 'bg-white border-slate-900 shadow-lg shadow-slate-200/70 ring-1 ring-slate-900/10'
+                        : 'bg-white/85 backdrop-blur-md border-slate-200 hover:border-slate-300 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-4">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        {plat.label}
+                      </span>
+                      <span className="text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-slate-200">
+                        {plat.ext}
+                      </span>
+                    </div>
+
+                    <h3 className="text-lg font-bold text-slate-900 mb-1">{plat.filename}</h3>
+                    <p className="text-xs text-slate-500 mb-5">{plat.subtitle}</p>
+
+                    <div className="space-y-2">
+                      <a
+                        href={plat.url}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDownloadClick(plat.id, plat.filename);
+                        }}
+                        className="btn-tactile w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download {plat.ext}</span>
+                      </a>
+
+                      {plat.altUrl && (
+                        <a
+                          href={plat.altUrl}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDownloadClick(plat.id, plat.altFilename);
+                          }}
+                          className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-[11px] font-medium bg-slate-100 hover:bg-slate-200/70 text-slate-700"
+                        >
+                          <Package className="w-3.5 h-3.5" />
+                          <span>Alternative: {plat.altFilename}</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </Reveal>
+              );
+            })}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-            {features.map((feat) => {
-              const Icon = feat.icon;
+          {/* Universal Source / Script Package */}
+          <Reveal variant="up" delay={140}>
+            <div className="rounded-2xl bg-slate-50/90 backdrop-blur-md border border-slate-200 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover-lift">
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold text-slate-900">
+                  Universal Cross-Platform Bundle (.zip)
+                </p>
+                <p className="text-xs text-slate-500">
+                  Includes dist/, backend/, launch.py, start_finai.bat, and start_finai.sh served
+                  over HTTPS.
+                </p>
+              </div>
+              <a
+                href={PACKAGE_ZIP_URL}
+                download="FinAI-CrossPlatform-Package.zip"
+                onClick={() => handleDownloadClick('bundle', 'FinAI-CrossPlatform-Package.zip')}
+                className="btn-tactile inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 shadow-sm whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Download Universal .zip</span>
+              </a>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Dedicated Transaction Security Architecture Section */}
+        <section id="security" className="space-y-7">
+          <Reveal variant="up" className="text-center max-w-2xl mx-auto space-y-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-3 py-1 rounded-full">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Financial-Grade Security</span>
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+              Hardened for Real Financial Transactions
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600">
+              Built with layered cryptographic protection, strict perimeter headers, and isolated
+              on-device storage so your accounting stays yours.
+            </p>
+          </Reveal>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {SECURITY_PILLARS.map((pillar, idx) => {
+              const Icon = pillar.icon;
               return (
-                <div key={feat.title} className="glass-card rounded-2xl p-5 space-y-3">
-                  <div
-                    className={`w-10 h-10 rounded-xl border flex items-center justify-center ${feat.accent}`}
-                  >
-                    <Icon className="w-5 h-5" />
+                <Reveal
+                  key={pillar.title}
+                  variant={idx % 2 === 0 ? 'left' : 'right'}
+                  delay={idx * 80}
+                >
+                  <div className="h-full rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 p-6 space-y-3 shadow-sm hover-lift">
+                    <div className="flex items-center justify-between">
+                      <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 rounded-full">
+                        {pillar.badge}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900">{pillar.title}</h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">{pillar.desc}</p>
                   </div>
-                  <h3 className="text-base font-semibold text-slate-100">{feat.title}</h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">{feat.desc}</p>
-                </div>
+                </Reveal>
               );
             })}
           </div>
         </section>
 
-        {/* Tech Stack */}
-        <section id="stack" className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-          <div className="glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Code2 className="w-5 h-5 text-indigo-400" />
-              <h3 className="text-lg font-semibold text-slate-100">Frontend Architecture</h3>
-            </div>
-            <ul className="space-y-2 text-xs text-slate-300">
-              <li>• React 19 + Vite 8 with lazy route splitting &amp; React Router v7</li>
-              <li>• Tailwind CSS 3.4 Bimodal Glassmorphism (Obsidian Dark &amp; Opal Light)</li>
-              <li>• Recharts interactive area, bar, and donut analytics</li>
-              <li>• Responsive mobile drawers, portal-centered modals, and Omnisearch (Cmd/Ctrl+K)</li>
-            </ul>
-          </div>
+        {/* Minimal Features Grid */}
+        <section id="features" className="space-y-8">
+          <Reveal variant="up" className="text-center max-w-xl mx-auto space-y-2">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+              Everything You Need, Nothing Extra
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600">
+              Clean Swiss minimalism backed by real SQLite accounting, fluid animations, and Gemini
+              intelligence.
+            </p>
+          </Reveal>
 
-          <div className="glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-center gap-2.5">
-              <Database className="w-5 h-5 text-emerald-400" />
-              <h3 className="text-lg font-semibold text-slate-100">Backend &amp; AI Engine</h3>
-            </div>
-            <ul className="space-y-2 text-xs text-slate-300">
-              <li>• Cross-platform Python 3.11+ / FastAPI / Async SQLAlchemy 2.0 / Alembic</li>
-              <li>• PostgreSQL 16 (production), SQLite aiosqlite (local), and Docker Compose</li>
-              <li>• Decimal-precision money calculations &amp; Argon2 + JWT rotation security</li>
-              <li>• Google Gemini (gemini-3.5-flash-lite) &amp; OpenAI tool-calling support</li>
-            </ul>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {features.map((feat, idx) => {
+              const Icon = feat.icon;
+              return (
+                <Reveal key={feat.title} variant="up" delay={idx * 65}>
+                  <div className="h-full rounded-2xl bg-white/90 backdrop-blur-md border border-slate-200/90 p-6 space-y-3 shadow-sm hover-lift">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200/70 flex items-center justify-center text-slate-800">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-base font-semibold text-slate-900">{feat.title}</h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">{feat.desc}</p>
+                  </div>
+                </Reveal>
+              );
+            })}
           </div>
         </section>
 
-        {/* Download & OS-Adaptive Setup */}
-        <section id="download" className="glass-panel rounded-2xl p-5 sm:p-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
-            <div>
-              <h2 className="text-xl sm:text-2xl font-bold text-slate-100 flex items-center gap-2">
-                <Layers className="w-5 h-5 text-indigo-400 shrink-0" />
-                <span>Download &amp; Launch Across Any OS</span>
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-400 mt-1">
-                Detected OS: <strong className="text-slate-200">{detectedOsLabel}</strong> — choose a platform below for quick-start commands.
-              </p>
-            </div>
-            <a href={PACKAGE_ZIP_URL} download="FinAI-CrossPlatform-Package.zip" className="shrink-0">
-              <Button variant="success" size="md" icon={Download} className="w-full sm:w-auto">
-                Download Combined Package (.zip)
-              </Button>
-            </a>
-          </div>
-
-          {/* Interactive OS Switcher */}
-          <div className="flex flex-wrap items-center gap-2">
-            {Object.entries(OS_GUIDE).map(([key, info]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSelectedOs(key)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
-                  selectedOs === key
-                    ? 'bg-indigo-600/25 text-white border border-indigo-500/50 shadow-sm'
-                    : 'glass-subtle text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Terminal className="w-3.5 h-3.5" />
-                <span>{info.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div className="p-4 sm:p-5 rounded-xl glass-subtle space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                <Cpu className="w-4 h-4 text-emerald-400" />
-                <span>{activeGuide.label} Steps ({activeGuide.shell})</span>
+        {/* Quick Start Section */}
+        <Reveal variant="up" delay={80} as="section" id="setup">
+          <div className="rounded-3xl bg-white/90 backdrop-blur-md border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900">
+                  Quick Start for {primaryPlatform.label}
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">{primaryPlatform.subtitle}</p>
               </div>
-              <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
-                {activeGuide.runSteps.map((step) => (
+              <div className="flex flex-wrap gap-1.5">
+                {Object.values(PLATFORM_DOWNLOADS).map((plat) => (
+                  <button
+                    key={plat.id}
+                    type="button"
+                    onClick={() => handleSelectOs(plat.id)}
+                    className={`btn-tactile px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                      selectedOs === plat.id
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {plat.label} ({plat.ext})
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <ol className="space-y-2.5 text-xs text-slate-700 list-decimal list-inside">
+                {primaryPlatform.steps.map((step) => (
                   <li key={step} className="leading-relaxed">
                     {step}
                   </li>
                 ))}
               </ol>
-            </div>
 
-            <div className="p-4 sm:p-5 rounded-xl glass-subtle space-y-2 min-w-0">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
-                <span>Launch Command ({activeGuide.label})</span>
-                <button
-                  type="button"
-                  onClick={() => copyText('os-cmd', activeGuide.command)}
-                  className="text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
-                >
-                  {copiedCmd === 'os-cmd' ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{copiedCmd === 'os-cmd' ? 'Copied' : 'Copy'}</span>
-                </button>
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2 min-w-0">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                  <span className="flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Optional Terminal Launch</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy('setup', primaryPlatform.command)}
+                    className="btn-tactile text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+                  >
+                    {copiedId === 'setup' ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedId === 'setup' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <pre className="text-[11px] font-mono text-slate-800 bg-white p-3 rounded-xl border border-slate-200 overflow-x-auto whitespace-pre-wrap">
+                  {primaryPlatform.command}
+                </pre>
               </div>
-              <pre className="text-[11px] font-mono text-slate-300 bg-slate-950/75 p-3.5 rounded-lg overflow-x-auto whitespace-pre-wrap">
-                {activeGuide.command}
-              </pre>
             </div>
           </div>
-        </section>
+        </Reveal>
       </main>
 
-      {/* Footer */}
-      <footer className="relative z-10 border-t border-white/10 py-6 px-4 text-center text-xs text-slate-500">
+      {/* Clean Minimal Footer */}
+      <footer className="relative z-10 border-t border-slate-200 bg-white/90 backdrop-blur-md py-8 px-4 text-center text-xs text-slate-500">
         <p>
-          FinAI • Owned by <span className="text-slate-300 font-medium">Satyam Chaurasia</span> •
-          Developed, Built &amp; Provided by <span className="text-slate-300 font-medium">Shiva</span>
+          FinAI • Project Owner: <strong className="text-slate-800">Satyam Chaurasia</strong> •
+          Main Developer, Builder &amp; Provider: <strong className="text-slate-800">Shiva</strong>
         </p>
       </footer>
     </div>

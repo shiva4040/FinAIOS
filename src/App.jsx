@@ -60,6 +60,9 @@ const AIAssistantPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
+const OwnerDownloadsPage = lazy(() =>
+  import('./pages/OwnerDownloadsPage').then((m) => ({ default: m.OwnerDownloadsPage }))
+);
 
 function RouteLoader() {
   return (
@@ -86,6 +89,9 @@ export function App() {
                   {/* Public Project Info & Download Page */}
                   <Route path="/" element={<LandingPage />} />
                   <Route path="/download" element={<LandingPage />} />
+
+                  {/* Unlisted Private Owner Download Counter */}
+                  <Route path="/owner" element={<OwnerDownloadsPage />} />
 
                   {/* Public Authentication Routes */}
                   <Route path="/login" element={<LoginPage />} />

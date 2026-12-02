@@ -7,7 +7,7 @@ class ApiClient {
 
   getToken() {
     try {
-      return localStorage.getItem('finai_token');
+      return localStorage.getItem('finai_token') || sessionStorage.getItem('finai_token');
     } catch {
       return null;
     }
@@ -15,16 +15,34 @@ class ApiClient {
 
   getRefreshToken() {
     try {
-      return localStorage.getItem('finai_refresh_token');
+      return (
+        localStorage.getItem('finai_refresh_token') ||
+        sessionStorage.getItem('finai_refresh_token')
+      );
     } catch {
       return null;
     }
   }
 
-  setTokens(accessToken, refreshToken) {
+  isPersistentSession() {
     try {
-      if (accessToken) localStorage.setItem('finai_token', accessToken);
-      if (refreshToken) localStorage.setItem('finai_refresh_token', refreshToken);
+      if (sessionStorage.getItem('finai_token') || sessionStorage.getItem('finai_refresh_token')) {
+        return false;
+      }
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
+  setTokens(accessToken, refreshToken, rememberMe = true) {
+    try {
+      const target = rememberMe ? localStorage : sessionStorage;
+      const other = rememberMe ? sessionStorage : localStorage;
+      other.removeItem('finai_token');
+      other.removeItem('finai_refresh_token');
+      if (accessToken) target.setItem('finai_token', accessToken);
+      if (refreshToken) target.setItem('finai_refresh_token', refreshToken);
     } catch (e) {
       console.error('Error saving tokens', e);
     }
@@ -35,6 +53,9 @@ class ApiClient {
       localStorage.removeItem('finai_token');
       localStorage.removeItem('finai_refresh_token');
       localStorage.removeItem('finai_auth_user');
+      sessionStorage.removeItem('finai_token');
+      sessionStorage.removeItem('finai_refresh_token');
+      sessionStorage.removeItem('finai_auth_user');
     } catch (e) {
       console.error('Error clearing tokens', e);
     }
@@ -103,7 +124,7 @@ class ApiClient {
       });
       if (res.ok) {
         const data = await res.json();
-        this.setTokens(data.access_token, data.refresh_token);
+        this.setTokens(data.access_token, data.refresh_token, this.isPersistentSession());
         return true;
       }
       this.clearTokens();

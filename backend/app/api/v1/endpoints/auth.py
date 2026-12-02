@@ -25,11 +25,18 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 @router.post("/register", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED)
 async def register(
     req: RegisterRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db)
 ):
     """Register a new user account with secure Argon2 password hashing."""
+    client_ip = request.client.host if request.client else "unknown"
     service = AuthService(session)
-    result = await service.register(name=req.name, email=req.email, password=req.password)
+    result = await service.register(
+        name=req.name,
+        email=req.email,
+        password=req.password,
+        client_id=f"reg_{client_ip}_{req.email.strip().lower()}",
+    )
     user = result["user"]
     tokens = result["tokens"]
     return {
@@ -109,15 +116,17 @@ async def change_password(
 @router.post("/forgot-password", response_model=GenericMessageResponse)
 async def forgot_password(
     req: ForgotPasswordRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db)
 ):
     """
     Request password reset token.
     Returns generic response to prevent email enumeration.
     """
+    client_ip = request.client.host if request.client else "unknown"
     service = AuthService(session)
     # In production, this token is emailed. For development/testing, it creates the DB token.
-    token = await service.forgot_password(req.email)
+    await service.forgot_password(req.email, client_id=f"forgot_{client_ip}")
     return GenericMessageResponse(
         message="If an account exists with this email, a password reset link has been dispatched."
     )
@@ -126,9 +135,15 @@ async def forgot_password(
 @router.post("/reset-password", response_model=GenericMessageResponse)
 async def reset_password(
     req: ResetPasswordRequest,
+    request: Request,
     session: AsyncSession = Depends(get_db)
 ):
     """Reset password using a valid, unexpired reset token."""
+    client_ip = request.client.host if request.client else "unknown"
     service = AuthService(session)
-    await service.reset_password(raw_token=req.token, new_password=req.new_password)
+    await service.reset_password(
+        raw_token=req.token,
+        new_password=req.new_password,
+        client_id=f"reset_{client_ip}",
+    )
     return GenericMessageResponse(message="Password reset successfully. You may now login.")

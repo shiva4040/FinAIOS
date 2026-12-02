@@ -6,9 +6,9 @@ export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
     try {
       const stored = localStorage.getItem('finai_theme');
-      return stored || 'dark';
+      return stored || 'light';
     } catch {
-      return 'dark';
+      return 'light';
     }
   });
 
