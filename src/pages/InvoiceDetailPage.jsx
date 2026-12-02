@@ -141,7 +141,7 @@ export const InvoiceDetailPage = () => {
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="text-xl font-extrabold tracking-tight text-slate-100 font-sans">
-                {user?.name || 'FinAI Workspace'}
+                {user?.name || 'FinAIOS Workspace'}
               </span>
             </div>
             <p className="text-xs text-slate-400">{user?.email || ''}</p>

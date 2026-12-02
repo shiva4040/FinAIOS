@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
-import { Sparkles, Lock, Mail, User, ShieldCheck } from 'lucide-react';
+import { Lock, Mail, User, ShieldCheck } from 'lucide-react';
 
 export const SignupPage = () => {
   const [formData, setFormData] = useState({
@@ -98,9 +98,11 @@ export const SignupPage = () => {
 
       <div className="w-full max-w-md relative z-10 animate-fade-in my-auto py-6">
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-indigo-800 text-white shadow-xl shadow-indigo-600/30 border border-indigo-400/30 mb-3 animate-pulse-subtle">
-            <Sparkles className="w-6 h-6 text-indigo-100" />
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="FinAIOS"
+            className="w-12 h-12 mx-auto rounded-2xl shadow-xl shadow-indigo-600/25 mb-3"
+          />
           <h1 className="text-2xl font-bold tracking-tight text-slate-100 font-sans">
             Start with Fin<span className="text-indigo-400">AIOS</span>
           </h1>

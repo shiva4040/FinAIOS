@@ -84,7 +84,7 @@ class PaymentService:
             transaction_date=data.payment_date,
             payment_method=data.payment_method or "bank_transfer",
             reference=ref,
-            notes=f"Linked to FinAI Payment {payment.id}",
+            notes=f"Linked to FinAIOS Payment {payment.id}",
             source="invoice_payment",
             is_deleted=False
         )
@@ -167,7 +167,7 @@ class PaymentService:
             invoice.status = "Partially Paid"
 
         # 3. Soft-delete or reverse the linked income transaction
-        linked_note = f"Linked to FinAI Payment {payment.id}"
+        linked_note = f"Linked to FinAIOS Payment {payment.id}"
         stmt = (
             update(Transaction)
             .where(

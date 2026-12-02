@@ -405,7 +405,16 @@ def main() -> None:
             background_color="#0f172a",
         )
         bridge.attach_window(window)
-        webview.start()
+        start_kwargs = {}
+        if sys.platform.startswith("linux"):
+            for cand in (
+                bundle_root / "assets" / "icons" / "finaios-512.png",
+                Path("/usr/share/icons/hicolor/512x512/apps/finaios.png"),
+            ):
+                if cand.is_file():
+                    start_kwargs["icon"] = str(cand)
+                    break
+        webview.start(**start_kwargs)
         launched_native = True
     except Exception as exc:
         print(f"Native desktop webview unavailable ({exc}); opening desktop fallback window.")

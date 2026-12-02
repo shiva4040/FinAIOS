@@ -138,7 +138,7 @@ export const DashboardPage = () => {
       <AIInsightCard
         insight={dashboardInsight}
         query="Analyze my cash flow, top expenses, and current financial health."
-        actionText="Ask FinAI Copilot"
+        actionText="Ask FinAIOS Copilot"
       />
 
       {/* Primary Financial Metric Summary Cards */}

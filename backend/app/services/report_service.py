@@ -43,7 +43,7 @@ class ReportService:
         currency = currency.upper()
 
         if report_type == "income":
-            title = "FinAI Income Report"
+            title = "FinAIOS Income Report"
             headers = ["Date", "Description", "Category", "Payment Method", "Reference", "Amount"]
             field_keys = ["transaction_date", "description", "category_name", "payment_method", "reference", "amount"]
             items, total = await self.tx_repo.list_paginated(
@@ -72,7 +72,7 @@ class ReportService:
             return title, headers, field_keys, metrics, rows
 
         elif report_type == "expenses":
-            title = "FinAI Expense Report"
+            title = "FinAIOS Expense Report"
             headers = ["Date", "Description", "Category", "Payment Method", "Reference", "Amount"]
             field_keys = ["transaction_date", "description", "category_name", "payment_method", "reference", "amount"]
             items, total = await self.tx_repo.list_paginated(
@@ -101,7 +101,7 @@ class ReportService:
             return title, headers, field_keys, metrics, rows
 
         elif report_type == "transactions":
-            title = "FinAI All Transactions Report"
+            title = "FinAIOS All Transactions Report"
             headers = ["Date", "Type", "Description", "Category", "Amount", "Currency"]
             field_keys = ["transaction_date", "type", "description", "category_name", "amount", "currency"]
             items, total = await self.tx_repo.list_paginated(
@@ -135,7 +135,7 @@ class ReportService:
             return title, headers, field_keys, metrics, rows
 
         elif report_type == "categories":
-            title = "FinAI Category Analytics Report"
+            title = "FinAIOS Category Analytics Report"
             headers = ["Category Name", "Type", "Total Amount", "Share Percentage", "Transactions"]
             field_keys = ["category_name", "type", "amount", "percentage", "transaction_count"]
             exp_b = await self.tx_repo.get_breakdown_by_category(user_id, "expense", start_date, end_date, currency)
@@ -151,7 +151,7 @@ class ReportService:
             return title, headers, field_keys, metrics, combined
 
         elif report_type == "monthly":
-            title = "FinAI Monthly Cash Flow Report"
+            title = "FinAIOS Monthly Cash Flow Report"
             headers = ["Month", "Income", "Expenses", "Net Cash Flow"]
             field_keys = ["month_name", "income", "expense", "net_cashflow"]
             year = start_date.year if start_date else date.today().year
@@ -182,7 +182,7 @@ class ReportService:
             return title, headers, field_keys, metrics, rows
 
         elif report_type == "invoices":
-            title = "FinAI Invoices Status Report"
+            title = "FinAIOS Invoices Status Report"
             headers = ["Invoice #", "Customer", "Issue Date", "Due Date", "Status", "Total", "Balance Due"]
             field_keys = ["invoice_number", "customer_name", "issue_date", "due_date", "status", "total", "balance_due"]
             conds = [Invoice.user_id == user_id]
@@ -220,7 +220,7 @@ class ReportService:
             return title, headers, field_keys, metrics, rows
 
         elif report_type == "customers":
-            title = "FinAI Customer Accounts Report"
+            title = "FinAIOS Customer Accounts Report"
             headers = ["Customer Name", "Company", "Total Invoiced", "Total Paid", "Outstanding Balance"]
             field_keys = ["name", "company", "total_invoiced", "total_paid", "outstanding_balance"]
             customers, total = await self.cust_repo.list_paginated(user_id=user_id, page_size=500)
@@ -240,7 +240,7 @@ class ReportService:
             return title, headers, field_keys, metrics, rows
 
         elif report_type == "vendors":
-            title = "FinAI Vendor Spending Report"
+            title = "FinAIOS Vendor Spending Report"
             headers = ["Vendor Name", "Company", "Total Spending", "Expense Count"]
             field_keys = ["name", "company", "total_spending", "expense_count"]
             vendors, total = await self.vend_repo.list_paginated(user_id=user_id, page_size=500)

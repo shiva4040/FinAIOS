@@ -5,9 +5,9 @@ import { useNavigate } from 'react-router-dom';
 export const AIInsightCard = ({
   insight,
   query,
-  contextLabel = 'FINAI INTELLIGENCE',
+  contextLabel = 'FINAIOS INTELLIGENCE',
   className = '',
-  actionText = 'Ask FinAI',
+  actionText = 'Ask FinAIOS',
   compact = false,
 }) => {
   const navigate = useNavigate();

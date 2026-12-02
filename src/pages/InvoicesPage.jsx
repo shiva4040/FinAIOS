@@ -128,7 +128,7 @@ export const InvoicesPage = () => {
             : 'No invoices created yet. Create a customer and issue your first invoice.'
         }`}
         query="Which invoices are overdue and what are their settlement terms?"
-        actionText="Ask FinAI"
+        actionText="Ask FinAIOS"
       />
 
       {/* Top 4 Metrics */}

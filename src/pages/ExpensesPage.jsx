@@ -136,7 +136,7 @@ export const ExpensesPage = () => {
       <AIInsightCard
         insight={expenseInsight}
         query="Where are my biggest expenses and how can I optimize spending?"
-        actionText="Ask FinAI"
+        actionText="Ask FinAIOS"
       />
 
       {/* Top 4 Metrics */}

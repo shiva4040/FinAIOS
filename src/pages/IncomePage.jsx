@@ -127,7 +127,7 @@ export const IncomePage = () => {
       <AIInsightCard
         insight={incomeInsight}
         query="Provide a breakdown of my revenue sources and monthly trends."
-        actionText="Ask FinAI"
+        actionText="Ask FinAIOS"
       />
 
       {/* Top Metrics */}

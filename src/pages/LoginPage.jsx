@@ -5,7 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { authApi } from '../api/auth';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
-import { Sparkles, Lock, Mail, ArrowRight } from 'lucide-react';
+import { Lock, Mail, ArrowRight } from 'lucide-react';
 
 export const LoginPage = () => {
   const [email, setEmail] = useState('');
@@ -36,7 +36,7 @@ export const LoginPage = () => {
       await login(email.trim(), password, rememberMe);
       showToast({
         title: 'Welcome Back',
-        message: 'Successfully authenticated to FinAI Command Center',
+        message: 'Successfully authenticated to FinAIOS Command Center',
         type: 'success',
       });
       navigate('/dashboard');
@@ -85,9 +85,11 @@ export const LoginPage = () => {
 
       <div className="w-full max-w-md relative z-10 animate-fade-in my-auto py-6">
         <div className="text-center mb-6 sm:mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-indigo-800 text-white shadow-xl shadow-indigo-600/30 border border-indigo-400/30 mb-4 animate-pulse-subtle">
-            <Sparkles className="w-7 h-7 text-indigo-100" />
-          </div>
+          <img
+            src="/favicon.svg"
+            alt="FinAIOS"
+            className="w-14 h-14 mx-auto rounded-2xl shadow-xl shadow-indigo-600/25 mb-4"
+          />
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
             Fin<span className="text-indigo-400">AIOS</span>
           </h1>

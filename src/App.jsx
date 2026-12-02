@@ -71,7 +71,7 @@ function RouteLoader() {
       <div className="flex flex-col items-center gap-3">
         <div className="w-8 h-8 rounded-full border-2 border-indigo-500 border-t-transparent animate-spin" />
         <span className="text-xs font-medium tracking-wide text-slate-400">
-          Loading FinAI...
+          Loading FinAIOS...
         </span>
       </div>
     </div>

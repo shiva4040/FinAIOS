@@ -459,7 +459,7 @@ export const ImportCSVModal = ({ isOpen, onClose, onImportSuccess }) => {
           {/* Column Mapping Selectors */}
           <div className="space-y-3">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Map FinAI Transaction Fields
+              Map FinAIOS Transaction Fields
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {/* Date */}

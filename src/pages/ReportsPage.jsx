@@ -203,7 +203,7 @@ export const ReportsPage = () => {
       <AIInsightCard
         insight={reportInsight}
         query="Generate a full financial summary and expense breakdown for my current records."
-        actionText="Ask FinAI"
+        actionText="Ask FinAIOS"
       />
 
       <GlassCard className="p-4 sm:p-5">

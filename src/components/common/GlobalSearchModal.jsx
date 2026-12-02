@@ -307,7 +307,7 @@ export const GlobalSearchModal = ({ isOpen, onClose }) => {
               <CornerDownLeft className="w-3 h-3" /> Select
             </span>
           </div>
-          <span>FinAI Omnisearch</span>
+          <span>FinAIOS Omnisearch</span>
         </div>
       </div>
     </div>

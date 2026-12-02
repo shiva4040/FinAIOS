@@ -188,7 +188,7 @@ export const AIAssistantPage = () => {
       await loadConversations();
     } catch (err) {
       console.error('AI chat failed:', err);
-      const errMsg = err?.message || 'Failed to connect to FinAI Assistant. Please try again.';
+      const errMsg = err?.message || 'Failed to connect to FinAIOS Assistant. Please try again.';
       setErrorState({ message: errMsg, lastQuery: text });
       setInputMessage(text); // Preserve user text for easy recovery
       showToast({
