@@ -13,8 +13,9 @@ export const LoginPage = () => {
   const [rememberMe, setRememberMe] = useState(true);
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
+  const [isGuestLoading, setIsGuestLoading] = useState(false);
 
-  const { login } = useAuth();
+  const { login, signup } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -73,6 +74,32 @@ export const LoginPage = () => {
         message: err.message || 'Unable to process password reset request.',
         type: 'error',
       });
+    }
+  };
+
+  const handleGuestAccess = async () => {
+    setIsGuestLoading(true);
+    try {
+      const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      await signup({
+        name: 'Guest Workspace',
+        email: `guest-${suffix}@finaios.in`,
+        password: `FinAIOS#${suffix}9A`,
+      });
+      showToast({
+        title: 'Guest Trial Ready',
+        message: 'You are signed in with free starter AI tokens to test FinAIOS.',
+        type: 'success',
+      });
+      navigate('/ai-assistant');
+    } catch (err) {
+      showToast({
+        title: 'Guest Launch Failed',
+        message: err?.message || 'Unable to start guest session.',
+        type: 'error',
+      });
+    } finally {
+      setIsGuestLoading(false);
     }
   };
 
@@ -156,6 +183,17 @@ export const LoginPage = () => {
               icon={ArrowRight}
             >
               Sign In to Command Center
+            </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              className="w-full"
+              isLoading={isGuestLoading}
+              onClick={handleGuestAccess}
+            >
+              Continue as Guest (Free AI Trial)
             </Button>
           </form>
 

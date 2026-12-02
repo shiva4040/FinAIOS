@@ -163,12 +163,22 @@ async def test_ai_config(
     pref_repo = PreferenceRepository(session)
     pref = await pref_repo.get_by_user_id(current_user.id)
 
-    candidate_key = (req.api_key or "").strip() or decrypt_secret(pref.ai_api_key_encrypted)
+    has_personal_key, _, _, _, remaining, trial_exhausted = FinancialAssistant.compute_trial_state(pref)
+    pasted_key = (req.api_key or "").strip()
+    if not pasted_key and trial_exhausted:
+        return AIConfigTestResponse(
+            ok=False,
+            provider="local",
+            model=None,
+            detail="Your free starter trial tokens are exhausted. Paste your own Gemini or OpenAI API key to verify and continue.",
+        )
+
+    candidate_key = pasted_key or decrypt_secret(pref.ai_api_key_encrypted)
     client, provider, model, _, _ = FinancialAssistant.resolve_runtime_from_values(
         raw_api_key=candidate_key,
         preferred_provider=req.provider or pref.ai_provider or "auto",
         custom_model=req.model or pref.ai_model,
-        fallback_to_env=True,
+        fallback_to_env=bool(pasted_key) or has_personal_key or (remaining > 0),
     )
     if not client:
         return AIConfigTestResponse(

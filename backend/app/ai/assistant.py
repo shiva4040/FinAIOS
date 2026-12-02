@@ -38,6 +38,11 @@ class FinancialAssistant:
         self.client: Optional[AsyncOpenAI] = None
         self.model_name: Optional[str] = None
         self.active_provider: str = "local"
+        self.key_source: str = "none"
+        self.free_tokens_used: int = 0
+        self.free_tokens_limit: int = max(0, int(settings.FREE_TRIAL_TOKENS))
+        self.free_tokens_remaining: int = max(0, int(settings.FREE_TRIAL_TOKENS))
+        self.trial_exhausted: bool = False
 
     @classmethod
     def resolve_runtime_from_values(
@@ -53,6 +58,7 @@ class FinancialAssistant:
         """
         key = None if is_placeholder_key(raw_api_key) else raw_api_key.strip()
         source = "user" if key else "none"
+        env_provider: Optional[str] = None
 
         if not key and fallback_to_env:
             env_gemini = None if is_placeholder_key(settings.GEMINI_API_KEY) else settings.GEMINI_API_KEY.strip()
@@ -60,21 +66,27 @@ class FinancialAssistant:
             if preferred_provider == "openai" and env_openai:
                 key = env_openai
                 source = "environment"
+                env_provider = "openai"
             elif preferred_provider == "gemini" and env_gemini:
                 key = env_gemini
                 source = "environment"
+                env_provider = "gemini"
             elif env_gemini:
                 key = env_gemini
                 source = "environment"
+                env_provider = "gemini"
             elif env_openai:
                 key = env_openai
                 source = "environment"
+                env_provider = "openai"
 
         if not key:
             return None, "local", None, "none", None
 
-        use_gemini = preferred_provider == "gemini" or (
-            preferred_provider == "auto" and key.startswith("AIza")
+        use_gemini = (
+            preferred_provider == "gemini"
+            or env_provider == "gemini"
+            or (preferred_provider == "auto" and (key.startswith("AIza") or key.startswith("AQ.")))
         )
         if use_gemini:
             model = (custom_model or "").strip() or settings.GEMINI_MODEL
@@ -89,14 +101,34 @@ class FinancialAssistant:
         client = AsyncOpenAI(api_key=key, timeout=20.0)
         return client, "openai", model, source, key
 
+    @staticmethod
+    def compute_trial_state(pref) -> tuple[bool, bool, int, int, int, bool]:
+        """Returns (has_personal_key, has_env_key, used, limit, remaining, trial_exhausted)."""
+        user_key = decrypt_secret(pref.ai_api_key_encrypted)
+        has_personal_key = not is_placeholder_key(user_key)
+        has_env_key = (
+            not is_placeholder_key(settings.GEMINI_API_KEY)
+            or not is_placeholder_key(settings.OPENAI_API_KEY)
+        )
+        limit = (
+            int(pref.ai_free_tokens_limit)
+            if pref.ai_free_tokens_limit is not None
+            else max(0, int(settings.FREE_TRIAL_TOKENS))
+        )
+        used = max(0, int(pref.ai_free_tokens_used or 0))
+        remaining = max(0, limit - used)
+        trial_exhausted = (not has_personal_key) and has_env_key and (remaining <= 0)
+        return has_personal_key, has_env_key, used, limit, remaining, trial_exhausted
+
     async def get_config_summary(self) -> Dict[str, Any]:
         pref = await self.pref_repo.get_by_user_id(self.user_id)
+        has_personal_key, _, used, limit, remaining, trial_exhausted = self.compute_trial_state(pref)
         user_key = decrypt_secret(pref.ai_api_key_encrypted)
         _, provider, model, source, active_key = self.resolve_runtime_from_values(
             raw_api_key=user_key,
             preferred_provider=pref.ai_provider or "auto",
             custom_model=pref.ai_model,
-            fallback_to_env=True,
+            fallback_to_env=(remaining > 0) or has_personal_key,
         )
         return {
             "configured": bool(active_key),
@@ -105,20 +137,31 @@ class FinancialAssistant:
             "model": model,
             "masked_key": mask_secret(active_key),
             "source": source,
+            "free_tokens_used": used,
+            "free_tokens_limit": limit,
+            "free_tokens_remaining": remaining,
+            "trial_exhausted": trial_exhausted,
         }
 
-    async def _init_runtime_for_user(self) -> None:
+    async def _init_runtime_for_user(self):
         pref = await self.pref_repo.get_by_user_id(self.user_id)
+        has_personal_key, _, used, limit, remaining, trial_exhausted = self.compute_trial_state(pref)
         user_key = decrypt_secret(pref.ai_api_key_encrypted)
-        client, provider, model, _, _ = self.resolve_runtime_from_values(
+        client, provider, model, source, _ = self.resolve_runtime_from_values(
             raw_api_key=user_key,
             preferred_provider=pref.ai_provider or "auto",
             custom_model=pref.ai_model,
-            fallback_to_env=True,
+            fallback_to_env=(remaining > 0) or has_personal_key,
         )
         self.client = client
         self.active_provider = provider
         self.model_name = model
+        self.key_source = source
+        self.free_tokens_used = used
+        self.free_tokens_limit = limit
+        self.free_tokens_remaining = remaining
+        self.trial_exhausted = trial_exhausted
+        return pref
 
     async def chat(
         self,
@@ -126,7 +169,7 @@ class FinancialAssistant:
         conversation_id: Optional[str] = None,
         currency: str = "INR"
     ) -> ChatResponse:
-        await self._init_runtime_for_user()
+        pref = await self._init_runtime_for_user()
 
         # 1. Retrieve or create conversation
         if conversation_id:
@@ -146,16 +189,31 @@ class FinancialAssistant:
         tools_called = []
         assistant_reply = ""
         provider_used = "local"
+        tokens_spent = 0
 
         # Strict domain & attribution optimization before incurring LLM latency/tokens
         if is_project_attribution_query(message):
             assistant_reply = PROJECT_ATTRIBUTION_TEXT
         elif not is_in_finai_domain(message, has_prior_context=len(past_messages) > 1):
             assistant_reply = OFF_TOPIC_REFUSAL_TEXT
+        elif self.trial_exhausted:
+            assistant_reply, tools_called = await self._run_deterministic_flow(message, currency)
+            assistant_reply = (
+                f"{assistant_reply}\n\n---\n"
+                f"**Free Starter Trial Completed (0 / {self.free_tokens_limit:,} tokens remaining).** "
+                f"To keep using cloud AI chat, click **Paste AI API Key** above (or go to **Settings -> AI Chatbot**) "
+                f"and follow the quick step-by-step guide to add your own Gemini or OpenAI API key."
+            )
         elif self.client:
             try:
-                assistant_reply, tools_called = await self._run_openai_flow(past_messages, currency)
+                assistant_reply, tools_called, tokens_spent = await self._run_openai_flow(past_messages, currency)
                 provider_used = self.active_provider
+                if self.key_source == "environment" and tokens_spent > 0:
+                    pref.ai_free_tokens_used = self.free_tokens_used + tokens_spent
+                    await self.session.flush()
+                    self.free_tokens_used = int(pref.ai_free_tokens_used)
+                    self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+                    self.trial_exhausted = self.free_tokens_remaining <= 0
             except Exception as e:
                 logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
                 assistant_reply, tools_called = await self._run_deterministic_flow(message, currency)
@@ -171,10 +229,16 @@ class FinancialAssistant:
             message=assistant_reply,
             tools_called=tools_called,
             provider_used=provider_used,
+            key_source=self.key_source,
+            tokens_used_this_turn=tokens_spent,
+            free_tokens_used=self.free_tokens_used,
+            free_tokens_limit=self.free_tokens_limit,
+            free_tokens_remaining=self.free_tokens_remaining,
+            trial_exhausted=self.trial_exhausted,
             created_at=datetime.now(timezone.utc)
         )
 
-    async def _run_openai_flow(self, messages_history: list, currency: str) -> tuple[str, list]:
+    async def _run_openai_flow(self, messages_history: list, currency: str) -> tuple[str, list, int]:
         msgs = [{"role": "system", "content": SYSTEM_FINANCIAL_ASSISTANT_PROMPT}]
         for m in messages_history:
             msgs.append({"role": m.role, "content": m.content})
@@ -187,6 +251,7 @@ class FinancialAssistant:
             temperature=0.2,
             max_tokens=512,
         )
+        tokens_spent = int(getattr(getattr(response, "usage", None), "total_tokens", 0) or 0)
         msg_choice = response.choices[0].message
         tools_called = []
 
@@ -215,9 +280,18 @@ class FinancialAssistant:
                 temperature=0.2,
                 max_tokens=512,
             )
-            return second_resp.choices[0].message.content, tools_called
+            tokens_spent += int(getattr(getattr(second_resp, "usage", None), "total_tokens", 0) or 0)
+            final_text = second_resp.choices[0].message.content or "I have processed your request."
+            if tokens_spent <= 0:
+                char_sum = sum(len(str(m.get("content", ""))) for m in msgs if isinstance(m, dict))
+                tokens_spent = max(1, (char_sum + len(final_text)) // 4)
+            return final_text, tools_called, tokens_spent
 
-        return msg_choice.content or "I have processed your request.", tools_called
+        final_text = msg_choice.content or "I have processed your request."
+        if tokens_spent <= 0:
+            char_sum = sum(len(str(m.get("content", ""))) for m in msgs if isinstance(m, dict))
+            tokens_spent = max(1, (char_sum + len(final_text)) // 4)
+        return final_text, tools_called, tokens_spent
 
     async def _run_deterministic_flow(self, user_query: str, currency: str) -> tuple[str, list]:
         """

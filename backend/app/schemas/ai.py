@@ -14,6 +14,12 @@ class ChatResponse(BaseModel):
     message: str
     tools_called: List[Dict[str, Any]] = []
     provider_used: str = "local"
+    key_source: str = "none"
+    tokens_used_this_turn: int = 0
+    free_tokens_used: int = 0
+    free_tokens_limit: int = 10000
+    free_tokens_remaining: int = 10000
+    trial_exhausted: bool = False
     created_at: datetime
 
 
@@ -24,6 +30,10 @@ class AIConfigResponse(BaseModel):
     model: Optional[str] = None
     masked_key: Optional[str] = None
     source: str = "none"  # "user" | "environment" | "none"
+    free_tokens_used: int = 0
+    free_tokens_limit: int = 10000
+    free_tokens_remaining: int = 10000
+    trial_exhausted: bool = False
 
 
 class AIConfigUpdate(BaseModel):

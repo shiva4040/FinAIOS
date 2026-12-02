@@ -201,3 +201,112 @@ async def test_full_end_to_end_api_and_data_lifecycle(client: AsyncClient):
     assert (await client.delete(f"/api/v1/assistant/conversations/{conv_id}", headers=headers)).status_code == 200
     assert (await client.delete(f"/api/v1/transactions/{exp_id}", headers=headers)).status_code == 200
     assert (await client.delete(f"/api/v1/vendors/{vend_id}", headers=headers)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_guest_free_tokens_env_quota_and_byok_fallback(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch
+):
+    from types import SimpleNamespace
+    from app.core.config import settings
+    from app.ai.assistant import FinancialAssistant
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "AQ.TestDefaultEnvGeminiKey12345")
+    monkeypatch.setattr(settings, "FREE_TRIAL_TOKENS", 500)
+
+    # Verify non-AIza .env GEMINI_API_KEY (e.g. AQ.*) routes to Gemini cleanly
+    _, resolved_prov, _, resolved_src, _ = FinancialAssistant.resolve_runtime_from_values(
+        raw_api_key=None, preferred_provider="auto", fallback_to_env=True
+    )
+    assert resolved_prov == "gemini"
+    assert resolved_src == "environment"
+
+    email = "guest-trial@finaios.in"
+    headers = await register_and_headers(client, email, "Guest Trial User")
+
+    # 1. Initial config uses default .env key with full starter token allocation
+    cfg_res = await client.get("/api/v1/assistant/config", headers=headers)
+    assert cfg_res.status_code == 200
+    cfg = cfg_res.json()
+    assert cfg["configured"] is True
+    assert cfg["source"] == "environment"
+    assert cfg["provider"] == "gemini"
+    assert cfg["free_tokens_limit"] == 500
+    assert cfg["free_tokens_remaining"] == 500
+    assert cfg["trial_exhausted"] is False
+
+    # 2. Mock LLM chat calls consuming 300 tokens twice (exhausting 500 limit)
+    calls = {"count": 0}
+
+    class FakeCompletions:
+        async def create(self, **kwargs):
+            calls["count"] += 1
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(content="Mocked AI balance analysis", tool_calls=None)
+                    )
+                ],
+                usage=SimpleNamespace(total_tokens=300),
+            )
+
+    class FakeClient:
+        chat = SimpleNamespace(completions=FakeCompletions())
+
+    monkeypatch.setattr(
+        FinancialAssistant,
+        "resolve_runtime_from_values",
+        classmethod(lambda cls, raw_api_key, preferred_provider="auto", custom_model=None, fallback_to_env=True: (
+            (FakeClient(), "gemini", "gemini-3.5-flash-lite", "user", raw_api_key)
+            if raw_api_key
+            else (
+                (FakeClient(), "gemini", "gemini-3.5-flash-lite", "environment", settings.GEMINI_API_KEY)
+                if fallback_to_env
+                else (None, "local", None, "none", None)
+            )
+        )),
+    )
+
+    chat1 = await client.post("/api/v1/assistant/chat", headers=headers, json={"message": "What is my current balance?"})
+    assert chat1.status_code == 200
+    b1 = chat1.json()
+    assert b1["provider_used"] == "gemini"
+    assert b1["key_source"] == "environment"
+    assert b1["tokens_used_this_turn"] == 300
+    assert b1["free_tokens_used"] == 300
+    assert b1["free_tokens_remaining"] == 200
+    assert b1["trial_exhausted"] is False
+
+    chat2 = await client.post("/api/v1/assistant/chat", headers=headers, json={"message": "Summarize my monthly expenses."})
+    assert chat2.status_code == 200
+    b2 = chat2.json()
+    assert b2["free_tokens_used"] == 600
+    assert b2["free_tokens_remaining"] == 0
+    assert b2["trial_exhausted"] is True
+
+    # 3. Third chat without personal key must NOT call env LLM; returns trial_exhausted prompt
+    prev_calls = calls["count"]
+    chat3 = await client.post("/api/v1/assistant/chat", headers=headers, json={"message": "Check my net income."})
+    assert chat3.status_code == 200
+    b3 = chat3.json()
+    assert calls["count"] == prev_calls
+    assert b3["provider_used"] == "local"
+    assert b3["trial_exhausted"] is True
+    assert "Free Starter Trial Completed" in b3["message"]
+
+    # 4. Adding personal API key unlocks unlimited cloud AI chat without deducting trial tokens
+    put_res = await client.put("/api/v1/assistant/config", headers=headers, json={
+        "provider": "gemini",
+        "api_key": "AIzaSyPersonalUnlimitedKey999999",
+    })
+    assert put_res.status_code == 200
+    assert put_res.json()["source"] == "user"
+    assert put_res.json()["trial_exhausted"] is False
+
+    chat4 = await client.post("/api/v1/assistant/chat", headers=headers, json={"message": "Check net balance again."})
+    assert chat4.status_code == 200
+    b4 = chat4.json()
+    assert calls["count"] == prev_calls + 1
+    assert b4["key_source"] == "user"
+    assert b4["trial_exhausted"] is False
+

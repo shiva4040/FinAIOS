@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import String, DateTime, ForeignKey, Text
+from sqlalchemy import String, DateTime, ForeignKey, Text, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
@@ -26,6 +26,8 @@ class UserPreference(Base):
     ai_provider: Mapped[str] = mapped_column(String(20), default="auto", nullable=False)
     ai_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     ai_api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_free_tokens_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    ai_free_tokens_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)

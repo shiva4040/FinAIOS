@@ -8,6 +8,10 @@ import {
   Trash2,
   Sparkles,
   Zap,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
 } from 'lucide-react';
 import { assistantApi } from '../../api/assistant';
 import { useToast } from '../../context/ToastContext';
@@ -31,6 +35,7 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [showGuide, setShowGuide] = useState(false);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -39,6 +44,9 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
       setConfig(data);
       setProvider(data.preferred_provider || 'auto');
       setModelInput(data.model || '');
+      if (data.trial_exhausted) {
+        setShowGuide(true);
+      }
       if (onConfigChange) onConfigChange(data);
     } catch {
       // ignore initial load failures when unauthenticated
@@ -162,11 +170,53 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
         {config && (
           <Badge variant={config.configured ? 'emerald' : 'slate'} size="sm" className="self-start sm:self-center">
             {config.configured
-              ? `${config.provider.toUpperCase()} • ${config.source === 'user' ? 'Personal Key' : 'Env Key'}`
+              ? `${config.provider.toUpperCase()} • ${config.source === 'user' ? 'Personal Key' : 'Free Starter Trial'}`
               : 'Local SQL Engine'}
           </Badge>
         )}
       </div>
+
+      {config && config.source !== 'user' && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+            config.trial_exhausted
+              ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'
+              : 'bg-indigo-500/10 border-indigo-500/25 text-slate-700 dark:text-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold">
+              {config.trial_exhausted
+                ? 'Free Starter AI Trial Completed'
+                : 'Free Starter AI Token Allocation'}
+            </span>
+            <span className="font-mono font-semibold">
+              {(config.free_tokens_remaining ?? 0).toLocaleString()} / {(config.free_tokens_limit ?? 10000).toLocaleString()} left
+            </span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                config.trial_exhausted ? 'bg-amber-500' : 'bg-emerald-500'
+              }`}
+              style={{
+                width: `${Math.min(
+                  100,
+                  Math.max(
+                    0,
+                    ((config.free_tokens_remaining ?? 0) / Math.max(1, config.free_tokens_limit ?? 10000)) * 100
+                  )
+                )}%`,
+              }}
+            />
+          </div>
+          <p className="text-[11px] text-slate-600 dark:text-slate-400">
+            {config.trial_exhausted
+              ? 'Your free starter tokens are finished. Create and paste your own free Gemini or OpenAI API key below to continue.'
+              : 'New workspace guests start with free trial tokens powered by the host .env key. Paste your own key below anytime for unlimited access.'}
+          </p>
+        </div>
+      )}
 
       {config?.masked_key && (
         <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs">
@@ -246,21 +296,86 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-        <Button
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+        <button
           type="button"
-          variant="secondary"
-          size="sm"
-          icon={Zap}
-          isLoading={testing}
-          onClick={handleTest}
+          onClick={() => setShowGuide((prev) => !prev)}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
         >
-          Test API Key
-        </Button>
-        <Button type="submit" variant="primary" size="sm" icon={Sparkles} isLoading={saving}>
-          Save AI Settings
-        </Button>
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>How to Create Your Own Free API Key</span>
+          {showGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            icon={Zap}
+            isLoading={testing}
+            onClick={handleTest}
+          >
+            Test API Key
+          </Button>
+          <Button type="submit" variant="primary" size="sm" icon={Sparkles} isLoading={saving}>
+            Save AI Settings
+          </Button>
+        </div>
       </div>
+
+      {showGuide && (
+        <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3 text-xs">
+          <p className="font-semibold text-slate-900 dark:text-slate-100">
+            Step-by-Step Guide: Create Your Personal AI API Key
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="rounded-lg border border-slate-200/70 dark:border-white/10 p-3 space-y-1.5 bg-white/80 dark:bg-white/[0.02]">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                  Option A: Google Gemini (Free Tier)
+                </span>
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Open AI Studio <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+              <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+                <li>Sign in at aistudio.google.com/apikey with Google.</li>
+                <li>Click Create API key and select or create a project.</li>
+                <li>Copy your new key (AIza...) and paste it in the field above.</li>
+                <li>Click Test API Key, then Save AI Settings for unlimited chat.</li>
+              </ol>
+            </div>
+
+            <div className="rounded-lg border border-slate-200/70 dark:border-white/10 p-3 space-y-1.5 bg-white/80 dark:bg-white/[0.02]">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-sky-700 dark:text-sky-400">
+                  Option B: OpenAI API Key (sk-...)
+                </span>
+                <a
+                  href="https://platform.openai.com/api-keys"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Open Platform <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+              <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+                <li>Sign in at platform.openai.com/api-keys.</li>
+                <li>Click + Create new secret key and name it FinAIOS.</li>
+                <li>Copy the sk-... secret key and paste it above.</li>
+                <li>Select Auto-Detect or OpenAI, click Test API Key, then Save.</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }

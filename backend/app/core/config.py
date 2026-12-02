@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    FREE_TRIAL_TOKENS: int = 10000
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [

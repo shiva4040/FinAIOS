@@ -185,6 +185,28 @@ export const AIAssistantPage = () => {
       if (!activeConvId || response.conversation_id !== activeConvId) {
         setActiveConvId(response.conversation_id);
       }
+
+      if (typeof response.free_tokens_remaining === 'number') {
+        setAiConfig((prev) => ({
+          ...(prev || {}),
+          configured: !response.trial_exhausted && (response.key_source === 'user' || response.key_source === 'environment'),
+          source: response.key_source || prev?.source || 'none',
+          free_tokens_used: response.free_tokens_used ?? prev?.free_tokens_used ?? 0,
+          free_tokens_limit: response.free_tokens_limit ?? prev?.free_tokens_limit ?? 10000,
+          free_tokens_remaining: response.free_tokens_remaining,
+          trial_exhausted: Boolean(response.trial_exhausted),
+        }));
+      }
+
+      if (response.trial_exhausted) {
+        setShowApiConfig(true);
+        showToast({
+          title: 'Starter Tokens Exhausted',
+          message: 'Follow the guide below to add your own free Gemini or OpenAI API key.',
+          type: 'warning',
+        });
+      }
+
       await loadConversations();
     } catch (err) {
       console.error('AI chat failed:', err);
@@ -292,15 +314,30 @@ export const AIAssistantPage = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {aiConfig && aiConfig.source !== 'user' && (
+            <Badge
+              variant={aiConfig.trial_exhausted ? 'amber' : 'emerald'}
+              size="sm"
+              className="hidden sm:inline-flex"
+            >
+              {aiConfig.trial_exhausted
+                ? '0 Free Tokens Left'
+                : `${(aiConfig.free_tokens_remaining ?? 0).toLocaleString()} Free Tokens`}
+            </Badge>
+          )}
           <Button
             variant="secondary"
             size="sm"
             icon={KeyRound}
             onClick={() => setShowApiConfig((prev) => !prev)}
           >
-            {aiConfig?.configured
-              ? `API Key: ${aiConfig.provider.toUpperCase()}`
-              : 'Paste AI API Key'}
+            {aiConfig?.source === 'user'
+              ? `Personal Key: ${aiConfig.provider.toUpperCase()}`
+              : aiConfig?.trial_exhausted
+                ? 'Add Own API Key'
+                : aiConfig?.configured
+                  ? `Trial: ${aiConfig.provider.toUpperCase()}`
+                  : 'Paste AI API Key'}
           </Button>
           <Button
             variant="primary"
