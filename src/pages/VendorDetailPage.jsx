@@ -38,13 +38,15 @@ export const VendorDetailPage = () => {
     );
   }
 
-  // Related transactions
-  const vendorTransactions = transactions.filter(
-    (tx) =>
-      tx.entityName &&
-      (tx.entityName.toLowerCase().includes(vendor.name.toLowerCase()) ||
-        vendor.name.toLowerCase().includes(tx.entityName.toLowerCase()))
-  );
+  // Related expense transactions
+  const vendorTransactions = transactions.filter((tx) => {
+    if (tx.type !== 'Expense') return false;
+    const haystack = `${tx.description} ${tx.notes} ${tx.entityName}`.toLowerCase();
+    return (
+      haystack.includes(vendor.name.toLowerCase()) ||
+      (vendor.company && haystack.includes(vendor.company.toLowerCase()))
+    );
+  });
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fade-in max-w-5xl mx-auto">

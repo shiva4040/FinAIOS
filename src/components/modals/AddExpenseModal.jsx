@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Modal } from '../common/Modal';
 import { Input, Select } from '../common/Input';
 import { Button } from '../common/Button';
@@ -7,13 +7,21 @@ import { useToast } from '../../context/ToastContext';
 import { TrendingDown, DollarSign } from 'lucide-react';
 
 export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
-  const { addTransaction, updateTransaction, vendors, currency } = useFinance();
+  const { addTransaction, updateTransaction, categories = [], vendors = [], currency } = useFinance();
   const { showToast } = useToast();
+
+  const expenseCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => c.type === 'expense')
+        .map((c) => ({ value: c.id, label: c.name })),
+    [categories]
+  );
 
   const [formData, setFormData] = useState({
     description: '',
     amount: '',
-    category: 'Cloud Infrastructure',
+    categoryId: '',
     date: new Date().toISOString().split('T')[0],
     paymentMethod: 'Bank Transfer',
     reference: '',
@@ -25,22 +33,23 @@ export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    const defaultCatId = expenseCategories[0]?.value || '';
     if (editItem) {
       setFormData({
         description: editItem.description || '',
         amount: editItem.amount?.toString() || '',
-        category: editItem.category || 'Cloud Infrastructure',
+        categoryId: editItem.categoryId || defaultCatId,
         date: editItem.date || new Date().toISOString().split('T')[0],
         paymentMethod: editItem.paymentMethod || 'Bank Transfer',
         reference: editItem.reference || '',
         entityName: editItem.entityName || '',
-        notes: editItem.notes || '',
+        notes: (editItem.notes || '').replace(/^Counterparty:.*\n?/gim, '').trim(),
       });
     } else {
       setFormData({
         description: '',
         amount: '',
-        category: 'Cloud Infrastructure',
+        categoryId: defaultCatId,
         date: new Date().toISOString().split('T')[0],
         paymentMethod: 'Bank Transfer',
         reference: '',
@@ -49,7 +58,7 @@ export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
       });
     }
     setErrors({});
-  }, [isOpen, editItem]);
+  }, [isOpen, editItem, expenseCategories]);
 
   const validate = () => {
     const newErrors = {};
@@ -109,18 +118,6 @@ export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
     }
   };
 
-  const expenseCategories = [
-    { value: 'Cloud Infrastructure', label: 'Cloud Infrastructure / Hosting' },
-    { value: 'Salaries & Payroll', label: 'Salaries, Benefits & Payroll' },
-    { value: 'Office Rent & Facilities', label: 'Office Rent & Commercial Lease' },
-    { value: 'Marketing & Advertising', label: 'Marketing, Growth & Ads' },
-    { value: 'Legal & Professional', label: 'Legal, Audit & Accounting' },
-    { value: 'Hardware & Equipment', label: 'Hardware, Laptops & Servers' },
-    { value: 'Travel & Operations', label: 'Travel, Meals & Operations' },
-    { value: 'Software Subscriptions', label: 'SaaS Tooling & Licenses' },
-    { value: 'Other Expense', label: 'Other Operational Burn' },
-  ];
-
   const paymentMethods = [
     { value: 'Bank Transfer', label: 'Corporate Bank Transfer / Wire' },
     { value: 'Card', label: 'Company Credit Card / Corporate Card' },
@@ -154,17 +151,15 @@ export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
       }
     >
       <form id="add-expense-form" onSubmit={handleSubmit} className="space-y-4">
-        {/* Description */}
         <Input
           label="Expense Item / Purpose"
           required
-          placeholder="e.g. AWS Production Cluster Hosting, WeWork Monthly Lease"
+          placeholder="Enter expense description"
           value={formData.description}
           onChange={(e) => setFormData({ ...formData, description: e.target.value })}
           error={errors.description}
         />
 
-        {/* Amount & Date Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
             label={`Outflow Amount (${currency})`}
@@ -189,13 +184,16 @@ export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
           />
         </div>
 
-        {/* Category & Payment Method */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Select
             label="Expense Classification"
-            options={expenseCategories}
-            value={formData.category}
-            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+            options={
+              expenseCategories.length > 0
+                ? expenseCategories
+                : [{ value: '', label: 'Uncategorized' }]
+            }
+            value={formData.categoryId}
+            onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
           />
 
           <Select
@@ -206,7 +204,6 @@ export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
           />
         </div>
 
-        {/* Vendor Entity & Reference Number */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -215,7 +212,7 @@ export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
             <input
               type="text"
               list="vendor-suggestions"
-              placeholder="e.g. Amazon Web Services, Google Cloud, Microsoft"
+              placeholder="Optional vendor or payee name"
               value={formData.entityName}
               onChange={(e) => setFormData({ ...formData, entityName: e.target.value })}
               className="w-full h-[42px] px-3.5 py-2 rounded-xl glass-input text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-500 transition-colors"
@@ -229,20 +226,19 @@ export const AddExpenseModal = ({ isOpen, onClose, editItem = null }) => {
 
           <Input
             label="Vendor Invoice / Receipt #"
-            placeholder="e.g. INV-998201, BILL-AWS-NOV26"
+            placeholder="Optional invoice or receipt reference"
             value={formData.reference}
             onChange={(e) => setFormData({ ...formData, reference: e.target.value })}
           />
         </div>
 
-        {/* Internal Notes */}
         <div>
           <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
             Internal Accounting & Tax Notes (Optional)
           </label>
           <textarea
             rows={2}
-            placeholder="GST input credit claim eligibility, department budget line, or manager approval stamp..."
+            placeholder="Optional tax or approval notes..."
             value={formData.notes}
             onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
             className="w-full px-3.5 py-2 rounded-xl glass-input text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-500 transition-colors resize-none"

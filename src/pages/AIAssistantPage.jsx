@@ -57,6 +57,9 @@ export const AIAssistantPage = () => {
 
   // Load conversations on mount
   const loadConversations = useCallback(async () => {
+    if (!localStorage.getItem('finai_token')) {
+      return;
+    }
     try {
       const convList = await assistantApi.getConversations(30);
       setConversations(convList);
@@ -76,6 +79,10 @@ export const AIAssistantPage = () => {
   useEffect(() => {
     if (!activeConvId) {
       setMessages([]);
+      return;
+    }
+
+    if (!localStorage.getItem('finai_token')) {
       return;
     }
 
@@ -428,6 +435,7 @@ export const AIAssistantPage = () => {
                 return (
                   <div
                     key={msg.id || index}
+                    data-message-role={msg.role}
                     className={`flex items-start gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
                   >
                     {/* Avatar */}

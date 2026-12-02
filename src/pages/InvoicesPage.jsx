@@ -12,6 +12,7 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { CreateInvoiceModal } from '../components/modals/CreateInvoiceModal';
 import { AIInsightCard } from '../components/common/AIInsightCard';
 import { formatCurrency, formatDate } from '../utils/formatters';
+import { financeApi } from '../api/finance';
 import {
   FileText,
   Plus,
@@ -40,8 +41,8 @@ export const InvoicesPage = () => {
     return invoices.filter((inv) => {
       const matchesSearch =
         searchTerm === '' ||
-        inv.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        inv.customerName.toLowerCase().includes(searchTerm.toLowerCase());
+        (inv.invoiceNumber || inv.id).toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (inv.customerName || '').toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchesStatus =
         statusFilter === 'ALL' ||
@@ -54,27 +55,42 @@ export const InvoicesPage = () => {
     });
   }, [invoices, searchTerm, statusFilter, customerFilter]);
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (deletingId) {
-      deleteInvoice(deletingId);
-      showToast({
-        title: 'Invoice Deleted',
-        message: 'The invoice record has been removed.',
-        type: 'info',
-      });
-      setDeletingId(null);
+      try {
+        await deleteInvoice(deletingId);
+        showToast({
+          title: 'Invoice Deleted',
+          message: 'The invoice record has been removed.',
+          type: 'info',
+        });
+      } catch (err) {
+        showToast({
+          title: 'Delete Failed',
+          message: err?.message || 'Unable to delete invoice.',
+          type: 'error',
+        });
+      } finally {
+        setDeletingId(null);
+      }
     }
   };
 
-  const handleDownloadInvoice = (inv) => {
-    showToast({
-      title: 'Invoice Download',
-      message: `Preparing signed PDF voucher for #${inv.id}...`,
-      type: 'info',
-    });
-    setTimeout(() => {
-      window.print();
-    }, 500);
+  const handleDownloadInvoice = async (inv) => {
+    try {
+      await financeApi.downloadInvoicePdf(inv.id, inv.invoiceNumber || inv.id);
+      showToast({
+        title: 'PDF Downloaded',
+        message: `Downloaded PDF for #${inv.invoiceNumber || inv.id}`,
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'PDF Download Failed',
+        message: err?.message || 'Unable to generate invoice PDF.',
+        type: 'error',
+      });
+    }
   };
 
   return (
@@ -106,8 +122,10 @@ export const InvoicesPage = () => {
           invoiceSummary.overdueCount > 0
             ? `You have ${invoiceSummary.overdueCount} overdue invoice${
                 invoiceSummary.overdueCount > 1 ? 's' : ''
-              } totaling ${formatCurrency(invoiceSummary.overdue, currency)}. Acme Technologies represents the primary collection lag.`
-            : 'All issued customer invoices are currently within healthy payment terms.'
+              } totaling ${formatCurrency(invoiceSummary.overdue, currency)}.`
+            : invoices.length > 0
+            ? 'All issued customer invoices are currently within healthy payment terms.'
+            : 'No invoices created yet. Create a customer and issue your first invoice.'
         }`}
         query="Which invoices are overdue and what are their settlement terms?"
         actionText="Ask FinAI"
@@ -171,7 +189,7 @@ export const InvoicesPage = () => {
               options={[
                 { value: 'ALL', label: 'All Statuses' },
                 { value: 'Paid', label: 'Paid' },
-                { value: 'Pending', label: 'Pending' },
+                { value: 'Sent', label: 'Sent' },
                 { value: 'Partially Paid', label: 'Partially Paid' },
                 { value: 'Overdue', label: 'Overdue' },
                 { value: 'Draft', label: 'Draft' },
@@ -225,7 +243,7 @@ export const InvoicesPage = () => {
                     onClick={() => navigate(`/invoices/${inv.id}`)}
                   >
                     <td className="py-3.5 px-4 font-mono font-bold text-indigo-400 whitespace-nowrap">
-                      {inv.id}
+                      {inv.invoiceNumber || inv.id}
                     </td>
                     <td className="py-3.5 px-4 max-w-xs min-w-0">
                       <p className="font-semibold text-slate-200 group-hover:text-white truncate">

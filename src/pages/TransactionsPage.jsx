@@ -31,7 +31,7 @@ import {
 
 export const TransactionsPage = () => {
   const location = useLocation();
-  const { transactions, deleteTransaction, currency } = useFinance();
+  const { transactions, categories = [], deleteTransaction, currency } = useFinance();
   const { showToast } = useToast();
 
   // Search & Filter States
@@ -51,11 +51,14 @@ export const TransactionsPage = () => {
   const [viewingTransaction, setViewingTransaction] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
-  // Extract unique categories & methods for dropdowns
+  // Extract unique categories & methods for dropdowns (including newly created categories)
   const availableCategories = useMemo(() => {
-    const set = new Set(transactions.map((t) => t.category).filter(Boolean));
-    return Array.from(set);
-  }, [transactions]);
+    const set = new Set([
+      ...categories.map((c) => c.name).filter(Boolean),
+      ...transactions.map((t) => t.category).filter(Boolean),
+    ]);
+    return Array.from(set).sort();
+  }, [categories, transactions]);
 
   const availableMethods = useMemo(() => {
     const set = new Set(transactions.map((t) => t.paymentMethod).filter(Boolean));
@@ -86,15 +89,24 @@ export const TransactionsPage = () => {
     });
   }, [transactions, searchTerm, typeFilter, categoryFilter, methodFilter, sortOption]);
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (deletingId) {
-      deleteTransaction(deletingId);
-      showToast({
-        title: 'Transaction Deleted',
-        message: 'The transaction has been removed from ledger.',
-        type: 'info',
-      });
-      setDeletingId(null);
+      try {
+        await deleteTransaction(deletingId);
+        showToast({
+          title: 'Transaction Deleted',
+          message: 'The transaction has been removed from ledger.',
+          type: 'info',
+        });
+      } catch (err) {
+        showToast({
+          title: 'Delete Failed',
+          message: err?.message || 'Unable to delete transaction.',
+          type: 'error',
+        });
+      } finally {
+        setDeletingId(null);
+      }
     }
   };
 

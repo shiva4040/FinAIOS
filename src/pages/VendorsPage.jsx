@@ -50,15 +50,24 @@ export const VendorsPage = () => {
     );
   }, [vendors, searchTerm]);
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (deletingId) {
-      deleteVendor(deletingId);
-      showToast({
-        title: 'Vendor Removed',
-        message: 'Vendor has been deleted from your registry.',
-        type: 'info',
-      });
-      setDeletingId(null);
+      try {
+        await deleteVendor(deletingId);
+        showToast({
+          title: 'Vendor Removed',
+          message: 'Vendor has been deleted from your registry.',
+          type: 'info',
+        });
+      } catch (err) {
+        showToast({
+          title: 'Delete Failed',
+          message: err?.message || 'Unable to delete vendor.',
+          type: 'error',
+        });
+      } finally {
+        setDeletingId(null);
+      }
     }
   };
 

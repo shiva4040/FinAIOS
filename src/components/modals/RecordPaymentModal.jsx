@@ -23,15 +23,15 @@ export const RecordPaymentModal = ({ isOpen, onClose, invoice }) => {
       setAmount(invoice.balanceDue > 0 ? invoice.balanceDue.toString() : invoice.total.toString());
       setDate(new Date().toISOString().split('T')[0]);
       setMethod('Bank Transfer');
-      setReference(`UTR-${Math.floor(10000000 + Math.random() * 90000000)}`);
-      setNotes(`Payment received for invoice ${invoice.id}`);
+      setReference('');
+      setNotes('');
       setError('');
     }
   }, [isOpen, invoice]);
 
   if (!invoice) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const numAmount = parseFloat(amount);
     if (!numAmount || numAmount <= 0) {
@@ -40,8 +40,8 @@ export const RecordPaymentModal = ({ isOpen, onClose, invoice }) => {
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      recordPayment(invoice.id, {
+    try {
+      await recordPayment(invoice.id, {
         amount: numAmount,
         date,
         method,
@@ -51,20 +51,26 @@ export const RecordPaymentModal = ({ isOpen, onClose, invoice }) => {
 
       showToast({
         title: 'Payment Recorded',
-        message: `Successfully recorded ${formatCurrency(numAmount, currency)} for ${invoice.id}`,
+        message: `Successfully recorded ${formatCurrency(numAmount, currency)} for ${invoice.invoiceNumber || invoice.id}`,
         type: 'success',
       });
-
-      setIsSubmitting(false);
       onClose();
-    }, 400);
+    } catch (err) {
+      showToast({
+        title: 'Payment Failed',
+        message: err?.message || 'Unable to record payment.',
+        type: 'error',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const methods = [
     { value: 'Bank Transfer', label: 'Direct Bank Transfer (NEFT/RTGS)' },
     { value: 'UPI', label: 'UPI Instant' },
     { value: 'Corporate Card', label: 'Corporate Card' },
-    { value: 'Stripe Corporate', label: 'Stripe Online' },
+    { value: 'Stripe', label: 'Stripe Online' },
     { value: 'Wire Transfer', label: 'SWIFT / Wire Transfer' },
     { value: 'Cheque', label: 'Bank Cheque / Draft' },
   ];
@@ -74,7 +80,7 @@ export const RecordPaymentModal = ({ isOpen, onClose, invoice }) => {
       isOpen={isOpen}
       onClose={onClose}
       title="Record Invoice Payment"
-      subtitle={`Receive settlement for invoice #${invoice.id} (${invoice.customerName})`}
+      subtitle={`Receive settlement for invoice #${invoice.invoiceNumber || invoice.id} (${invoice.customerName})`}
       maxWidth="max-w-md"
       footer={
         <>
@@ -93,7 +99,6 @@ export const RecordPaymentModal = ({ isOpen, onClose, invoice }) => {
       }
     >
       <form id="record-payment-form" onSubmit={handleSubmit} className="space-y-4">
-        {/* Invoice Balance Summary Banner */}
         <div className="p-3.5 rounded-xl glass-subtle flex items-center justify-between text-xs">
           <div>
             <span className="text-slate-400">Total Invoice:</span>
@@ -141,7 +146,7 @@ export const RecordPaymentModal = ({ isOpen, onClose, invoice }) => {
 
         <Input
           label="Transaction Reference / UTR #"
-          placeholder="e.g. UTR-9821849182"
+          placeholder="Optional payment reference"
           value={reference}
           onChange={(e) => setReference(e.target.value)}
         />
@@ -154,6 +159,7 @@ export const RecordPaymentModal = ({ isOpen, onClose, invoice }) => {
             rows="2"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
+            placeholder="Optional payment notes..."
             className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm resize-none"
           />
         </div>

@@ -1,117 +1,451 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+} from 'react';
 import { notificationsApi } from '../api/notifications';
 import { financeApi } from '../api/finance';
-import {
-  initialTransactions,
-  initialInvoices,
-  initialCustomers,
-  initialVendors,
-  initialNotifications,
-  monthlyCashFlowData,
-  expenseCategoryBreakdown,
-  incomeCategoryBreakdown,
-} from '../data/mockData';
+import { settingsApi } from '../api/settings';
+import { useAuth } from './AuthContext';
 
 const FinanceContext = createContext();
 
+const PAYMENT_METHOD_LABELS = {
+  bank_transfer: 'Bank Transfer',
+  card: 'Card',
+  corporate_card: 'Corporate Card',
+  upi: 'UPI',
+  cash: 'Cash',
+  stripe: 'Stripe',
+  wire_transfer: 'Wire Transfer',
+  cheque: 'Cheque',
+  other: 'Other',
+};
+
+const PAYMENT_METHOD_TO_API = {
+  'Bank Transfer': 'bank_transfer',
+  Card: 'card',
+  'Corporate Card': 'corporate_card',
+  UPI: 'upi',
+  Cash: 'cash',
+  'Cash / Petty Cash': 'cash',
+  Stripe: 'stripe',
+  'Stripe Corporate': 'stripe',
+  'Wire Transfer': 'wire_transfer',
+  Cheque: 'cheque',
+  Other: 'other',
+};
+
+function formatPaymentMethod(raw) {
+  if (!raw) return 'Bank Transfer';
+  const key = raw.toLowerCase();
+  return PAYMENT_METHOD_LABELS[key] || raw;
+}
+
+function toApiPaymentMethod(label) {
+  if (!label) return 'bank_transfer';
+  return PAYMENT_METHOD_TO_API[label] || label.toLowerCase().replace(/\s+/g, '_');
+}
+
+function extractEntityFromNotes(notes) {
+  if (!notes) return '';
+  const match = notes.match(/^Counterparty:\s*(.+)$/im);
+  return match ? match[1].trim() : '';
+}
+
+function buildNotesWithEntity(notes, entityName) {
+  const cleanedNotes = (notes || '').replace(/^Counterparty:.*\n?/gim, '').trim();
+  const entity = (entityName || '').trim();
+  if (!entity) return cleanedNotes || undefined;
+  return cleanedNotes ? `Counterparty: ${entity}\n${cleanedNotes}` : `Counterparty: ${entity}`;
+}
+
+function normalizeTransaction(tx) {
+  return {
+    id: tx.id,
+    type: tx.type === 'income' ? 'Income' : 'Expense',
+    rawType: tx.type,
+    amount: Number(tx.amount || 0),
+    currency: tx.currency || 'INR',
+    description: tx.description || '',
+    date: tx.transaction_date,
+    categoryId: tx.category_id || tx.category?.id || '',
+    category: tx.category?.name || 'Uncategorized',
+    categoryColor: tx.category?.color || '#6366f1',
+    paymentMethod: formatPaymentMethod(tx.payment_method),
+    rawPaymentMethod: tx.payment_method || 'bank_transfer',
+    reference: tx.reference || '',
+    notes: tx.notes || '',
+    entityName: extractEntityFromNotes(tx.notes),
+    source: tx.source || 'manual',
+    status: 'Completed',
+    createdAt: tx.created_at,
+  };
+}
+
+function normalizeInvoice(inv) {
+  return {
+    id: inv.id,
+    invoiceNumber: inv.invoice_number,
+    customerId: inv.customer_id,
+    customerName: inv.customer?.name || 'Customer',
+    customerEmail: inv.customer?.email || '',
+    customerCompany: inv.customer?.company || '',
+    customerAddress: inv.customer?.address || '',
+    issueDate: inv.issue_date,
+    dueDate: inv.due_date,
+    currency: inv.currency || 'INR',
+    subtotal: Number(inv.subtotal || 0),
+    taxTotal: Number(inv.tax_total || 0),
+    discount: Number(inv.discount_total || 0),
+    total: Number(inv.total || 0),
+    amountPaid: Number(inv.amount_paid || 0),
+    balanceDue: Number(inv.balance_due || 0),
+    status: inv.status || 'Draft',
+    notes: inv.notes || '',
+    items: (inv.items || []).map((item) => ({
+      id: item.id,
+      description: item.description,
+      quantity: Number(item.quantity || 0),
+      unitPrice: Number(item.unit_price || 0),
+      taxRate: Number(item.tax_rate || 0),
+      taxAmount: Number(item.tax_amount || 0),
+      discountAmount: Number(item.discount_amount || 0),
+      total: Number(item.total || 0),
+    })),
+    payments: (inv.payments || []).map((p) => ({
+      id: p.id,
+      date: p.payment_date,
+      amount: Number(p.amount || 0),
+      method: formatPaymentMethod(p.payment_method),
+      reference: p.reference || '',
+      notes: p.notes || '',
+      isReversed: Boolean(p.is_reversed),
+    })),
+  };
+}
+
+function parseMetaNotes(notes) {
+  if (!notes) return { meta: {}, cleanNotes: '' };
+  const lines = notes.split('\n');
+  const meta = {};
+  const remaining = [];
+  for (const line of lines) {
+    const m = line.match(/^\[(Contact|Tags|Category|Terms):\s*(.+)\]$/i);
+    if (m) {
+      meta[m[1].toLowerCase()] = m[2].trim();
+    } else {
+      remaining.push(line);
+    }
+  }
+  return { meta, cleanNotes: remaining.join('\n').trim() };
+}
+
+function encodeMetaNotes(metaObj, baseNotes) {
+  const lines = [];
+  if (metaObj.contact) lines.push(`[Contact: ${metaObj.contact}]`);
+  if (metaObj.tags) lines.push(`[Tags: ${metaObj.tags}]`);
+  if (metaObj.category) lines.push(`[Category: ${metaObj.category}]`);
+  if (metaObj.terms) lines.push(`[Terms: ${metaObj.terms}]`);
+  if (baseNotes && baseNotes.trim()) lines.push(baseNotes.trim());
+  return lines.length ? lines.join('\n') : undefined;
+}
+
 export const FinanceProvider = ({ children }) => {
-  // Load state from localStorage or fall back to mock data
-  const [transactions, setTransactions] = useState(() => {
-    try {
-      const stored = localStorage.getItem('finai_transactions');
-      return stored ? JSON.parse(stored) : initialTransactions;
-    } catch {
-      return initialTransactions;
-    }
-  });
+  const { isAuthenticated } = useAuth();
 
-  const [invoices, setInvoices] = useState(() => {
-    try {
-      const stored = localStorage.getItem('finai_invoices');
-      return stored ? JSON.parse(stored) : initialInvoices;
-    } catch {
-      return initialInvoices;
-    }
-  });
+  const [rawTransactions, setRawTransactions] = useState([]);
+  const [rawInvoices, setRawInvoices] = useState([]);
+  const [rawCustomers, setRawCustomers] = useState([]);
+  const [rawVendors, setRawVendors] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [incomeSummary, setIncomeSummary] = useState(null);
+  const [expenseSummary, setExpenseSummary] = useState(null);
+  const [currency, setCurrencyState] = useState('INR');
+  const [userSettings, setUserSettings] = useState(null);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const [customers, setCustomers] = useState(() => {
-    try {
-      const stored = localStorage.getItem('finai_customers');
-      return stored ? JSON.parse(stored) : initialCustomers;
-    } catch {
-      return initialCustomers;
-    }
-  });
+  const transactions = useMemo(
+    () => rawTransactions.map(normalizeTransaction),
+    [rawTransactions]
+  );
 
-  const [vendors, setVendors] = useState(() => {
-    try {
-      const stored = localStorage.getItem('finai_vendors');
-      return stored ? JSON.parse(stored) : initialVendors;
-    } catch {
-      return initialVendors;
-    }
-  });
+  const invoices = useMemo(
+    () => rawInvoices.map(normalizeInvoice),
+    [rawInvoices]
+  );
 
-  const [notifications, setNotifications] = useState(() => {
-    try {
-      const stored = localStorage.getItem('finai_notifications');
-      return stored ? JSON.parse(stored) : initialNotifications;
-    } catch {
-      return initialNotifications;
-    }
-  });
+  const customers = useMemo(() => {
+    return rawCustomers.map((c) => {
+      const { meta, cleanNotes } = parseMetaNotes(c.notes);
+      const custInvoices = invoices.filter(
+        (inv) => inv.customerId === c.id && inv.status !== 'Cancelled'
+      );
+      const totalInvoiced = custInvoices.reduce((s, inv) => s + inv.total, 0);
+      const totalPaid = custInvoices.reduce((s, inv) => s + inv.amountPaid, 0);
+      const outstanding = custInvoices.reduce((s, inv) => s + inv.balanceDue, 0);
 
-  const [currency, setCurrency] = useState(() => {
-    try {
-      return localStorage.getItem('finai_currency') || 'INR';
-    } catch {
-      return 'INR';
-    }
-  });
+      return {
+        id: c.id,
+        name: c.name,
+        email: c.email || '',
+        phone: c.phone || '',
+        company: c.company || '',
+        address: c.address || '',
+        taxNumber: c.tax_number || '',
+        notes: cleanNotes,
+        contactPerson: meta.contact || '',
+        tags: meta.tags
+          ? meta.tags.split(',').map((t) => t.trim()).filter(Boolean)
+          : [],
+        status: c.is_archived ? 'Archived' : 'Active',
+        joinedDate: c.created_at ? c.created_at.split('T')[0] : '',
+        totalInvoiced,
+        totalPaid,
+        outstanding,
+      };
+    });
+  }, [rawCustomers, invoices]);
 
-  // Sync state to localStorage
-  useEffect(() => {
+  const vendors = useMemo(() => {
+    return rawVendors.map((v) => {
+      const { meta, cleanNotes } = parseMetaNotes(v.notes);
+      const vName = (v.name || '').toLowerCase();
+      const vCompany = (v.company || '').toLowerCase();
+      const matchingExpenses = transactions.filter((tx) => {
+        if (tx.type !== 'Expense') return false;
+        const haystack = `${tx.description} ${tx.notes} ${tx.entityName}`.toLowerCase();
+        return (
+          (vName && haystack.includes(vName)) ||
+          (vCompany && haystack.includes(vCompany))
+        );
+      });
+      const totalSpending = matchingExpenses.reduce((s, tx) => s + tx.amount, 0);
+      const sortedDates = matchingExpenses
+        .map((tx) => tx.date)
+        .filter(Boolean)
+        .sort()
+        .reverse();
+
+      return {
+        id: v.id,
+        name: v.name,
+        email: v.email || '',
+        phone: v.phone || '',
+        company: v.company || '',
+        address: v.address || '',
+        taxNumber: v.tax_number || '',
+        notes: cleanNotes,
+        contactPerson: meta.contact || '',
+        category: meta.category || 'General',
+        paymentTerms: meta.terms || 'Net 30',
+        status: v.is_archived ? 'Archived' : 'Active',
+        totalSpending,
+        lastTransactionDate: sortedDates[0] || '',
+      };
+    });
+  }, [rawVendors, transactions]);
+
+  const fetchTransactions = useCallback(async (params = {}) => {
+    if (!isAuthenticated) return [];
+    const res = await financeApi.getTransactions({ page: 1, page_size: 100, ...params });
+    const items = res?.items || [];
+    setRawTransactions(items);
+    return items;
+  }, [isAuthenticated]);
+
+  const fetchCategories = useCallback(async () => {
+    if (!isAuthenticated) return [];
+    const cats = await financeApi.getCategories();
+    const list = Array.isArray(cats) ? cats : [];
+    setCategories(list);
+    return list;
+  }, [isAuthenticated]);
+
+  const fetchCustomers = useCallback(async () => {
+    if (!isAuthenticated) return [];
+    const list = await financeApi.getCustomers({ page: 1, page_size: 100 });
+    const arr = Array.isArray(list) ? list : list?.items || [];
+    setRawCustomers(arr);
+    return arr;
+  }, [isAuthenticated]);
+
+  const fetchVendors = useCallback(async () => {
+    if (!isAuthenticated) return [];
+    const list = await financeApi.getVendors({ page: 1, page_size: 100 });
+    const arr = Array.isArray(list) ? list : list?.items || [];
+    setRawVendors(arr);
+    return arr;
+  }, [isAuthenticated]);
+
+  const fetchInvoices = useCallback(async () => {
+    if (!isAuthenticated) return [];
+    const res = await financeApi.getInvoices({ page: 1, page_size: 100 });
+    const items = res?.items || [];
+    setRawInvoices(items);
+    return items;
+  }, [isAuthenticated]);
+
+  const fetchNotifications = useCallback(async () => {
+    if (!isAuthenticated) return;
     try {
-      localStorage.setItem('finai_transactions', JSON.stringify(transactions));
-      localStorage.setItem('finai_invoices', JSON.stringify(invoices));
-      localStorage.setItem('finai_customers', JSON.stringify(customers));
-      localStorage.setItem('finai_vendors', JSON.stringify(vendors));
-      localStorage.setItem('finai_notifications', JSON.stringify(notifications));
-      localStorage.setItem('finai_currency', currency);
+      const res = await notificationsApi.getNotifications(1, 50);
+      if (res && res.items) {
+        setNotifications(res.items);
+        setUnreadCount(res.unread_count || 0);
+      }
     } catch (e) {
-      console.error('Failed to save finance state to localStorage', e);
+      console.warn('Unable to load notifications:', e);
     }
-  }, [transactions, invoices, customers, vendors, notifications, currency]);
+  }, [isAuthenticated]);
 
-  // Derived financial metrics
+  const fetchFinancialSummary = useCallback(
+    async (activeCurrency = currency) => {
+      if (!isAuthenticated) return null;
+      const [dash, incSum, expSum] = await Promise.all([
+        financeApi.getDashboardSummary('this_month', activeCurrency),
+        financeApi.getIncomeSummary(activeCurrency),
+        financeApi.getExpenseSummary(activeCurrency),
+      ]);
+      setDashboardSummary(dash);
+      setIncomeSummary(incSum);
+      setExpenseSummary(expSum);
+      return dash;
+    },
+    [isAuthenticated, currency]
+  );
+
+  const fetchAllData = useCallback(async () => {
+    if (!isAuthenticated) {
+      setRawTransactions([]);
+      setRawInvoices([]);
+      setRawCustomers([]);
+      setRawVendors([]);
+      setCategories([]);
+      setNotifications([]);
+      setUnreadCount(0);
+      setDashboardSummary(null);
+      setIncomeSummary(null);
+      setExpenseSummary(null);
+      setUserSettings(null);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      let activeCurr = 'INR';
+      try {
+        const settingsRes = await settingsApi.getSettings();
+        if (settingsRes) {
+          setUserSettings(settingsRes);
+          if (settingsRes.currency) {
+            activeCurr = settingsRes.currency;
+            setCurrencyState(settingsRes.currency);
+          }
+        }
+      } catch (e) {
+        console.warn('Unable to load settings:', e);
+      }
+
+      await Promise.allSettled([
+        fetchCategories(),
+        fetchTransactions(),
+        fetchCustomers(),
+        fetchVendors(),
+        fetchInvoices(),
+        fetchNotifications(),
+        fetchFinancialSummary(activeCurr),
+      ]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [
+    isAuthenticated,
+    fetchCategories,
+    fetchTransactions,
+    fetchCustomers,
+    fetchVendors,
+    fetchInvoices,
+    fetchNotifications,
+    fetchFinancialSummary,
+  ]);
+
+  useEffect(() => {
+    fetchAllData();
+  }, [fetchAllData]);
+
+  const setCurrency = useCallback(
+    async (nextCurrency) => {
+      setCurrencyState(nextCurrency);
+      if (isAuthenticated) {
+        try {
+          const updated = await settingsApi.updateSettings({ currency: nextCurrency });
+          setUserSettings(updated);
+        } catch (e) {
+          console.error('Failed to persist currency preference:', e);
+        }
+        await fetchFinancialSummary(nextCurrency);
+      }
+    },
+    [isAuthenticated, fetchFinancialSummary]
+  );
+
+  // Derived financial metrics from real backend summaries + live ledger
   const financialSummary = useMemo(() => {
-    const totalIncome = transactions
-      .filter((t) => t.type === 'Income' && t.status === 'Completed')
-      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const completedIncome = transactions
+      .filter((t) => t.type === 'Income')
+      .reduce((sum, t) => sum + t.amount, 0);
+    const completedExpenses = transactions
+      .filter((t) => t.type === 'Expense')
+      .reduce((sum, t) => sum + t.amount, 0);
 
-    const totalExpenses = transactions
-      .filter((t) => t.type === 'Expense' && t.status === 'Completed')
-      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
-
+    const totalIncome =
+      incomeSummary?.total !== undefined ? Number(incomeSummary.total) : completedIncome;
+    const totalExpenses =
+      expenseSummary?.total !== undefined ? Number(expenseSummary.total) : completedExpenses;
     const netCashFlow = totalIncome - totalExpenses;
-    const totalBalance = 2480000 + netCashFlow; // Baseline reserves + cash flow
+    const totalBalance =
+      dashboardSummary?.total_balance !== undefined
+        ? Number(dashboardSummary.total_balance)
+        : netCashFlow;
 
-    // This month metrics (September 2026)
-    const thisMonthIncome = transactions
-      .filter((t) => t.type === 'Income' && t.date?.startsWith('2026-09'))
-      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+    const fallbackMonthIncome = transactions
+      .filter((t) => t.type === 'Income' && t.date?.startsWith(currentMonthPrefix))
+      .reduce((sum, t) => sum + t.amount, 0);
+    const fallbackMonthExpenses = transactions
+      .filter((t) => t.type === 'Expense' && t.date?.startsWith(currentMonthPrefix))
+      .reduce((sum, t) => sum + t.amount, 0);
 
-    const thisMonthExpenses = transactions
-      .filter((t) => t.type === 'Expense' && t.date?.startsWith('2026-09'))
-      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const thisMonthIncome =
+      incomeSummary?.this_month !== undefined
+        ? Number(incomeSummary.this_month)
+        : fallbackMonthIncome;
+    const thisMonthExpenses =
+      expenseSummary?.this_month !== undefined
+        ? Number(expenseSummary.this_month)
+        : fallbackMonthExpenses;
 
-    const avgMonthlyIncome = Math.round(totalIncome / 3);
-    const avgMonthlyExpense = Math.round(totalExpenses / 3);
+    const avgMonthlyIncome =
+      incomeSummary?.average_monthly !== undefined
+        ? Number(incomeSummary.average_monthly)
+        : 0;
+    const avgMonthlyExpense =
+      expenseSummary?.average_monthly !== undefined
+        ? Number(expenseSummary.average_monthly)
+        : 0;
 
     const expensesList = transactions.filter((t) => t.type === 'Expense');
-    const largestExpense = expensesList.length > 0 
-      ? Math.max(...expensesList.map(t => Number(t.amount || 0)))
-      : 0;
+    const largestExpenseTx = expensesList.reduce(
+      (max, t) => (t.amount > (max?.amount || 0) ? t : max),
+      null
+    );
 
     return {
       totalBalance,
@@ -122,257 +456,349 @@ export const FinanceProvider = ({ children }) => {
       thisMonthExpenses,
       avgMonthlyIncome,
       avgMonthlyExpense,
-      largestExpense,
+      largestExpense: largestExpenseTx?.amount || 0,
+      largestExpenseDescription: largestExpenseTx?.description || '',
+      incomeMomPct:
+        incomeSummary?.month_over_month_change_pct !== undefined
+          ? Number(incomeSummary.month_over_month_change_pct)
+          : 0,
+      expenseMomPct:
+        expenseSummary?.month_over_month_change_pct !== undefined
+          ? Number(expenseSummary.month_over_month_change_pct)
+          : 0,
     };
-  }, [transactions]);
+  }, [transactions, dashboardSummary, incomeSummary, expenseSummary]);
 
-  // Invoice summary metrics
   const invoiceSummary = useMemo(() => {
-    const totalInvoiced = invoices.reduce((sum, inv) => sum + Number(inv.total || 0), 0);
-    const paid = invoices.filter(i => i.status === 'Paid').reduce((sum, i) => sum + Number(i.total || 0), 0);
-    const pending = invoices.filter(i => i.status === 'Pending' || i.status === 'Partially Paid').reduce((sum, i) => sum + Number(i.balanceDue || 0), 0);
-    const overdue = invoices.filter(i => i.status === 'Overdue').reduce((sum, i) => sum + Number(i.balanceDue || 0), 0);
-    const overdueCount = invoices.filter(i => i.status === 'Overdue').length;
+    const active = invoices.filter((i) => i.status !== 'Cancelled');
+    const totalInvoiced = active.reduce((sum, i) => sum + i.total, 0);
+    const paid = active.reduce((sum, i) => sum + i.amountPaid, 0);
+    const overdueList = active.filter((i) => i.status === 'Overdue');
+    const overdue = overdueList.reduce((sum, i) => sum + i.balanceDue, 0);
+    const pending = active
+      .filter((i) => i.status !== 'Paid' && i.status !== 'Overdue')
+      .reduce((sum, i) => sum + i.balanceDue, 0);
 
     return {
       totalInvoiced,
       paid,
       pending,
       overdue,
-      overdueCount,
-      totalCount: invoices.length,
+      overdueCount: overdueList.length,
     };
   }, [invoices]);
 
-  // Transaction CRUD Actions
-  const addTransaction = (transactionData) => {
-    const newTx = {
-      id: `tx-${Date.now().toString().slice(-4)}`,
-      date: new Date().toISOString().split('T')[0],
-      status: 'Completed',
-      ...transactionData,
-      amount: Number(transactionData.amount) || 0,
+  const monthlyCashFlowData = useMemo(() => {
+    if (dashboardSummary?.monthly_cash_flow?.length) {
+      return dashboardSummary.monthly_cash_flow.map((m) => ({
+        month: m.month_name,
+        income: Number(m.income || 0),
+        expenses: Number(m.expense || 0),
+        netFlow: Number(m.net_cashflow || 0),
+      }));
+    }
+    return [];
+  }, [dashboardSummary]);
+
+  const expenseCategoryBreakdown = useMemo(() => {
+    if (dashboardSummary?.expense_breakdown?.length) {
+      return dashboardSummary.expense_breakdown.map((b) => ({
+        name: b.category_name,
+        value: Number(b.amount || 0),
+        color: b.category_color || '#6366F1',
+        percentage: Number(b.percentage || 0),
+        count: b.transaction_count,
+      }));
+    }
+    return [];
+  }, [dashboardSummary]);
+
+  const incomeCategoryBreakdown = useMemo(() => {
+    if (dashboardSummary?.income_breakdown?.length) {
+      return dashboardSummary.income_breakdown.map((b) => ({
+        name: b.category_name,
+        value: Number(b.amount || 0),
+        color: b.category_color || '#10B981',
+        percentage: Number(b.percentage || 0),
+        count: b.transaction_count,
+      }));
+    }
+    return [];
+  }, [dashboardSummary]);
+
+  // Helper to resolve category_id from either id or name
+  const resolveCategoryId = useCallback(
+    (categoryIdOrName, txType) => {
+      if (!categoryIdOrName) return null;
+      const byId = categories.find((c) => c.id === categoryIdOrName);
+      if (byId) return byId.id;
+      const byName = categories.find(
+        (c) =>
+          c.name.toLowerCase() === String(categoryIdOrName).toLowerCase() &&
+          c.type === txType
+      );
+      return byName ? byName.id : null;
+    },
+    [categories]
+  );
+
+  // Transaction CRUD
+  const addTransaction = async (txData) => {
+    const txType = (txData.type || 'expense').toLowerCase();
+    const categoryId = resolveCategoryId(txData.categoryId || txData.category, txType);
+    const payload = {
+      type: txType,
+      amount: Number(txData.amount),
+      currency: txData.currency || currency,
+      description: txData.description,
+      transaction_date: txData.date || txData.transaction_date,
+      payment_method: toApiPaymentMethod(txData.paymentMethod || txData.payment_method),
+      category_id: categoryId,
+      reference: txData.reference || undefined,
+      notes: buildNotesWithEntity(txData.notes, txData.entityName),
     };
 
-    setTransactions((prev) => [newTx, ...prev]);
+    const created = await financeApi.createTransaction(payload);
+    await Promise.all([
+      fetchTransactions(),
+      fetchFinancialSummary(),
+      fetchNotifications(),
+    ]);
+    return normalizeTransaction(created);
+  };
 
-    // If related to a customer or vendor, update their totals
-    if (newTx.type === 'Expense' && newTx.entityName) {
-      setVendors((prev) =>
-        prev.map((v) =>
-          v.name.toLowerCase() === newTx.entityName.toLowerCase()
-            ? { ...v, totalSpending: v.totalSpending + newTx.amount, lastTransactionDate: newTx.date }
-            : v
-        )
-      );
+  const updateTransaction = async (id, updatedData) => {
+    const txType = (updatedData.type || 'expense').toLowerCase();
+    const categoryId = resolveCategoryId(
+      updatedData.categoryId || updatedData.category,
+      txType
+    );
+    const payload = {
+      amount: updatedData.amount !== undefined ? Number(updatedData.amount) : undefined,
+      description: updatedData.description,
+      transaction_date: updatedData.date || updatedData.transaction_date,
+      payment_method: updatedData.paymentMethod
+        ? toApiPaymentMethod(updatedData.paymentMethod)
+        : undefined,
+      category_id: categoryId,
+      reference: updatedData.reference,
+      notes: buildNotesWithEntity(updatedData.notes, updatedData.entityName),
+    };
+
+    const updated = await financeApi.updateTransaction(id, payload);
+    await Promise.all([fetchTransactions(), fetchFinancialSummary()]);
+    return normalizeTransaction(updated);
+  };
+
+  const deleteTransaction = async (id) => {
+    await financeApi.deleteTransaction(id);
+    await Promise.all([fetchTransactions(), fetchFinancialSummary()]);
+  };
+
+  // Category CRUD
+  const addCategory = async (catData) => {
+    const created = await financeApi.createCategory(catData);
+    await fetchCategories();
+    return created;
+  };
+
+  // Customer CRUD
+  const addCustomer = async (customerData) => {
+    const payload = {
+      name: customerData.name,
+      email: customerData.email?.trim() || undefined,
+      phone: customerData.phone?.trim() || undefined,
+      company: customerData.company?.trim() || undefined,
+      address: customerData.address?.trim() || undefined,
+      tax_number: customerData.taxNumber?.trim() || undefined,
+      notes: encodeMetaNotes(
+        {
+          contact: customerData.contactPerson,
+          tags: Array.isArray(customerData.tags)
+            ? customerData.tags.join(', ')
+            : customerData.tags,
+        },
+        customerData.notes
+      ),
+    };
+    const created = await financeApi.createCustomer(payload);
+    await fetchCustomers();
+    return created;
+  };
+
+  const updateCustomer = async (id, updatedData) => {
+    const payload = {
+      name: updatedData.name,
+      email: updatedData.email?.trim() || undefined,
+      phone: updatedData.phone?.trim() || undefined,
+      company: updatedData.company?.trim() || undefined,
+      address: updatedData.address?.trim() || undefined,
+      tax_number: updatedData.taxNumber?.trim() || undefined,
+      notes: encodeMetaNotes(
+        {
+          contact: updatedData.contactPerson,
+          tags: Array.isArray(updatedData.tags)
+            ? updatedData.tags.join(', ')
+            : updatedData.tags,
+        },
+        updatedData.notes
+      ),
+    };
+    const updated = await financeApi.updateCustomer(id, payload);
+    await fetchCustomers();
+    return updated;
+  };
+
+  const deleteCustomer = async (id) => {
+    await financeApi.deleteCustomer(id);
+    await fetchCustomers();
+  };
+
+  // Vendor CRUD
+  const addVendor = async (vendorData) => {
+    const payload = {
+      name: vendorData.name,
+      email: vendorData.email?.trim() || undefined,
+      phone: vendorData.phone?.trim() || undefined,
+      company: vendorData.company?.trim() || undefined,
+      address: vendorData.address?.trim() || undefined,
+      tax_number: vendorData.taxNumber?.trim() || undefined,
+      notes: encodeMetaNotes(
+        {
+          contact: vendorData.contactPerson,
+          category: vendorData.category,
+          terms: vendorData.paymentTerms,
+        },
+        vendorData.notes
+      ),
+    };
+    const created = await financeApi.createVendor(payload);
+    await fetchVendors();
+    return created;
+  };
+
+  const updateVendor = async (id, updatedData) => {
+    const payload = {
+      name: updatedData.name,
+      email: updatedData.email?.trim() || undefined,
+      phone: updatedData.phone?.trim() || undefined,
+      company: updatedData.company?.trim() || undefined,
+      address: updatedData.address?.trim() || undefined,
+      tax_number: updatedData.taxNumber?.trim() || undefined,
+      notes: encodeMetaNotes(
+        {
+          contact: updatedData.contactPerson,
+          category: updatedData.category,
+          terms: updatedData.paymentTerms,
+        },
+        updatedData.notes
+      ),
+    };
+    const updated = await financeApi.updateVendor(id, payload);
+    await fetchVendors();
+    return updated;
+  };
+
+  const deleteVendor = async (id) => {
+    await financeApi.deleteVendor(id);
+    await fetchVendors();
+  };
+
+  // Invoice CRUD
+  const createInvoice = async (invoiceData) => {
+    const payload = {
+      customer_id: invoiceData.customerId || invoiceData.customer_id,
+      invoice_number: invoiceData.invoiceNumber || invoiceData.invoice_number || undefined,
+      issue_date: invoiceData.issueDate || invoiceData.issue_date,
+      due_date: invoiceData.dueDate || invoiceData.due_date,
+      currency: invoiceData.currency || currency,
+      discount_total: Number(
+        invoiceData.discountAmount ?? invoiceData.discount ?? invoiceData.discount_total ?? 0
+      ),
+      notes: invoiceData.notes || undefined,
+      items: (invoiceData.items || []).map((item) => ({
+        description: item.description,
+        quantity: Number(item.quantity || 1),
+        unit_price: Number(item.unitPrice ?? item.unit_price ?? 0),
+        tax_rate: Number(item.taxRate ?? item.tax_rate ?? 0),
+        discount_amount: Number(item.discountAmount ?? item.discount_amount ?? 0),
+      })),
+    };
+
+    let created = await financeApi.createInvoice(payload);
+    if (invoiceData.status && invoiceData.status !== 'Draft') {
+      created = await financeApi.sendInvoice(created.id);
     }
 
-    return newTx;
+    await Promise.all([
+      fetchInvoices(),
+      fetchFinancialSummary(),
+      fetchNotifications(),
+    ]);
+    return normalizeInvoice(created);
   };
 
-  const updateTransaction = (id, updatedData) => {
-    setTransactions((prev) =>
-      prev.map((tx) => (tx.id === id ? { ...tx, ...updatedData, amount: Number(updatedData.amount || tx.amount) } : tx))
-    );
+  const sendInvoice = async (id) => {
+    const updated = await financeApi.sendInvoice(id);
+    await Promise.all([fetchInvoices(), fetchFinancialSummary()]);
+    return normalizeInvoice(updated);
   };
 
-  const deleteTransaction = (id) => {
-    setTransactions((prev) => prev.filter((tx) => tx.id !== id));
+  const cancelInvoice = async (id) => {
+    const updated = await financeApi.cancelInvoice(id);
+    await Promise.all([fetchInvoices(), fetchFinancialSummary()]);
+    return normalizeInvoice(updated);
   };
 
-  // Customer CRUD Actions
-  const addCustomer = (customerData) => {
-    const newCust = {
-      id: `cust-${Date.now().toString().slice(-3)}`,
-      totalInvoiced: 0,
-      totalPaid: 0,
-      outstanding: 0,
-      status: 'Active',
-      joinedDate: new Date().toISOString().split('T')[0],
-      tags: ['New Client'],
-      ...customerData,
-    };
-    setCustomers((prev) => [newCust, ...prev]);
-    return newCust;
+  const deleteInvoice = async (id) => {
+    await financeApi.deleteInvoice(id);
+    await Promise.all([fetchInvoices(), fetchFinancialSummary()]);
   };
 
-  const updateCustomer = (id, updatedData) => {
-    setCustomers((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, ...updatedData } : c))
-    );
-  };
-
-  const deleteCustomer = (id) => {
-    setCustomers((prev) => prev.filter((c) => c.id !== id));
-  };
-
-  // Vendor CRUD Actions
-  const addVendor = (vendorData) => {
-    const newVend = {
-      id: `vend-${Date.now().toString().slice(-3)}`,
-      totalSpending: 0,
-      lastTransactionDate: new Date().toISOString().split('T')[0],
-      status: 'Active',
-      ...vendorData,
-    };
-    setVendors((prev) => [newVend, ...prev]);
-    return newVend;
-  };
-
-  const updateVendor = (id, updatedData) => {
-    setVendors((prev) =>
-      prev.map((v) => (v.id === id ? { ...v, ...updatedData } : v))
-    );
-  };
-
-  const deleteVendor = (id) => {
-    setVendors((prev) => prev.filter((v) => v.id !== id));
-  };
-
-  // Invoice CRUD Actions
-  const createInvoice = (invoiceData) => {
-    const newInv = {
-      id: invoiceData.id || `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-      issueDate: invoiceData.issueDate || new Date().toISOString().split('T')[0],
-      status: invoiceData.status || 'Pending',
-      amountPaid: 0,
-      payments: [],
-      ...invoiceData,
+  const recordPayment = async (invoiceId, paymentData) => {
+    const payload = {
+      invoice_id: invoiceId,
+      amount: Number(paymentData.amount),
+      payment_date:
+        paymentData.date ||
+        paymentData.payment_date ||
+        new Date().toISOString().split('T')[0],
+      payment_method: toApiPaymentMethod(
+        paymentData.method || paymentData.payment_method
+      ),
+      reference: paymentData.reference || undefined,
+      notes: paymentData.notes || undefined,
     };
 
-    setInvoices((prev) => [newInv, ...prev]);
-
-    // Update customer's invoiced & outstanding total
-    if (newInv.customerId) {
-      setCustomers((prev) =>
-        prev.map((c) =>
-          c.id === newInv.customerId
-            ? {
-                ...c,
-                totalInvoiced: c.totalInvoiced + (newInv.total || 0),
-                outstanding: c.outstanding + (newInv.balanceDue || newInv.total || 0),
-              }
-            : c
-        )
-      );
-    }
-
-    return newInv;
+    const payment = await financeApi.recordPayment(payload);
+    await Promise.all([
+      fetchInvoices(),
+      fetchTransactions(),
+      fetchFinancialSummary(),
+      fetchNotifications(),
+    ]);
+    return payment;
   };
 
-  const updateInvoice = (id, updatedData) => {
-    setInvoices((prev) =>
-      prev.map((inv) => (inv.id === id ? { ...inv, ...updatedData } : inv))
-    );
-  };
+  const markInvoiceStatus = async (invoiceId, status) => {
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    if (!target) return;
 
-  const deleteInvoice = (id) => {
-    setInvoices((prev) => prev.filter((inv) => inv.id !== id));
-  };
-
-  const recordPayment = (invoiceId, paymentData) => {
-    const paymentAmount = Number(paymentData.amount) || 0;
-    const newPaymentRecord = {
-      id: `pmt-${Date.now().toString().slice(-4)}`,
-      date: paymentData.date || new Date().toISOString().split('T')[0],
-      amount: paymentAmount,
-      method: paymentData.method || 'Bank Transfer',
-      reference: paymentData.reference || `REF-${Math.floor(100000 + Math.random() * 900000)}`,
-      notes: paymentData.notes || '',
-    };
-
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id === invoiceId) {
-          const newAmountPaid = (Number(inv.amountPaid) || 0) + paymentAmount;
-          const newBalanceDue = Math.max(0, (Number(inv.total) || 0) - newAmountPaid);
-          const newStatus = newBalanceDue <= 0 ? 'Paid' : 'Partially Paid';
-
-          return {
-            ...inv,
-            amountPaid: newAmountPaid,
-            balanceDue: newBalanceDue,
-            status: newStatus,
-            payments: [...(inv.payments || []), newPaymentRecord],
-          };
-        }
-        return inv;
-      })
-    );
-
-    // Also add to transactions log as Income
-    const targetInvoice = invoices.find((i) => i.id === invoiceId);
-    if (targetInvoice) {
-      addTransaction({
-        description: `Payment for Invoice #${targetInvoice.id} (${targetInvoice.customerName})`,
-        category: 'Client Retainer',
-        type: 'Income',
-        amount: paymentAmount,
-        date: newPaymentRecord.date,
-        paymentMethod: newPaymentRecord.method,
-        reference: newPaymentRecord.reference,
-        entityName: targetInvoice.customerName,
-        notes: `Recorded against invoice ${targetInvoice.id}`,
+    if (status === 'Paid' && target.balanceDue > 0) {
+      await recordPayment(invoiceId, {
+        amount: target.balanceDue,
+        date: new Date().toISOString().split('T')[0],
+        method: 'Bank Transfer',
+        notes: `Full settlement for ${target.invoiceNumber}`,
       });
-
-      // Update customer outstanding
-      setCustomers((prev) =>
-        prev.map((c) =>
-          c.id === targetInvoice.customerId
-            ? {
-                ...c,
-                totalPaid: c.totalPaid + paymentAmount,
-                outstanding: Math.max(0, c.outstanding - paymentAmount),
-              }
-            : c
-        )
-      );
+    } else if (status === 'Sent') {
+      await sendInvoice(invoiceId);
+    } else if (status === 'Cancelled') {
+      await cancelInvoice(invoiceId);
     }
-
-    return newPaymentRecord;
-  };
-
-  const markInvoiceStatus = (invoiceId, status) => {
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id === invoiceId) {
-          if (status === 'Paid') {
-            return {
-              ...inv,
-              status: 'Paid',
-              amountPaid: inv.total,
-              balanceDue: 0,
-            };
-          }
-          return { ...inv, status };
-        }
-        return inv;
-      })
-    );
   };
 
   // Notifications Actions
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  const fetchNotifications = useCallback(async () => {
-    if (!localStorage.getItem('finai_token')) {
-      return;
-    }
-    try {
-      const res = await notificationsApi.getNotifications(1, 50);
-      if (res && res.items) {
-        setNotifications(res.items);
-        setUnreadCount(res.unread_count || 0);
-      }
-    } catch (e) {
-      console.warn('Backend notifications unavailable, retaining local state', e);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchNotifications();
-  }, [fetchNotifications]);
-
   const markNotificationRead = async (id) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, is_read: true, read: true } : n))
@@ -422,18 +848,31 @@ export const FinanceProvider = ({ children }) => {
         invoices,
         customers,
         vendors,
+        categories,
         notifications,
         unreadCount,
         currency,
+        userSettings,
+        setUserSettings,
         setCurrency,
+        isLoading,
         financialSummary,
         invoiceSummary,
         monthlyCashFlowData,
         expenseCategoryBreakdown,
         incomeCategoryBreakdown,
+        fetchTransactions,
+        fetchCategories,
+        fetchCustomers,
+        fetchVendors,
+        fetchInvoices,
+        fetchFinancialSummary,
+        fetchNotifications,
+        refreshAll: fetchAllData,
         addTransaction,
         updateTransaction,
         deleteTransaction,
+        addCategory,
         addCustomer,
         updateCustomer,
         deleteCustomer,
@@ -441,11 +880,11 @@ export const FinanceProvider = ({ children }) => {
         updateVendor,
         deleteVendor,
         createInvoice,
-        updateInvoice,
+        sendInvoice,
+        cancelInvoice,
         deleteInvoice,
         recordPayment,
         markInvoiceStatus,
-        fetchNotifications,
         markNotificationRead,
         markAllNotificationsRead,
         deleteNotification,
@@ -457,4 +896,10 @@ export const FinanceProvider = ({ children }) => {
   );
 };
 
-export const useFinance = () => useContext(FinanceContext);
+export const useFinance = () => {
+  const context = useContext(FinanceContext);
+  if (!context) {
+    return {};
+  }
+  return context;
+};

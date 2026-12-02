@@ -9,20 +9,52 @@ from app.core.config import settings
 from app.core.logging import logger
 from app.models.conversation import AIConversation
 from app.repositories.conversation_repo import ConversationRepository
-from app.ai.prompts import SYSTEM_FINANCIAL_ASSISTANT_PROMPT
+from app.ai.prompts import (
+    SYSTEM_FINANCIAL_ASSISTANT_PROMPT,
+    PROJECT_ATTRIBUTION_TEXT,
+    OFF_TOPIC_REFUSAL_TEXT,
+)
 from app.ai.tools import FINANCIAL_TOOLS_SCHEMA, FinancialToolExecutor
-from app.ai.safety import parse_natural_date_range
+from app.ai.safety import (
+    parse_natural_date_range,
+    is_project_attribution_query,
+    is_in_finai_domain,
+)
 from app.schemas.ai import ChatResponse
 from app.utils.money import format_currency_inr
 
 
 class FinancialAssistant:
+    GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
     def __init__(self, session: AsyncSession, user_id: str):
         self.session = session
         self.user_id = user_id
         self.repo = ConversationRepository(session)
         self.executor = FinancialToolExecutor(session, user_id)
-        self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
+
+        gemini_key = settings.GEMINI_API_KEY
+        openai_key = settings.OPENAI_API_KEY
+
+        # Allow a Google Gemini key (starts with AIza) in either GEMINI_API_KEY or OPENAI_API_KEY
+        if gemini_key:
+            self.client = AsyncOpenAI(
+                api_key=gemini_key,
+                base_url=self.GEMINI_OPENAI_BASE_URL,
+            )
+            self.model_name = settings.GEMINI_MODEL
+        elif openai_key and openai_key.startswith("AIza"):
+            self.client = AsyncOpenAI(
+                api_key=openai_key,
+                base_url=self.GEMINI_OPENAI_BASE_URL,
+            )
+            self.model_name = settings.GEMINI_MODEL
+        elif openai_key:
+            self.client = AsyncOpenAI(api_key=openai_key)
+            self.model_name = settings.OPENAI_MODEL
+        else:
+            self.client = None
+            self.model_name = None
 
     async def chat(
         self,
@@ -48,12 +80,16 @@ class FinancialAssistant:
         tools_called = []
         assistant_reply = ""
 
-        # Check if OpenAI is available
-        if self.client and settings.OPENAI_API_KEY:
+        # Strict domain & attribution optimization before incurring LLM latency/tokens
+        if is_project_attribution_query(message):
+            assistant_reply = PROJECT_ATTRIBUTION_TEXT
+        elif not is_in_finai_domain(message, has_prior_context=len(past_messages) > 1):
+            assistant_reply = OFF_TOPIC_REFUSAL_TEXT
+        elif self.client:
             try:
                 assistant_reply, tools_called = await self._run_openai_flow(past_messages, currency)
             except Exception as e:
-                logger.warning(f"OpenAI API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
+                logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
                 assistant_reply, tools_called = await self._run_deterministic_flow(message, currency)
         else:
             assistant_reply, tools_called = await self._run_deterministic_flow(message, currency)
@@ -75,15 +111,18 @@ class FinancialAssistant:
             msgs.append({"role": m.role, "content": m.content})
 
         response = await self.client.chat.completions.create(
-            model=settings.OPENAI_MODEL,
+            model=self.model_name,
             messages=msgs,
             tools=FINANCIAL_TOOLS_SCHEMA,
-            tool_choice="auto"
+            tool_choice="auto",
+            temperature=0.2,
+            max_tokens=512,
         )
         msg_choice = response.choices[0].message
         tools_called = []
 
         if msg_choice.tool_calls:
+            msgs.append(msg_choice)
             for tc in msg_choice.tool_calls:
                 fn_name = tc.function.name
                 fn_args = json.loads(tc.function.arguments) if tc.function.arguments else {}
@@ -94,7 +133,6 @@ class FinancialAssistant:
                 result = await self.executor.execute_tool(fn_name, fn_args)
                 tools_called.append({"tool": fn_name, "args": fn_args, "result": result})
 
-                msgs.append(msg_choice)
                 msgs.append({
                     "role": "tool",
                     "tool_call_id": tc.id,
@@ -103,8 +141,10 @@ class FinancialAssistant:
 
             # Get final answer from model
             second_resp = await self.client.chat.completions.create(
-                model=settings.OPENAI_MODEL,
-                messages=msgs
+                model=self.model_name,
+                messages=msgs,
+                temperature=0.2,
+                max_tokens=512,
             )
             return second_resp.choices[0].message.content, tools_called
 

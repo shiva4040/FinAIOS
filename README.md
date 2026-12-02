@@ -164,6 +164,9 @@ npm run build
 
 ---
 
-## License
+## Project Credits & License
 
-MIT License © 2026 Shiva Sharma / FinAI Technologies.
+- **Owner:** Satyam Chaurasia
+- **Lead Developer, Builder & Provider:** Shiva
+
+MIT License © 2026 Satyam Chaurasia & Shiva.

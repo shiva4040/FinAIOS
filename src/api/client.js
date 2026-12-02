@@ -76,6 +76,7 @@ class ApiClient {
       } catch {
         errData = { message: response.statusText };
       }
+      console.error('API Request Failed:', response.status, url, JSON.stringify(errData));
       const error = new Error(errData?.error?.message || errData?.detail || 'API request failed');
       error.status = response.status;
       error.details = errData?.error?.details || {};
@@ -118,18 +119,20 @@ class ApiClient {
   }
 
   post(endpoint, body, options = {}) {
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
     return this.request(endpoint, {
       ...options,
       method: 'POST',
-      body: JSON.stringify(body),
+      body: isFormData ? body : (body !== undefined ? JSON.stringify(body) : undefined),
     });
   }
 
   patch(endpoint, body, options = {}) {
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
     return this.request(endpoint, {
       ...options,
       method: 'PATCH',
-      body: JSON.stringify(body),
+      body: isFormData ? body : (body !== undefined ? JSON.stringify(body) : undefined),
     });
   }
 

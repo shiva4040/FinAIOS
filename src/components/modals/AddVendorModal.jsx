@@ -70,35 +70,44 @@ export const AddVendorModal = ({ isOpen, onClose, editVendor = null }) => {
   const validate = () => {
     const newErrors = {};
     if (!formData.name.trim()) newErrors.name = 'Vendor name is required';
-    if (!formData.email.trim()) newErrors.email = 'Contact email is required';
+    if (formData.email.trim() && !/\S+@\S+\.\S+/.test(formData.email.trim())) {
+      newErrors.email = 'Please enter a valid email address';
+    }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!validate() || isSubmitting) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
       if (editVendor) {
-        updateVendor(editVendor.id, formData);
+        await updateVendor(editVendor.id, formData);
         showToast({
           title: 'Vendor Updated',
           message: `Saved changes for ${formData.name}`,
           type: 'success',
         });
       } else {
-        addVendor(formData);
+        await addVendor(formData);
         showToast({
           title: 'Vendor Added',
           message: `${formData.name} added to vendor registry`,
           type: 'success',
         });
       }
-      setIsSubmitting(false);
       onClose();
-    }, 300);
+    } catch (err) {
+      showToast({
+        title: 'Vendor Save Failed',
+        message: err?.message || 'Unable to save vendor.',
+        type: 'error',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -127,7 +136,7 @@ export const AddVendorModal = ({ isOpen, onClose, editVendor = null }) => {
       <form id="add-vendor-form" onSubmit={handleSubmit} className="space-y-4">
         <Input
           label="Vendor / Provider Name"
-          placeholder="e.g. Amazon Web Services"
+          placeholder="Vendor or supplier name"
           value={formData.name}
           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
           error={errors.name}
@@ -137,13 +146,13 @@ export const AddVendorModal = ({ isOpen, onClose, editVendor = null }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
             label="Corporate Entity"
-            placeholder="e.g. AWS Cloud Services India"
+            placeholder="Registered entity name"
             value={formData.company}
             onChange={(e) => setFormData({ ...formData, company: e.target.value })}
           />
           <Input
             label="Account Manager / Rep"
-            placeholder="e.g. Enterprise Billing Desk"
+            placeholder="Account contact name"
             value={formData.contactPerson}
             onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
           />
@@ -153,15 +162,14 @@ export const AddVendorModal = ({ isOpen, onClose, editVendor = null }) => {
           <Input
             label="Billing Email"
             type="email"
-            placeholder="invoicing@aws.amazon.com"
+            placeholder="billing@vendor.com"
             value={formData.email}
             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
             error={errors.email}
-            required
           />
           <Input
             label="Contact Phone"
-            placeholder="+1 800 200 9876"
+            placeholder="Contact phone number"
             value={formData.phone}
             onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
           />

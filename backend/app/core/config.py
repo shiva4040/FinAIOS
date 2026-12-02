@@ -32,9 +32,11 @@ class Settings(BaseSettings):
     # Rate Limiting
     LOGIN_RATE_LIMIT_PER_MINUTE: int = 5
 
-    # OpenAI AI Assistant
+    # AI Assistant (OpenAI or Gemini)
     OPENAI_API_KEY: Optional[str] = None
     OPENAI_MODEL: str = "gpt-4o-mini"
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
@@ -43,6 +45,13 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
         "http://127.0.0.1:3000",
     ]
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def assemble_debug(cls, v):
+        if isinstance(v, str):
+            return v.lower() in ("true", "1", "yes", "development", "dev")
+        return bool(v)
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod

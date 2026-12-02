@@ -49,9 +49,9 @@ export const GlobalSearchModal = ({ isOpen, onClose }) => {
     ? invoices
         .filter(
           (i) =>
-            i.id.toLowerCase().includes(q) ||
-            i.customerName.toLowerCase().includes(q) ||
-            i.status.toLowerCase().includes(q)
+            (i.invoiceNumber || i.id).toLowerCase().includes(q) ||
+            (i.customerName || '').toLowerCase().includes(q) ||
+            (i.status || '').toLowerCase().includes(q)
         )
         .slice(0, 4)
     : [];
@@ -158,19 +158,8 @@ export const GlobalSearchModal = ({ isOpen, onClose }) => {
             <div className="py-10 text-center">
               <Search className="w-8 h-8 text-slate-600 mx-auto mb-2" />
               <p className="text-xs text-slate-400">
-                Type something to search across transactions, invoices, customers, and vendors.
+                Type something to search across your transactions, invoices, customers, and vendors.
               </p>
-              <div className="flex justify-center gap-2 mt-4 flex-wrap">
-                {['Acme', 'AWS', 'Retainer', 'INV-2026', 'Salary'].map((chip) => (
-                  <button
-                    key={chip}
-                    onClick={() => setQuery(chip)}
-                    className="text-xs px-2.5 py-1 rounded-lg glass-subtle text-slate-400 hover:text-slate-200 hover:border-white/20 transition-colors"
-                  >
-                    "{chip}"
-                  </button>
-                ))}
-              </div>
             </div>
           )}
 
@@ -233,7 +222,7 @@ export const GlobalSearchModal = ({ isOpen, onClose }) => {
                   >
                     <div>
                       <p className="text-sm font-medium text-slate-200 group-hover:text-white">
-                        {inv.id} — {inv.customerName}
+                        {inv.invoiceNumber || inv.id} — {inv.customerName}
                       </p>
                       <p className="text-xs text-slate-400">
                         Due {formatDate(inv.dueDate)} • {inv.status}

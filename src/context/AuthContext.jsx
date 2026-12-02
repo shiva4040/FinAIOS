@@ -1,73 +1,75 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { initialUser } from '../data/mockData';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authApi } from '../api/auth';
+import { settingsApi } from '../api/settings';
 import { apiClient } from '../api/client';
 
 const AuthContext = createContext();
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    try {
-      const stored = localStorage.getItem('finai_auth_user');
-      return stored ? JSON.parse(stored) : initialUser;
-    } catch {
-      return initialUser;
-    }
-  });
+const LEGACY_STORAGE_KEYS = [
+  'finai_transactions',
+  'finai_invoices',
+  'finai_customers',
+  'finai_vendors',
+  'finai_notifications',
+  'finai_auth_user',
+  'finai_currency',
+];
 
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    try {
-      const token = localStorage.getItem('finai_token');
-      return token !== 'null' && token !== null;
-    } catch {
-      return true; // Default to true for smooth exploration
+function purgeLegacyLocalStorage() {
+  try {
+    LEGACY_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  } catch (e) {
+    console.warn('Unable to purge legacy localStorage keys:', e);
+  }
+}
+
+export const AuthProvider = ({ children }) => {
+  const [user, setUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const loadCurrentUser = useCallback(async () => {
+    purgeLegacyLocalStorage();
+    const token = apiClient.getToken();
+    if (!token || token === 'null' || token === 'mock_jwt_token_finai_2026') {
+      apiClient.clearTokens();
+      setUser(null);
+      setIsAuthenticated(false);
+      setIsLoading(false);
+      return;
     }
-  });
+
+    try {
+      const me = await authApi.getMe();
+      setUser(me);
+      setIsAuthenticated(true);
+    } catch {
+      apiClient.clearTokens();
+      setUser(null);
+      setIsAuthenticated(false);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    try {
-      if (user) {
-        localStorage.setItem('finai_auth_user', JSON.stringify(user));
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  }, [user]);
+    loadCurrentUser();
+  }, [loadCurrentUser]);
 
   const login = async (email, password, rememberMe = true) => {
     if (!email || !password) {
       throw new Error('Please enter both email and password');
     }
 
-    try {
-      const res = await authApi.login(email, password, rememberMe);
-      if (res?.tokens) {
-        apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token);
-        const authedUser = {
-          ...initialUser,
-          ...res.user,
-        };
-        setUser(authedUser);
-        setIsAuthenticated(true);
-        return authedUser;
-      }
-    } catch (apiErr) {
-      console.warn('Backend login attempt unsuccessful, using local fallback:', apiErr.message);
+    const res = await authApi.login(email, password, rememberMe);
+    if (!res?.tokens?.access_token) {
+      throw new Error('Authentication failed: no access token returned');
     }
 
-    const authenticatedUser = {
-      ...initialUser,
-      email: email,
-      name: email.split('@')[0] ? email.split('@')[0].charAt(0).toUpperCase() + email.split('@')[0].slice(1) : 'Shiva',
-    };
-
-    setUser(authenticatedUser);
+    apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token);
+    setUser(res.user);
     setIsAuthenticated(true);
-    if (rememberMe) {
-      localStorage.setItem('finai_token', 'mock_jwt_token_finai_2026');
-      localStorage.setItem('finai_auth_user', JSON.stringify(authenticatedUser));
-    }
-    return authenticatedUser;
+    return res.user;
   };
 
   const signup = async ({ name, email, password }) => {
@@ -75,42 +77,26 @@ export const AuthProvider = ({ children }) => {
       throw new Error('All fields are required');
     }
 
-    try {
-      const res = await authApi.register(name, email, password);
-      if (res?.tokens) {
-        apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token);
-        const newUser = {
-          ...initialUser,
-          ...res.user,
-          fullName: name,
-        };
-        setUser(newUser);
-        setIsAuthenticated(true);
-        return newUser;
-      }
-    } catch (apiErr) {
-      console.warn('Backend register attempt unsuccessful, using local fallback:', apiErr.message);
+    const res = await authApi.register(name, email, password);
+    if (!res?.tokens?.access_token) {
+      throw new Error('Registration failed: no access token returned');
     }
 
-    const newUser = {
-      ...initialUser,
-      name: name.split(' ')[0] || 'User',
-      fullName: name,
-      email: email,
-    };
-    setUser(newUser);
+    apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token);
+    setUser(res.user);
     setIsAuthenticated(true);
-    localStorage.setItem('finai_token', 'mock_jwt_token_finai_2026');
-    localStorage.setItem('finai_auth_user', JSON.stringify(newUser));
-    return newUser;
+    return res.user;
   };
 
-  const updateProfile = (updatedFields) => {
-    setUser((prev) => {
-      const updated = { ...prev, ...updatedFields };
-      localStorage.setItem('finai_auth_user', JSON.stringify(updated));
-      return updated;
-    });
+  const updateProfile = async (updatedFields) => {
+    const payload = {};
+    const nextName = (updatedFields.name || updatedFields.fullName || '').trim();
+    if (nextName) payload.name = nextName;
+    if (updatedFields.email) payload.email = updatedFields.email.trim();
+
+    const updatedUser = await settingsApi.updateProfile(payload);
+    setUser(updatedUser);
+    return updatedUser;
   };
 
   const logout = async () => {
@@ -122,13 +108,26 @@ export const AuthProvider = ({ children }) => {
     } catch (e) {
       console.warn('Backend logout failed:', e);
     } finally {
-      setIsAuthenticated(false);
       apiClient.clearTokens();
+      purgeLegacyLocalStorage();
+      setUser(null);
+      setIsAuthenticated(false);
     }
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, login, signup, updateProfile, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isAuthenticated,
+        isLoading,
+        login,
+        signup,
+        updateProfile,
+        logout,
+        refreshUser: loadCurrentUser,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

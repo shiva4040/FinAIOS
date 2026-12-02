@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
+import { settingsApi } from '../api/settings';
 import { GlassCard } from '../components/common/GlassCard';
 import { Button } from '../components/common/Button';
 import { Input, Select } from '../components/common/Input';
@@ -15,13 +16,8 @@ import {
   Palette,
   Bell,
   Check,
-  Laptop,
-  Smartphone,
-  Trash2,
-  Lock,
   Moon,
   Sun,
-  Globe,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
@@ -29,10 +25,9 @@ export const SettingsPage = () => {
   const navigate = useNavigate();
   const { user, updateProfile } = useAuth();
   const { theme, setTheme } = useTheme();
-  const { currency, setCurrency } = useFinance();
+  const { currency, setCurrency, userSettings, setUserSettings } = useFinance();
   const { showToast } = useToast();
 
-  // Determine active tab from URL path (e.g. /settings/security -> 'security')
   const pathParts = location.pathname.split('/');
   const subRoute = pathParts[2] || 'profile';
   const [activeTab, setActiveTab] = useState(subRoute);
@@ -48,53 +43,161 @@ export const SettingsPage = () => {
     navigate(`/settings/${tabId}`);
   };
 
-  // Form states
   const [profileForm, setProfileForm] = useState({
-    name: user?.name || 'Shiva',
-    fullName: user?.fullName || 'Shiva Sharma',
-    email: user?.email || 'shiva@finai.io',
-    role: user?.role || 'Chief Financial Officer',
-    company: user?.company || 'FinAI Technologies Inc.',
-    avatar: user?.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80',
+    name: user?.name || '',
+    email: user?.email || '',
+  });
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: '',
+    newPassword: '',
+  });
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+
+  const [dateFormat, setDateFormat] = useState(userSettings?.date_format || 'DD MMM YYYY');
+  const [language, setLanguage] = useState(userSettings?.language || 'en');
+  const [notificationsConfig, setNotificationsConfig] = useState({
+    emailAlerts: true,
+    invoiceAlerts: true,
+    aiWeeklyBriefing: true,
+    paymentReceipts: true,
+    anomalyDetection: true,
   });
 
-  const [twoFactor, setTwoFactor] = useState(user?.twoFactorEnabled ?? true);
-  const [sessions, setSessions] = useState(user?.sessions || []);
-  const [notificationsConfig, setNotificationsConfig] = useState(
-    user?.notificationsConfig || {
-      emailAlerts: true,
-      invoiceAlerts: true,
-      aiWeeklyBriefing: true,
-      paymentReceipts: true,
-      anomalyDetection: true,
+  useEffect(() => {
+    if (user) {
+      setProfileForm({
+        name: user.name || '',
+        email: user.email || '',
+      });
     }
-  );
+  }, [user]);
 
-  const [dateFormat, setDateFormat] = useState(user?.dateFormat || 'DD MMM YYYY');
-  const [language, setLanguage] = useState(user?.language || 'English (US)');
+  useEffect(() => {
+    if (userSettings) {
+      if (userSettings.date_format) setDateFormat(userSettings.date_format);
+      if (userSettings.language) setLanguage(userSettings.language);
+      if (userSettings.notification_preferences) {
+        try {
+          const parsed = JSON.parse(userSettings.notification_preferences);
+          setNotificationsConfig((prev) => ({ ...prev, ...parsed }));
+        } catch {
+          // ignore invalid JSON string
+        }
+      }
+    }
+  }, [userSettings]);
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    updateProfile(profileForm);
-    showToast({
-      title: 'Profile Updated',
-      message: 'Your personal information has been saved.',
-      type: 'success',
-    });
+    setIsSavingProfile(true);
+    try {
+      await updateProfile(profileForm);
+      showToast({
+        title: 'Profile Updated',
+        message: 'Your account profile has been saved to the database.',
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Profile Update Failed',
+        message: err?.message || 'Unable to update profile.',
+        type: 'error',
+      });
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
-  const handleRevokeSession = (sessionId) => {
-    setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-    showToast({
-      title: 'Session Revoked',
-      message: 'The selected device session has been signed out.',
-      type: 'info',
-    });
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (!passwordForm.currentPassword || !passwordForm.newPassword) {
+      showToast({
+        title: 'Validation Error',
+        message: 'Enter both your current password and a new password.',
+        type: 'error',
+      });
+      return;
+    }
+    setIsUpdatingPassword(true);
+    try {
+      await settingsApi.changePassword(
+        passwordForm.currentPassword,
+        passwordForm.newPassword
+      );
+      setPasswordForm({ currentPassword: '', newPassword: '' });
+      showToast({
+        title: 'Password Updated',
+        message: 'Your login password was changed successfully.',
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Password Update Failed',
+        message: err?.message || 'Unable to change password.',
+        type: 'error',
+      });
+    } finally {
+      setIsUpdatingPassword(false);
+    }
+  };
+
+  const handleSavePreferences = async () => {
+    try {
+      const updated = await settingsApi.updateSettings({
+        currency,
+        date_format: dateFormat,
+        language,
+      });
+      if (setUserSettings) setUserSettings(updated);
+      showToast({
+        title: 'Preferences Saved',
+        message: 'Localization and formatting settings updated.',
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Save Failed',
+        message: err?.message || 'Unable to update preferences.',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleSaveNotificationPrefs = async () => {
+    try {
+      const updated = await settingsApi.updateSettings({
+        notification_preferences: JSON.stringify(notificationsConfig),
+      });
+      if (setUserSettings) setUserSettings(updated);
+      showToast({
+        title: 'Preferences Saved',
+        message: 'Notification trigger rules updated successfully.',
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Save Failed',
+        message: err?.message || 'Unable to save notification preferences.',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleThemeSelect = async (nextTheme) => {
+    setTheme(nextTheme);
+    try {
+      const updated = await settingsApi.updateSettings({ theme: nextTheme });
+      if (setUserSettings) setUserSettings(updated);
+    } catch (e) {
+      console.warn('Unable to sync theme setting to backend:', e);
+    }
   };
 
   const tabs = [
     { id: 'profile', label: 'Profile', icon: User },
-    { id: 'security', label: 'Security & 2FA', icon: Shield },
+    { id: 'security', label: 'Security', icon: Shield },
     { id: 'preferences', label: 'Preferences', icon: Sliders },
     { id: 'appearance', label: 'Appearance', icon: Palette },
     { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -102,17 +205,15 @@ export const SettingsPage = () => {
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fade-in max-w-5xl mx-auto">
-      {/* Header */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
           Workspace Settings & Configuration
         </h1>
         <p className="text-xs sm:text-sm text-slate-400 mt-1">
-          Manage corporate credentials, multi-factor authentication, localization, and appearance
+          Manage your account credentials, security, localization, and appearance
         </p>
       </div>
 
-      {/* Tabs Bar */}
       <div className="flex items-center gap-1.5 border-b border-white/10 pb-2 overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const Icon = tab.icon;
@@ -134,49 +235,32 @@ export const SettingsPage = () => {
         })}
       </div>
 
-      {/* Profile Tab */}
       {activeTab === 'profile' && (
         <GlassCard>
           <form onSubmit={handleSaveProfile} className="space-y-6 max-w-2xl">
             <div className="flex items-center gap-4 pb-4 border-b border-white/10">
-              <img
-                src={profileForm.avatar}
-                alt="Avatar Preview"
-                className="w-16 h-16 rounded-2xl object-cover ring-2 ring-indigo-500/40"
-              />
-              <div className="flex-1">
-                <Input
-                  label="Avatar Image URL"
-                  value={profileForm.avatar}
-                  onChange={(e) =>
-                    setProfileForm({ ...profileForm, avatar: e.target.value })
-                  }
-                />
+              <div className="w-16 h-16 rounded-2xl bg-indigo-600/30 border border-indigo-400/40 flex items-center justify-center text-xl font-bold text-indigo-200 uppercase">
+                {(profileForm.name || profileForm.email || 'U').slice(0, 2)}
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-slate-100">
+                  {profileForm.name || 'Account Profile'}
+                </h3>
+                <p className="text-xs text-slate-400">{profileForm.email}</p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
-                label="Full Name"
-                value={profileForm.fullName}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, fullName: e.target.value })
-                }
-                required
-              />
-              <Input
-                label="Short Name / Display"
+                label="Display Name"
                 value={profileForm.name}
                 onChange={(e) =>
                   setProfileForm({ ...profileForm, name: e.target.value })
                 }
                 required
               />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
-                label="Corporate Email"
+                label="Account Email"
                 type="email"
                 value={profileForm.email}
                 onChange={(e) =>
@@ -184,25 +268,10 @@ export const SettingsPage = () => {
                 }
                 required
               />
-              <Input
-                label="Job Title / Role"
-                value={profileForm.role}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, role: e.target.value })
-                }
-              />
             </div>
 
-            <Input
-              label="Company Legal Entity"
-              value={profileForm.company}
-              onChange={(e) =>
-                setProfileForm({ ...profileForm, company: e.target.value })
-              }
-            />
-
             <div className="flex justify-end pt-3">
-              <Button type="submit" variant="primary" icon={Check}>
+              <Button type="submit" variant="primary" icon={Check} isLoading={isSavingProfile}>
                 Save Profile Changes
               </Button>
             </div>
@@ -210,134 +279,41 @@ export const SettingsPage = () => {
         </GlassCard>
       )}
 
-      {/* Security Tab */}
       {activeTab === 'security' && (
         <div className="space-y-6 max-w-3xl">
-          {/* Two-Factor Authentication */}
-          <GlassCard className="space-y-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">
-                  Two-Factor Authentication (2FA)
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Protect your treasury assets with mandatory biometric or authenticator TOTP keys
-                </p>
-              </div>
-              <Badge variant={twoFactor ? 'income' : 'warning'} size="sm">
-                {twoFactor ? 'Enabled' : 'Disabled'}
-              </Badge>
-            </div>
-
-            <div className="p-4 rounded-xl glass-subtle flex items-center justify-between">
-              <div>
-                <span className="text-xs font-semibold text-slate-200">
-                  Authenticator App (Google / 1Password)
-                </span>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Require 6-digit cryptographic verification code on sign-in
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const nextVal = !twoFactor;
-                  setTwoFactor(nextVal);
-                  showToast({
-                    title: '2FA Updated',
-                    message: nextVal ? 'Two-factor authentication enabled' : '2FA disabled',
-                    type: nextVal ? 'success' : 'warning',
-                  });
-                }}
-                className={`w-12 h-6 rounded-full transition-colors relative p-0.5 ${
-                  twoFactor ? 'bg-indigo-600' : 'bg-slate-700'
-                }`}
-              >
-                <div
-                  className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                    twoFactor ? 'translate-x-6' : 'translate-x-0'
-                  }`}
+          <GlassCard>
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              <h3 className="text-base font-semibold text-slate-100">Change Account Password</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Current Password"
+                  type="password"
+                  placeholder="••••••••••••"
+                  value={passwordForm.currentPassword}
+                  onChange={(e) =>
+                    setPasswordForm({ ...passwordForm, currentPassword: e.target.value })
+                  }
                 />
-              </button>
-            </div>
-          </GlassCard>
-
-          {/* Password Change */}
-          <GlassCard className="space-y-4">
-            <h3 className="text-base font-semibold text-slate-100">Change Master Password</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input label="Current Password" type="password" placeholder="••••••••••••" />
-              <Input label="New Password" type="password" placeholder="••••••••••••" />
-            </div>
-            <div className="flex justify-end pt-2">
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() =>
-                  showToast({
-                    title: 'Password Updated',
-                    message: 'Your master login password was changed.',
-                    type: 'success',
-                  })
-                }
-              >
-                Update Password
-              </Button>
-            </div>
-          </GlassCard>
-
-          {/* Active Sessions UI */}
-          <GlassCard className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">Active Authorized Sessions</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Devices currently signed into this FinAI workspace
-                </p>
+                <Input
+                  label="New Password"
+                  type="password"
+                  placeholder="Min 8 chars, upper, lower, symbol"
+                  value={passwordForm.newPassword}
+                  onChange={(e) =>
+                    setPasswordForm({ ...passwordForm, newPassword: e.target.value })
+                  }
+                />
               </div>
-            </div>
-
-            <div className="divide-y divide-white/5 space-y-2">
-              {sessions.map((sess) => (
-                <div key={sess.id} className="pt-2 flex items-center justify-between text-xs gap-3">
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="p-2 rounded-xl glass-subtle text-slate-400 shrink-0">
-                      {sess.device.includes('iPhone') ? (
-                        <Smartphone className="w-4 h-4" />
-                      ) : (
-                        <Laptop className="w-4 h-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-200 truncate">{sess.device}</span>
-                        {sess.active && (
-                          <Badge variant="income" size="sm">Current</Badge>
-                        )}
-                      </div>
-                      <p className="text-[10px] text-slate-400 font-mono truncate">
-                        {sess.ip} • {sess.location} • Last active: {sess.lastActive}
-                      </p>
-                    </div>
-                  </div>
-
-                  {!sess.active && (
-                    <button
-                      onClick={() => handleRevokeSession(sess.id)}
-                      className="text-xs text-rose-400 hover:text-rose-300 transition-colors p-2 shrink-0"
-                      title="Revoke session"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
+              <div className="flex justify-end pt-2">
+                <Button type="submit" variant="secondary" size="md" isLoading={isUpdatingPassword}>
+                  Update Password
+                </Button>
+              </div>
+            </form>
           </GlassCard>
         </div>
       )}
 
-      {/* Preferences Tab */}
       {activeTab === 'preferences' && (
         <GlassCard className="space-y-6 max-w-2xl">
           <div>
@@ -366,7 +342,7 @@ export const SettingsPage = () => {
                   }`}
                 >
                   <span className="text-base font-bold font-mono">₹ INR</span>
-                  <p className="text-[11px] text-slate-400 mt-0.5">Indian Rupee (Lakhs & Crores)</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">Indian Rupee (₹)</p>
                 </button>
 
                 <button
@@ -392,9 +368,9 @@ export const SettingsPage = () => {
               value={dateFormat}
               onChange={(e) => setDateFormat(e.target.value)}
               options={[
-                { value: 'DD MMM YYYY', label: '30 Sep 2026 (Standard British/Indian)' },
-                { value: 'MM/DD/YYYY', label: '09/30/2026 (US Format)' },
-                { value: 'YYYY-MM-DD', label: '2026-09-30 (ISO 8601)' },
+                { value: 'DD MMM YYYY', label: 'DD MMM YYYY' },
+                { value: 'MM/DD/YYYY', label: 'MM/DD/YYYY' },
+                { value: 'YYYY-MM-DD', label: 'YYYY-MM-DD (ISO 8601)' },
               ]}
             />
 
@@ -403,31 +379,21 @@ export const SettingsPage = () => {
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
               options={[
-                { value: 'English (US)', label: 'English (US & Global)' },
-                { value: 'English (UK)', label: 'English (UK & Commonwealth)' },
-                { value: 'Hindi', label: 'हिंदी (Hindi)' },
+                { value: 'en', label: 'English' },
+                { value: 'en-GB', label: 'English (UK)' },
+                { value: 'hi', label: 'हिंदी (Hindi)' },
               ]}
             />
           </div>
 
           <div className="flex justify-end pt-2">
-            <Button
-              variant="primary"
-              onClick={() =>
-                showToast({
-                  title: 'Preferences Saved',
-                  message: 'Localization and formatting settings updated.',
-                  type: 'success',
-                })
-              }
-            >
+            <Button variant="primary" onClick={handleSavePreferences}>
               Save Preferences
             </Button>
           </div>
         </GlassCard>
       )}
 
-      {/* Appearance Tab */}
       {activeTab === 'appearance' && (
         <GlassCard className="space-y-6 max-w-2xl">
           <div>
@@ -438,9 +404,8 @@ export const SettingsPage = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Dark Theme Card */}
             <div
-              onClick={() => setTheme('dark')}
+              onClick={() => handleThemeSelect('dark')}
               className={`p-5 rounded-2xl border cursor-pointer transition-all ${
                 theme === 'dark'
                   ? 'border-indigo-500 bg-indigo-950/20 shadow-glass-glow ring-1 ring-indigo-500'
@@ -457,15 +422,10 @@ export const SettingsPage = () => {
               <p className="text-xs text-slate-400 leading-relaxed">
                 Charcoal obsidian glass with emerald and indigo high-contrast financial accents.
               </p>
-              <div className="mt-4 h-12 rounded-xl bg-[#090d16] border border-white/10 p-2 flex items-center gap-2">
-                <span className="w-4 h-4 rounded-full bg-emerald-500/20 border border-emerald-500/40" />
-                <span className="w-16 h-2 rounded bg-white/20" />
-              </div>
             </div>
 
-            {/* Light Theme Card */}
             <div
-              onClick={() => setTheme('light')}
+              onClick={() => handleThemeSelect('light')}
               className={`p-5 rounded-2xl border cursor-pointer transition-all ${
                 theme === 'light'
                   ? 'border-indigo-500 bg-white/90 shadow-glass-glow ring-1 ring-indigo-500 text-slate-900'
@@ -484,22 +444,17 @@ export const SettingsPage = () => {
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 Clean off-white translucency with frosted glass panels and high readability.
               </p>
-              <div className="mt-4 h-12 rounded-xl bg-[#ffffff] border border-slate-200 p-2 flex items-center gap-2">
-                <span className="w-4 h-4 rounded-full bg-emerald-500/30 border border-emerald-500" />
-                <span className="w-16 h-2 rounded bg-slate-300" />
-              </div>
             </div>
           </div>
         </GlassCard>
       )}
 
-      {/* Notifications Tab */}
       {activeTab === 'notifications' && (
         <GlassCard className="space-y-6 max-w-2xl">
           <div>
             <h3 className="text-base font-semibold text-slate-100">Notification Alerts & Digest</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Control automated triggers for overdue invoices, bank credits, and AI anomaly alerts
+              Control automated triggers for overdue invoices, bank credits, and AI alerts
             </p>
           </div>
 
@@ -508,7 +463,7 @@ export const SettingsPage = () => {
               {
                 key: 'emailAlerts',
                 title: 'Critical Email Dispatch',
-                desc: 'Receive immediate security and treasury drawdown notices by email',
+                desc: 'Receive security and treasury notices by email',
               },
               {
                 key: 'invoiceAlerts',
@@ -518,17 +473,17 @@ export const SettingsPage = () => {
               {
                 key: 'aiWeeklyBriefing',
                 title: 'FinAI Weekly Intelligence Briefing',
-                desc: 'Executive summary of cash flow velocity delivered every Monday morning',
+                desc: 'Summary of cash flow velocity',
               },
               {
                 key: 'paymentReceipts',
                 title: 'Bank Credit Reconciliations',
-                desc: 'Instant notifications when incoming client payments are verified in ledger',
+                desc: 'Instant notifications when incoming client payments are recorded',
               },
               {
                 key: 'anomalyDetection',
                 title: 'Autonomous Spend Anomaly Alerts',
-                desc: 'Real-time alert if cloud or vendor costs accelerate more than 15% WoW',
+                desc: 'Real-time alert when operational spend spikes unexpectedly',
               },
             ].map((item) => (
               <div
@@ -562,16 +517,7 @@ export const SettingsPage = () => {
           </div>
 
           <div className="flex justify-end pt-2">
-            <Button
-              variant="primary"
-              onClick={() =>
-                showToast({
-                  title: 'Preferences Saved',
-                  message: 'Notification trigger rules updated successfully.',
-                  type: 'success',
-                })
-              }
-            >
+            <Button variant="primary" onClick={handleSaveNotificationPrefs}>
               Update Triggers
             </Button>
           </div>

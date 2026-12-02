@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useFinance } from '../context/FinanceContext';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { financeApi } from '../api/finance';
 import { GlassCard } from '../components/common/GlassCard';
 import { Button } from '../components/common/Button';
 import { Badge } from '../components/common/Badge';
@@ -23,6 +25,7 @@ export const InvoiceDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { invoices, markInvoiceStatus, currency } = useFinance();
+  const { user } = useAuth();
   const { showToast } = useToast();
 
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -43,17 +46,33 @@ export const InvoiceDetailPage = () => {
     );
   }
 
-  const handleMarkAsPaid = () => {
-    markInvoiceStatus(invoice.id, 'Paid');
-    showToast({
-      title: 'Invoice Updated',
-      message: `Invoice #${invoice.id} marked as fully Paid.`,
-      type: 'success',
-    });
+  const handleMarkAsPaid = async () => {
+    try {
+      await markInvoiceStatus(invoice.id, 'Paid');
+      showToast({
+        title: 'Invoice Updated',
+        message: `Invoice #${invoice.invoiceNumber || invoice.id} marked as fully Paid.`,
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Update Failed',
+        message: err?.message || 'Unable to mark invoice as paid.',
+        type: 'error',
+      });
+    }
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handleDownloadPdf = async () => {
+    try {
+      await financeApi.downloadInvoicePdf(invoice.id, invoice.invoiceNumber || invoice.id);
+    } catch (err) {
+      showToast({
+        title: 'PDF Download Failed',
+        message: err?.message || 'Unable to download PDF.',
+        type: 'error',
+      });
+    }
   };
 
   return (
@@ -70,7 +89,7 @@ export const InvoiceDetailPage = () => {
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-slate-100 font-mono">
-                {invoice.id}
+                {invoice.invoiceNumber || invoice.id}
               </h1>
               <Badge variant={invoice.status.toLowerCase()} size="md">
                 {invoice.status}
@@ -86,10 +105,10 @@ export const InvoiceDetailPage = () => {
           <Button
             variant="secondary"
             size="md"
-            icon={Printer}
-            onClick={handlePrint}
+            icon={Download}
+            onClick={handleDownloadPdf}
           >
-            Print / PDF
+            Download PDF
           </Button>
 
           {invoice.status !== 'Paid' && (
@@ -122,19 +141,17 @@ export const InvoiceDetailPage = () => {
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="text-xl font-extrabold tracking-tight text-slate-100 font-sans">
-                Fin<span className="text-indigo-400">AI</span> Technologies Inc.
+                {user?.name || 'FinAI Workspace'}
               </span>
             </div>
-            <p className="text-xs text-slate-400">Embassy Tech Village, Outer Ring Road</p>
-            <p className="text-xs text-slate-400">Bengaluru, Karnataka 560103, India</p>
-            <p className="text-xs text-slate-400 font-mono mt-1">GSTIN: 29AABCU9603R1ZM</p>
+            <p className="text-xs text-slate-400">{user?.email || ''}</p>
           </div>
 
           <div className="sm:text-right space-y-1 text-xs">
             <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
               Tax Invoice
             </span>
-            <h3 className="text-xl font-bold font-mono text-indigo-400">{invoice.id}</h3>
+            <h3 className="text-xl font-bold font-mono text-indigo-400">{invoice.invoiceNumber || invoice.id}</h3>
             <p className="text-slate-300">
               <span className="text-slate-400">Issued:</span> {formatDate(invoice.issueDate)}
             </p>
@@ -152,7 +169,9 @@ export const InvoiceDetailPage = () => {
             </span>
             <h4 className="text-sm font-semibold text-slate-100">{invoice.customerName}</h4>
             <p className="text-slate-300 mt-0.5">{invoice.customerEmail}</p>
-            <p className="text-slate-400 mt-1">Contract Milestone Deliverable</p>
+            {invoice.customerAddress && (
+              <p className="text-slate-400 mt-1">{invoice.customerAddress}</p>
+            )}
           </div>
 
           <div className="sm:text-right flex flex-col justify-center">

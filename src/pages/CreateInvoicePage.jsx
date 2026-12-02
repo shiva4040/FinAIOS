@@ -27,9 +27,7 @@ export const CreateInvoicePage = () => {
     customers[0]?.id || ''
   );
 
-  const [invoiceNumber, setInvoiceNumber] = useState(
-    `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`
-  );
+  const [invoiceNumber, setInvoiceNumber] = useState('');
 
   const [issueDate, setIssueDate] = useState(
     new Date().toISOString().split('T')[0]
@@ -42,21 +40,14 @@ export const CreateInvoicePage = () => {
   });
 
   const [discountPercent, setDiscountPercent] = useState(0);
-  const [notes, setNotes] = useState('Payment terms: Net 15 days. Please make payment via NEFT/RTGS to our designated corporate treasury account.');
+  const [notes, setNotes] = useState('');
 
   const [items, setItems] = useState([
     {
       id: 'item-1',
-      description: 'Enterprise AI Predictive Analytics Suite (Q4)',
+      description: '',
       quantity: 1,
-      unitPrice: 75000,
-      taxRate: 18,
-    },
-    {
-      id: 'item-2',
-      description: 'Dedicated Financial Model Fine-Tuning & SLA Support',
-      quantity: 1,
-      unitPrice: 25000,
+      unitPrice: '',
       taxRate: 18,
     },
   ]);
@@ -114,7 +105,7 @@ export const CreateInvoicePage = () => {
     setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const handleSaveInvoice = (status = 'Pending') => {
+  const handleSaveInvoice = async (status = 'Sent') => {
     if (!selectedCustomer) {
       showToast({
         title: 'Validation Error',
@@ -124,44 +115,49 @@ export const CreateInvoicePage = () => {
       return;
     }
 
-    if (items.some((i) => !i.description.trim())) {
+    if (items.some((i) => !i.description.trim() || Number(i.unitPrice) <= 0)) {
       showToast({
         title: 'Validation Error',
-        message: 'All line items must have a description',
+        message: 'All line items must have a description and unit price above 0',
         type: 'error',
       });
       return;
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      const newInv = createInvoice({
-        id: invoiceNumber,
+    try {
+      const newInv = await createInvoice({
+        invoiceNumber: invoiceNumber.trim() || undefined,
         customerId: selectedCustomer.id,
-        customerName: selectedCustomer.name,
-        customerEmail: selectedCustomer.email,
         issueDate,
         dueDate,
         status,
-        items,
-        discount: discountAmount,
-        taxTotal,
-        subtotal,
-        total,
-        amountPaid: 0,
-        balanceDue: total,
-        notes,
+        items: items.map((i) => ({
+          description: i.description.trim(),
+          quantity: Number(i.quantity) || 1,
+          unitPrice: Number(i.unitPrice) || 0,
+          taxRate: Number(i.taxRate) || 0,
+        })),
+        discountAmount,
+        notes: notes.trim() || undefined,
       });
 
       showToast({
         title: status === 'Draft' ? 'Draft Saved' : 'Invoice Dispatched',
-        message: `Invoice #${invoiceNumber} for ${selectedCustomer.name} created successfully`,
+        message: `Invoice #${newInv.invoiceNumber} for ${selectedCustomer.name} created successfully`,
         type: 'success',
       });
 
-      setIsSubmitting(false);
       navigate(`/invoices/${newInv.id}`);
-    }, 400);
+    } catch (err) {
+      showToast({
+        title: 'Invoice Creation Failed',
+        message: err?.message || 'Unable to create invoice.',
+        type: 'error',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -494,17 +490,15 @@ export const CreateInvoicePage = () => {
           }
         >
           <div className="space-y-6 text-xs">
-            {/* Header */}
             <div className="flex items-start justify-between border-b border-white/10 pb-4">
               <div>
                 <h2 className="text-xl font-bold text-slate-100 font-sans">
-                  Fin<span className="text-indigo-400">AI</span> Technologies Inc.
+                  Commercial Invoice Preview
                 </h2>
-                <p className="text-slate-400 mt-0.5">Embassy Tech Village, Bengaluru, India</p>
-                <p className="text-slate-400">GSTIN: 29AABCU9603R1ZM</p>
+                <p className="text-slate-400 mt-0.5">Currency: {currency}</p>
               </div>
               <div className="text-right">
-                <span className="text-base font-bold font-mono text-indigo-400">{invoiceNumber}</span>
+                <span className="text-base font-bold font-mono text-indigo-400">{invoiceNumber || 'Auto-Generated'}</span>
                 <p className="text-slate-400 mt-0.5">Issued: {formatDate(issueDate)}</p>
                 <p className="text-rose-400 font-semibold">Due: {formatDate(dueDate)}</p>
               </div>

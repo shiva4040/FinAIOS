@@ -30,6 +30,7 @@ class ConversationRepository:
     async def list_conversations(self, user_id: str, limit: int = 20) -> List[AIConversation]:
         stmt = (
             select(AIConversation)
+            .options(selectinload(AIConversation.messages))
             .where(AIConversation.user_id == user_id)
             .order_by(desc(AIConversation.updated_at))
             .limit(limit)

@@ -155,7 +155,7 @@ export const CustomerDetailPage = () => {
                 Corporate Address
               </span>
               <p className="text-slate-200 mt-0.5 leading-relaxed">
-                {customer.address || 'Embassy Tech Village, Bengaluru'}
+                {customer.address || 'Not provided'}
               </p>
             </div>
           </div>
@@ -202,15 +202,19 @@ export const CustomerDetailPage = () => {
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <GlassCard>
-            <h3 className="text-sm font-semibold text-slate-100 mb-3">Client Health Score</h3>
+            <h3 className="text-sm font-semibold text-slate-100 mb-3">Client Account Metrics</h3>
             <div className="space-y-3 text-xs">
               <div className="flex justify-between items-center">
-                <span className="text-slate-400">Payment Punctuality</span>
-                <span className="font-semibold text-emerald-400">94% on-time</span>
+                <span className="text-slate-400">Invoices Issued</span>
+                <span className="font-semibold text-slate-200">{customerInvoices.length}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-slate-400">Contract Engagement</span>
-                <span className="font-semibold text-indigo-300">Annual Enterprise Tier</span>
+                <span className="text-slate-400">Collection Rate</span>
+                <span className="font-semibold text-indigo-300">
+                  {customer.totalInvoiced > 0
+                    ? `${Math.round((customer.totalPaid / customer.totalInvoiced) * 100)}%`
+                    : '—'}
+                </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-slate-400">Customer Lifetime Value</span>
@@ -222,12 +226,13 @@ export const CustomerDetailPage = () => {
           </GlassCard>
 
           <GlassCard>
-            <h3 className="text-sm font-semibold text-slate-100 mb-3">AI Account Summary</h3>
+            <h3 className="text-sm font-semibold text-slate-100 mb-3">Account Summary</h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              {customer.name} is a high-value strategic partner. Average invoice turnaround is 12 days.
-              {customer.outstanding > 0
-                ? ` There is an outstanding balance of ${formatCurrency(customer.outstanding, currency)} pending settlement.`
-                : ' All historical billing is fully reconciled.'}
+              {customerInvoices.length === 0
+                ? `${customer.name} has no invoices recorded yet.`
+                : customer.outstanding > 0
+                ? `${customer.name} has ${customerInvoices.length} invoice${customerInvoices.length > 1 ? 's' : ''} with an outstanding balance of ${formatCurrency(customer.outstanding, currency)}.`
+                : `${customer.name} has ${customerInvoices.length} invoice${customerInvoices.length > 1 ? 's' : ''} and all billing is settled.`}
             </p>
           </GlassCard>
         </div>
@@ -258,7 +263,7 @@ export const CustomerDetailPage = () => {
                       className="hover:bg-white/[0.03] cursor-pointer"
                       onClick={() => navigate(`/invoices/${inv.id}`)}
                     >
-                      <td className="py-3 px-4 font-mono font-bold text-indigo-400">{inv.id}</td>
+                      <td className="py-3 px-4 font-mono font-bold text-indigo-400">{inv.invoiceNumber || inv.id}</td>
                       <td className="py-3 px-4 text-slate-400 font-mono">{formatDate(inv.issueDate)}</td>
                       <td className="py-3 px-4 text-slate-400 font-mono">{formatDate(inv.dueDate)}</td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-slate-100">

@@ -11,7 +11,7 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { AddIncomeModal } from '../components/modals/AddIncomeModal';
 import { ImportCSVModal } from '../components/modals/ImportCSVModal';
 import { AIInsightCard } from '../components/common/AIInsightCard';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import { formatCurrency, formatDate, formatPercentage } from '../utils/formatters';
 import {
   TrendingUp,
   Plus,
@@ -34,7 +34,7 @@ import {
 } from 'recharts';
 
 export const IncomePage = () => {
-  const { transactions, financialSummary, deleteTransaction, monthlyCashFlowData, currency } = useFinance();
+  const { transactions, financialSummary, deleteTransaction, monthlyCashFlowData, incomeCategoryBreakdown, currency } = useFinance();
   const { showToast } = useToast();
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -55,15 +55,24 @@ export const IncomePage = () => {
     );
   }, [transactions, searchTerm]);
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (deletingId) {
-      deleteTransaction(deletingId);
-      showToast({
-        title: 'Income Entry Removed',
-        message: 'The income entry was deleted successfully.',
-        type: 'info',
-      });
-      setDeletingId(null);
+      try {
+        await deleteTransaction(deletingId);
+        showToast({
+          title: 'Income Entry Removed',
+          message: 'The income entry was deleted successfully.',
+          type: 'info',
+        });
+      } catch (err) {
+        showToast({
+          title: 'Delete Failed',
+          message: err?.message || 'Unable to delete income entry.',
+          type: 'error',
+        });
+      } finally {
+        setDeletingId(null);
+      }
     }
   };
 
@@ -71,6 +80,15 @@ export const IncomePage = () => {
     month: d.month,
     income: d.income,
   }));
+
+  const currentMonthLabel = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const topIncomeCat = incomeCategoryBreakdown?.[0];
+  const incomeInsight =
+    incomeList.length === 0
+      ? 'No income entries recorded yet. Add your first inflow or import a CSV to see live revenue analytics.'
+      : topIncomeCat
+      ? `${topIncomeCat.name} accounts for ${topIncomeCat.percentage}% of your income (${formatCurrency(topIncomeCat.value, currency)} across ${topIncomeCat.count} entries).`
+      : `Total recognized income is ${formatCurrency(financialSummary.totalIncome, currency)} across ${incomeList.length} entries.`;
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fade-in">
@@ -107,8 +125,8 @@ export const IncomePage = () => {
 
       {/* AI Insight */}
       <AIInsightCard
-        insight="Enterprise Licensing accounts for 46.4% of your total revenue. Client retainers increased +12.5% compared to the prior quarter."
-        query="Provide a breakdown of our revenue sources and growth trajectory."
+        insight={incomeInsight}
+        query="Provide a breakdown of my revenue sources and monthly trends."
         actionText="Ask FinAI"
       />
 
@@ -117,27 +135,27 @@ export const IncomePage = () => {
         <StatCard
           title="Total Lifetime Income"
           value={formatCurrency(financialSummary.totalIncome, currency)}
-          change="+14.2%"
-          changeType="positive"
-          subtitle="across all client contracts"
+          subtitle={`${incomeList.length} recorded inflow${incomeList.length === 1 ? '' : 's'}`}
           icon={TrendingUp}
           accentColor="emerald"
         />
         <StatCard
           title="Income This Month"
           value={formatCurrency(financialSummary.thisMonthIncome, currency)}
-          change="+8.9%"
-          changeType="positive"
-          subtitle="September 2026 recognized"
+          change={
+            financialSummary.incomeMomPct
+              ? formatPercentage(financialSummary.incomeMomPct)
+              : undefined
+          }
+          changeType={financialSummary.incomeMomPct >= 0 ? 'positive' : 'negative'}
+          subtitle={`${currentMonthLabel} recognized`}
           icon={ArrowUpRight}
           accentColor="emerald"
         />
         <StatCard
           title="Average Monthly Revenue"
           value={formatCurrency(financialSummary.avgMonthlyIncome, currency)}
-          change="+11.0%"
-          changeType="positive"
-          subtitle="trailing 3-month run rate"
+          subtitle="monthly average run rate"
           icon={Layers}
           accentColor="indigo"
         />
@@ -151,7 +169,9 @@ export const IncomePage = () => {
             <p className="text-xs text-slate-400 mt-0.5">Monthly recognized inflow</p>
           </div>
           <span className="text-xs font-mono font-semibold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
-            Strong Upward Trajectory
+            {financialSummary.incomeMomPct
+              ? `${formatPercentage(financialSummary.incomeMomPct)} MoM`
+              : 'Live Ledger'}
           </span>
         </div>
 

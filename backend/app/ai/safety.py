@@ -18,6 +18,73 @@ MONTH_NAMES = {
     "december": 12, "dec": 12,
 }
 
+FINAI_DOMAIN_KEYWORDS = {
+    "finai", "finance", "financial", "money", "balance", "cash", "cashflow",
+    "cash flow", "income", "revenue", "earn", "earned", "earning", "salary",
+    "expense", "expenses", "spend", "spent", "spending", "cost", "burn",
+    "transaction", "transactions", "ledger", "entry", "entries", "payment",
+    "payments", "paid", "unpaid", "invoice", "invoices", "billing", "bill",
+    "receivable", "receivables", "overdue", "due", "customer", "customers",
+    "client", "clients", "vendor", "vendors", "supplier", "suppliers",
+    "category", "categories", "report", "reports", "summary", "summarize",
+    "runway", "profit", "margin", "net", "tax", "gst", "csv", "import",
+    "export", "budget", "month", "year", "week", "today", "yesterday",
+    "quarter", "compare", "comparison", "largest", "biggest", "top",
+    "consulting", "retainer", "project", "owner", "coder", "builder",
+    "developer", "creator", "author", "provider", "shiva", "satyam",
+    "chaurasia", "feature", "features", "help", "currency", "inr", "usd",
+}
+
+GREETING_WORDS = {
+    "hello", "hi", "hey", "greetings", "good morning", "good evening",
+    "good afternoon", "namaste",
+}
+
+FOLLOWUP_HINTS = {
+    "why", "more", "details", "detail", "explain", "breakdown", "break down",
+    "elaborate", "list", "show", "yes", "ok", "okay", "how",
+}
+
+
+def is_project_attribution_query(query: str) -> bool:
+    """Detects questions asking who owns, coded, built, or provided FinAI."""
+    q = query.lower().strip()
+    attribution_nouns = (
+        "owner", "own", "owns", "coder", "code", "coded", "builder", "build",
+        "built", "developer", "develop", "developed", "creator", "create",
+        "created", "maker", "made", "author", "provider", "provide", "provided",
+        "who is satyam", "who is shiva", "satyam", "chaurasia", "credits",
+    )
+    return any(term in q for term in attribution_nouns)
+
+
+def is_in_finai_domain(query: str, has_prior_context: bool = False) -> bool:
+    """
+    Returns True if the message relates to FinAI project info, financial data,
+    greetings, or (when continuing an active chat) short follow-up prompts.
+    """
+    q = query.lower().strip()
+    if not q:
+        return False
+
+    if q in GREETING_WORDS or any(q.startswith(g + " ") for g in GREETING_WORDS):
+        return True
+
+    if is_project_attribution_query(q):
+        return True
+
+    # Check domain keywords or month names
+    if any(kw in q for kw in FINAI_DOMAIN_KEYWORDS):
+        return True
+    if any(re.search(rf"\b{m}\b", q) for m in MONTH_NAMES):
+        return True
+
+    # Allow brief contextual follow-ups inside an existing FinAI conversation
+    if has_prior_context and len(q.split()) <= 5 and any(h in q for h in FOLLOWUP_HINTS):
+        return True
+
+    return False
+
 
 def parse_natural_date_range(query: str, ref_date: Optional[date] = None) -> Tuple[Optional[date], Optional[date]]:
     """

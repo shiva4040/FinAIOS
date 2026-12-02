@@ -173,11 +173,17 @@ export const Navbar = ({ onToggleMobile }) => {
               to="/settings/profile"
               className="flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-white/10 group"
             >
-              <img
-                src={user?.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80'}
-                alt={user?.name || 'User'}
-                className="w-8 h-8 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-white/10 group-hover:ring-indigo-400 transition-all"
-              />
+              {user?.avatar ? (
+                <img
+                  src={user.avatar}
+                  alt={user?.name || 'User'}
+                  className="w-8 h-8 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-white/10 group-hover:ring-indigo-400 transition-all"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-xs font-bold text-indigo-400 uppercase group-hover:border-indigo-400 transition-all">
+                  {(user?.name || user?.email || 'U').slice(0, 2)}
+                </div>
+              )}
             </NavLink>
           </div>
         </div>

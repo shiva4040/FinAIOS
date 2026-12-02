@@ -8,7 +8,7 @@ import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { AIInsightCard } from '../components/common/AIInsightCard';
 import { AddTransactionModal } from '../components/modals/AddTransactionModal';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import { formatCurrency, formatDate, formatPercentage } from '../utils/formatters';
 import {
   Wallet,
   TrendingUp,
@@ -61,6 +61,21 @@ export const DashboardPage = () => {
   };
 
   const recentTransactions = transactions.slice(0, 5);
+  const topExpenseCategory = expenseCategoryBreakdown[0];
+  const currentMonthName = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const thisMonthNet =
+    (financialSummary.thisMonthIncome || 0) - (financialSummary.thisMonthExpenses || 0);
+  const totalExpenseBreakdown = expenseCategoryBreakdown.reduce(
+    (sum, item) => sum + Number(item.value || 0),
+    0
+  );
+
+  const dashboardInsight =
+    transactions.length === 0
+      ? 'No ledger entries recorded yet. Add your first income, expense, or invoice to unlock live AI cash-flow analysis.'
+      : topExpenseCategory
+      ? `Net cash flow stands at ${formatCurrency(financialSummary.netCashFlow, currency)}. ${topExpenseCategory.name} is currently your largest expense category (${topExpenseCategory.percentage}% of spend).`
+      : `Recorded ${formatCurrency(financialSummary.totalIncome, currency)} in income and ${formatCurrency(financialSummary.totalExpenses, currency)} in expenses.`;
 
   // Custom Recharts Tooltip for glass UI
   const CustomTooltip = ({ active, payload, label }) => {
@@ -92,7 +107,7 @@ export const DashboardPage = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
-            {getGreeting()}, {user?.name || 'Shiva'}
+            {getGreeting()}, {user?.name || 'there'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
             Here's your comprehensive financial overview and treasury telemetry.
@@ -121,8 +136,8 @@ export const DashboardPage = () => {
 
       {/* AI Insight Header Component */}
       <AIInsightCard
-        insight="Your operating cash flow velocity is up +14.2% this month. Cloud spend accelerated +18.4%—consider committing to 1-year reserved GPU instances to save ~₹42,000."
-        query="Analyze our cloud GPU compute spend and recommend reservation savings."
+        insight={dashboardInsight}
+        query="Analyze my cash flow, top expenses, and current financial health."
         actionText="Ask FinAI Copilot"
       />
 
@@ -131,26 +146,32 @@ export const DashboardPage = () => {
         <StatCard
           title="Total Treasury Balance"
           value={formatCurrency(financialSummary.totalBalance, currency)}
-          change="+8.4%"
-          changeType="positive"
-          subtitle="liquid reserves across 3 accounts"
+          subtitle="cumulative net balance"
           icon={Wallet}
           accentColor="indigo"
         />
         <StatCard
           title="Total Income"
           value={formatCurrency(financialSummary.totalIncome, currency)}
-          change="+12.5%"
-          changeType="positive"
-          subtitle="current fiscal quarter"
+          change={
+            financialSummary.incomeMomPct
+              ? formatPercentage(financialSummary.incomeMomPct)
+              : undefined
+          }
+          changeType={financialSummary.incomeMomPct >= 0 ? 'positive' : 'negative'}
+          subtitle={`${currentMonthName} MoM`}
           icon={TrendingUp}
           accentColor="emerald"
         />
         <StatCard
           title="Total Expenses"
           value={formatCurrency(financialSummary.totalExpenses, currency)}
-          change="+4.2%"
-          changeType="negative"
+          change={
+            financialSummary.expenseMomPct
+              ? formatPercentage(financialSummary.expenseMomPct)
+              : undefined
+          }
+          changeType={financialSummary.expenseMomPct <= 0 ? 'positive' : 'negative'}
           subtitle="operational expenditures"
           icon={TrendingDown}
           accentColor="rose"
@@ -158,9 +179,8 @@ export const DashboardPage = () => {
         <StatCard
           title="Net Cash Flow"
           value={formatCurrency(financialSummary.netCashFlow, currency)}
-          change="+18.9%"
-          changeType="positive"
-          subtitle="net surplus generation"
+          changeType={financialSummary.netCashFlow >= 0 ? 'positive' : 'negative'}
+          subtitle="net surplus / deficit"
           icon={Sparkles}
           accentColor="sky"
         />
@@ -278,7 +298,7 @@ export const DashboardPage = () => {
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
               <span className="text-[10px] uppercase font-bold text-slate-400">Total</span>
               <span className="text-xs font-bold font-mono text-slate-100">
-                ₹4.58L
+                {formatCurrency(totalExpenseBreakdown, currency)}
               </span>
             </div>
           </div>
@@ -355,11 +375,15 @@ export const DashboardPage = () => {
           {/* Quick Invoice AI insight */}
           <div className="p-3.5 rounded-xl glass-panel border border-amber-500/30 bg-amber-500/[0.04] text-xs">
             <div className="flex items-center justify-between text-amber-400 font-semibold mb-1">
-              <span>Collection Health Alert</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20">Attention</span>
+              <span>Collection Health</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20">
+                {invoiceSummary.overdueCount > 0 ? 'Attention' : 'Healthy'}
+              </span>
             </div>
             <p className="text-slate-300 leading-relaxed text-xs">
-              Invoice #INV-2026-0042 (Acme Technologies) of ₹88,500.00 is 4 days overdue. Automated reminders were queued.
+              {invoiceSummary.overdueCount > 0
+                ? `${invoiceSummary.overdueCount} overdue invoice${invoiceSummary.overdueCount > 1 ? 's' : ''} totaling ${formatCurrency(invoiceSummary.overdue, currency)} require follow-up.`
+                : 'No overdue invoices on record.'}
             </p>
           </div>
         </GlassCard>
@@ -371,8 +395,13 @@ export const DashboardPage = () => {
               <h3 className="text-base font-semibold text-slate-100">Monthly Net Cash Flow</h3>
               <p className="text-xs text-slate-400 mt-0.5">Net capital added to company treasury</p>
             </div>
-            <span className="text-xs font-mono text-emerald-400 font-semibold">
-              +₹1.65L this month
+            <span
+              className={`text-xs font-mono font-semibold ${
+                thisMonthNet >= 0 ? 'text-emerald-400' : 'text-rose-400'
+              }`}
+            >
+              {thisMonthNet >= 0 ? '+' : ''}
+              {formatCurrency(thisMonthNet, currency)} this month
             </span>
           </div>
 

@@ -52,15 +52,24 @@ export const CustomersPage = () => {
     );
   }, [customers, searchTerm]);
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (deletingId) {
-      deleteCustomer(deletingId);
-      showToast({
-        title: 'Customer Removed',
-        message: 'Customer profile deleted from system.',
-        type: 'info',
-      });
-      setDeletingId(null);
+      try {
+        await deleteCustomer(deletingId);
+        showToast({
+          title: 'Customer Removed',
+          message: 'Customer profile deleted from system.',
+          type: 'info',
+        });
+      } catch (err) {
+        showToast({
+          title: 'Delete Failed',
+          message: err?.message || 'Unable to delete customer.',
+          type: 'error',
+        });
+      } finally {
+        setDeletingId(null);
+      }
     }
   };
 

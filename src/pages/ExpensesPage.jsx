@@ -10,7 +10,7 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { AddExpenseModal } from '../components/modals/AddExpenseModal';
 import { ImportCSVModal } from '../components/modals/ImportCSVModal';
 import { AIInsightCard } from '../components/common/AIInsightCard';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import { formatCurrency, formatDate, formatPercentage } from '../utils/formatters';
 import {
   TrendingDown,
   Plus,
@@ -64,15 +64,24 @@ export const ExpensesPage = () => {
     );
   }, [transactions, searchTerm]);
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (deletingId) {
-      deleteTransaction(deletingId);
-      showToast({
-        title: 'Expense Record Deleted',
-        message: 'The expense has been removed from ledger.',
-        type: 'info',
-      });
-      setDeletingId(null);
+      try {
+        await deleteTransaction(deletingId);
+        showToast({
+          title: 'Expense Record Deleted',
+          message: 'The expense has been removed from ledger.',
+          type: 'info',
+        });
+      } catch (err) {
+        showToast({
+          title: 'Delete Failed',
+          message: err?.message || 'Unable to delete expense.',
+          type: 'error',
+        });
+      } finally {
+        setDeletingId(null);
+      }
     }
   };
 
@@ -80,6 +89,15 @@ export const ExpensesPage = () => {
     month: d.month,
     expenses: d.expenses,
   }));
+
+  const currentMonthLabel = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  const topExpenseCat = expenseCategoryBreakdown?.[0];
+  const expenseInsight =
+    expenseList.length === 0
+      ? 'No expenses recorded yet. Record an expense or import a CSV statement to track burn rate and category distribution.'
+      : topExpenseCat
+      ? `${topExpenseCat.name} represents ${topExpenseCat.percentage}% of total spending (${formatCurrency(topExpenseCat.value, currency)} across ${topExpenseCat.count} entries).`
+      : `Total recorded expenses stand at ${formatCurrency(financialSummary.totalExpenses, currency)}.`;
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fade-in">
@@ -116,8 +134,8 @@ export const ExpensesPage = () => {
 
       {/* AI Insight */}
       <AIInsightCard
-        insight="Cloud & Tech represents 17.7% of total spending. A recent spike in AWS compute (+18.4%) accounts for the largest non-payroll variance."
-        query="Where are our biggest expenses and how can we reduce operational burn?"
+        insight={expenseInsight}
+        query="Where are my biggest expenses and how can I optimize spending?"
         actionText="Ask FinAI"
       />
 
@@ -126,36 +144,34 @@ export const ExpensesPage = () => {
         <StatCard
           title="Total Expenses"
           value={formatCurrency(financialSummary.totalExpenses, currency)}
-          change="+4.2%"
-          changeType="negative"
-          subtitle="lifetime operational burn"
+          subtitle={`${expenseList.length} recorded outflow${expenseList.length === 1 ? '' : 's'}`}
           icon={TrendingDown}
           accentColor="rose"
         />
         <StatCard
           title="This Month's Burn"
           value={formatCurrency(financialSummary.thisMonthExpenses, currency)}
-          change="+6.8%"
-          changeType="negative"
-          subtitle="September 2026 total"
+          change={
+            financialSummary.expenseMomPct
+              ? formatPercentage(financialSummary.expenseMomPct)
+              : undefined
+          }
+          changeType={financialSummary.expenseMomPct <= 0 ? 'positive' : 'negative'}
+          subtitle={`${currentMonthLabel} total`}
           icon={Calendar}
           accentColor="rose"
         />
         <StatCard
           title="Average Monthly Expense"
           value={formatCurrency(financialSummary.avgMonthlyExpense, currency)}
-          change="-1.2%"
-          changeType="positive"
-          subtitle="trailing 3 months average"
+          subtitle="monthly average run rate"
           icon={Layers}
           accentColor="indigo"
         />
         <StatCard
           title="Largest Single Expense"
           value={formatCurrency(financialSummary.largestExpense, currency)}
-          change="Fortnightly"
-          changeType="neutral"
-          subtitle="Payroll & Engineering"
+          subtitle={financialSummary.largestExpenseDescription || 'No expenses yet'}
           icon={Flame}
           accentColor="amber"
         />

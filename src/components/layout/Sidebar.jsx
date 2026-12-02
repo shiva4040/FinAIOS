@@ -38,8 +38,8 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
     };
   }, [mobileOpen, setMobileOpen]);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -164,19 +164,25 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
             className="flex items-center gap-3 min-w-0 group"
           >
             <div className="relative">
-              <img
-                src={user?.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80'}
-                alt={user?.name || 'User'}
-                className="w-9 h-9 rounded-xl object-cover ring-1 ring-white/20"
-              />
+              {user?.avatar ? (
+                <img
+                  src={user.avatar}
+                  alt={user?.name || 'User'}
+                  className="w-9 h-9 rounded-xl object-cover ring-1 ring-white/20"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-xl bg-indigo-600/30 border border-indigo-400/40 flex items-center justify-center text-xs font-bold text-indigo-200 uppercase">
+                  {(user?.name || user?.email || 'U').slice(0, 2)}
+                </div>
+              )}
               <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-slate-900" />
             </div>
             <div className="min-w-0 text-left">
               <p className="text-xs font-semibold text-slate-200 truncate group-hover:text-indigo-400 transition-colors">
-                {user?.fullName || user?.name || 'Shiva'}
+                {user?.name || user?.email || 'Account'}
               </p>
               <p className="text-[10px] text-slate-400 truncate">
-                {user?.role || 'CFO'}
+                {user?.email || 'Active Workspace'}
               </p>
             </div>
           </NavLink>
@@ -189,6 +195,10 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
             <LogOut className="w-4 h-4" />
           </button>
         </div>
+        <p className="mt-2.5 text-center text-[10px] text-slate-500 tracking-wide">
+          Developed by <span className="text-slate-400 font-medium">Shiva</span> • Owned by{' '}
+          <span className="text-slate-400 font-medium">Satyam Chaurasia</span>
+        </p>
       </div>
     </div>
   );

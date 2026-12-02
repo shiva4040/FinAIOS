@@ -16,7 +16,7 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
     email: '',
     phone: '',
     address: '',
-    tags: 'Enterprise, SaaS',
+    tags: '',
   });
 
   const [errors, setErrors] = useState({});
@@ -41,7 +41,7 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
         email: '',
         phone: '',
         address: '',
-        tags: 'Enterprise, SaaS',
+        tags: '',
       });
     }
     setErrors({});
@@ -50,24 +50,26 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
   const validate = () => {
     const newErrors = {};
     if (!formData.name.trim()) newErrors.name = 'Client name is required';
-    if (!formData.email.trim()) newErrors.email = 'Billing email is required';
+    if (formData.email.trim() && !/\S+@\S+\.\S+/.test(formData.email.trim())) {
+      newErrors.email = 'Please enter a valid email address';
+    }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!validate() || isSubmitting) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
       const formattedTags = formData.tags
         .split(',')
         .map((t) => t.trim())
         .filter(Boolean);
 
       if (editCustomer) {
-        updateCustomer(editCustomer.id, {
+        await updateCustomer(editCustomer.id, {
           ...formData,
           tags: formattedTags,
         });
@@ -77,7 +79,7 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
           type: 'success',
         });
       } else {
-        addCustomer({
+        await addCustomer({
           ...formData,
           tags: formattedTags,
         });
@@ -87,9 +89,16 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
           type: 'success',
         });
       }
-      setIsSubmitting(false);
       onClose();
-    }, 300);
+    } catch (err) {
+      showToast({
+        title: 'Customer Save Failed',
+        message: err?.message || 'Unable to save customer.',
+        type: 'error',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -118,7 +127,7 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
       <form id="add-customer-form" onSubmit={handleSubmit} className="space-y-4">
         <Input
           label="Account / Brand Name"
-          placeholder="e.g. Acme Technologies"
+          placeholder="Client or account name"
           value={formData.name}
           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
           error={errors.name}
@@ -128,13 +137,13 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
             label="Legal Company Name"
-            placeholder="e.g. Acme Tech Pvt Ltd"
+            placeholder="Registered company name"
             value={formData.company}
             onChange={(e) => setFormData({ ...formData, company: e.target.value })}
           />
           <Input
             label="Primary Contact Person"
-            placeholder="e.g. Alex Rivera"
+            placeholder="Contact person name"
             value={formData.contactPerson}
             onChange={(e) => setFormData({ ...formData, contactPerson: e.target.value })}
           />
@@ -144,16 +153,15 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
           <Input
             label="Billing Email"
             type="email"
-            placeholder="finance@acmetech.io"
+            placeholder="billing@company.com"
             value={formData.email}
             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
             error={errors.email}
-            required
           />
           <Input
             label="Phone Number"
             type="tel"
-            placeholder="+91 98450 12345"
+            placeholder="Contact phone number"
             value={formData.phone}
             onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
           />
@@ -161,14 +169,14 @@ export const AddCustomerModal = ({ isOpen, onClose, editCustomer = null }) => {
 
         <Input
           label="Registered Address"
-          placeholder="e.g. Embassy Tech Village, Outer Ring Road, Bengaluru"
+          placeholder="Billing address"
           value={formData.address}
           onChange={(e) => setFormData({ ...formData, address: e.target.value })}
         />
 
         <Input
           label="Tags (Comma separated)"
-          placeholder="Enterprise, Monthly Retainer, SaaS"
+          placeholder="Optional tags"
           value={formData.tags}
           onChange={(e) => setFormData({ ...formData, tags: e.target.value })}
         />

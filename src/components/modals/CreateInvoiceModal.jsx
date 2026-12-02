@@ -5,34 +5,26 @@ import { Button } from '../common/Button';
 import { useFinance } from '../../context/FinanceContext';
 import { useToast } from '../../context/ToastContext';
 import { formatCurrency } from '../../utils/formatters';
-import {
-  FileText,
-  Plus,
-  Trash2,
-  Calendar,
-  DollarSign,
-  User,
-  Send,
-} from 'lucide-react';
+import { Plus, Trash2, Send } from 'lucide-react';
 
 export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
-  const { customers, createInvoice, currency } = useFinance();
+  const { customers = [], createInvoice, currency } = useFinance();
   const { showToast } = useToast();
 
   const [formData, setFormData] = useState({
     customerId: '',
     customerName: '',
     customerEmail: '',
-    invoiceNumber: `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+    invoiceNumber: '',
     issueDate: new Date().toISOString().split('T')[0],
     dueDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
     paymentTerms: 'Net 30',
-    notes: 'Payment is due within agreed settlement timeline. Direct bank wire details on file.',
+    notes: '',
     discountRate: 0,
   });
 
   const [lineItems, setLineItems] = useState([
-    { id: 1, description: 'Enterprise Retainer Q4', quantity: 1, unitPrice: 50000, taxRate: 18 },
+    { id: 1, description: '', quantity: 1, unitPrice: '', taxRate: 18 },
   ]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -44,15 +36,15 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
         customerId: customers[0]?.id || '',
         customerName: customers[0]?.name || '',
         customerEmail: customers[0]?.email || '',
-        invoiceNumber: `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        invoiceNumber: '',
         issueDate: new Date().toISOString().split('T')[0],
         dueDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
         paymentTerms: 'Net 30',
-        notes: 'Payment is due within agreed settlement timeline. Direct bank wire details on file.',
+        notes: '',
         discountRate: 0,
       });
       setLineItems([
-        { id: 1, description: 'Enterprise Retainer Q4', quantity: 1, unitPrice: 50000, taxRate: 18 },
+        { id: 1, description: '', quantity: 1, unitPrice: '', taxRate: 18 },
       ]);
       setErrors({});
     }
@@ -67,13 +59,20 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
         customerName: cust.name,
         customerEmail: cust.email,
       }));
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        customerId: '',
+        customerName: '',
+        customerEmail: '',
+      }));
     }
   };
 
   const handleAddItem = () => {
     setLineItems((prev) => [
       ...prev,
-      { id: Date.now(), description: '', quantity: 1, unitPrice: 0, taxRate: 18 },
+      { id: Date.now(), description: '', quantity: 1, unitPrice: '', taxRate: 18 },
     ]);
   };
 
@@ -88,7 +87,7 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
         if (item.id === id) {
           return {
             ...item,
-            [field]: field === 'description' ? value : parseFloat(value) || 0,
+            [field]: field === 'description' ? value : value,
           };
         }
         return item;
@@ -96,14 +95,16 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
     );
   };
 
-  // Financial Calculations
   const calculations = useMemo(() => {
     let subtotal = 0;
     let totalTax = 0;
 
     lineItems.forEach((item) => {
-      const lineSub = (item.quantity || 0) * (item.unitPrice || 0);
-      const lineTax = (lineSub * (item.taxRate || 0)) / 100;
+      const qty = parseFloat(item.quantity) || 0;
+      const price = parseFloat(item.unitPrice) || 0;
+      const tax = parseFloat(item.taxRate) || 0;
+      const lineSub = qty * price;
+      const lineTax = (lineSub * tax) / 100;
       subtotal += lineSub;
       totalTax += lineTax;
     });
@@ -121,20 +122,22 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
 
   const validate = () => {
     const newErrors = {};
-    if (!formData.customerName) {
-      newErrors.customer = 'Please select or enter a client name';
+    if (!formData.customerId) {
+      newErrors.customer = 'Please select a registered customer';
     }
     if (!formData.issueDate) {
       newErrors.issueDate = 'Issue date is required';
     }
     if (!formData.dueDate) {
       newErrors.dueDate = 'Due date is required';
+    } else if (formData.dueDate < formData.issueDate) {
+      newErrors.dueDate = 'Due date cannot precede issue date';
     }
     const hasValidItem = lineItems.some(
-      (item) => item.description.trim() && item.quantity > 0 && item.unitPrice > 0
+      (item) => item.description.trim() && Number(item.quantity) > 0 && Number(item.unitPrice) > 0
     );
     if (!hasValidItem) {
-      newErrors.items = 'At least one line item with valid description, quantity, and price is required';
+      newErrors.items = 'At least one line item with valid description, quantity, and unit price is required';
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -145,27 +148,31 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
 
     setIsSubmitting(true);
     try {
-      const invoicePayload = {
-        ...formData,
-        id: formData.invoiceNumber,
+      const created = await createInvoice({
+        customerId: formData.customerId,
+        invoiceNumber: formData.invoiceNumber.trim() || undefined,
+        issueDate: formData.issueDate,
+        dueDate: formData.dueDate,
         status: targetStatus,
-        subtotal: calculations.subtotal,
-        taxAmount: calculations.totalTax,
         discountAmount: calculations.discountAmount,
-        totalAmount: calculations.totalAmount,
-        balanceDue: calculations.totalAmount,
-        items: lineItems.filter((i) => i.description.trim()),
-      };
-
-      await createInvoice(invoicePayload);
+        notes: formData.notes.trim() || undefined,
+        items: lineItems
+          .filter((i) => i.description.trim())
+          .map((i) => ({
+            description: i.description.trim(),
+            quantity: Number(i.quantity) || 1,
+            unitPrice: Number(i.unitPrice) || 0,
+            taxRate: Number(i.taxRate) || 0,
+          })),
+      });
 
       showToast({
-        title: 'Invoice Created',
-        message: `Generated invoice ${formData.invoiceNumber} for ${formData.customerName} (${formatCurrency(calculations.totalAmount, currency)})`,
+        title: targetStatus === 'Draft' ? 'Draft Saved' : 'Invoice Created & Issued',
+        message: `Generated invoice ${created.invoiceNumber} for ${formData.customerName} (${formatCurrency(created.total, currency)})`,
         type: 'success',
       });
 
-      if (onInvoiceCreated) onInvoiceCreated(invoicePayload);
+      if (onInvoiceCreated) onInvoiceCreated(created);
       onClose();
     } catch (err) {
       console.error('Invoice creation failed:', err);
@@ -219,7 +226,6 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
       }
     >
       <div className="space-y-5">
-        {/* Invoice Header Details */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 p-3.5 rounded-xl bg-slate-900/60 border border-slate-800">
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1">
@@ -241,8 +247,8 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
           </div>
 
           <Input
-            label="Invoice Number"
-            required
+            label="Invoice Number (Optional)"
+            placeholder="Auto-generated if empty"
             value={formData.invoiceNumber}
             onChange={(e) => setFormData({ ...formData, invoiceNumber: e.target.value })}
           />
@@ -260,7 +266,6 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
           />
         </div>
 
-        {/* Date Ranges */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
             label="Issue Date"
@@ -280,7 +285,6 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
           />
         </div>
 
-        {/* Line Items Table */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -298,8 +302,8 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
           </div>
 
           <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-            {lineItems.map((item, index) => {
-              const lineTotal = (item.quantity || 0) * (item.unitPrice || 0);
+            {lineItems.map((item) => {
+              const lineTotal = (parseFloat(item.quantity) || 0) * (parseFloat(item.unitPrice) || 0);
               return (
                 <div
                   key={item.id}
@@ -356,7 +360,6 @@ export const CreateInvoiceModal = ({ isOpen, onClose, onInvoiceCreated }) => {
           {errors.items && <p className="text-xs text-rose-400">{errors.items}</p>}
         </div>
 
-        {/* Calculation Summary Card */}
         <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
           <div className="flex items-center gap-2">
             <span className="text-slate-400">Discount (%):</span>

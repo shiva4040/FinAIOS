@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
+import { reportsApi } from '../api/reports';
 import { GlassCard } from '../components/common/GlassCard';
 import { StatCard } from '../components/common/StatCard';
 import { Button } from '../components/common/Button';
@@ -10,17 +11,11 @@ import { formatCurrency } from '../utils/formatters';
 import {
   BarChart3,
   Download,
-  Calendar,
-  Filter,
-  PieChart as PieIcon,
   TrendingUp,
   TrendingDown,
-  Layers,
   FileSpreadsheet,
 } from 'lucide-react';
 import {
-  AreaChart,
-  Area,
   BarChart,
   Bar,
   PieChart,
@@ -31,8 +26,35 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Legend,
 } from 'recharts';
+
+function getDateRangeBounds(rangeKey, yearStr) {
+  const year = parseInt(yearStr, 10) || new Date().getFullYear();
+  const today = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmt = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+  switch (rangeKey) {
+    case 'this-month':
+      return {
+        start_date: `${today.getFullYear()}-${pad(today.getMonth() + 1)}-01`,
+        end_date: fmt(today),
+      };
+    case 'q1':
+      return { start_date: `${year}-01-01`, end_date: `${year}-03-31` };
+    case 'q2':
+      return { start_date: `${year}-04-01`, end_date: `${year}-06-30` };
+    case 'q3':
+      return { start_date: `${year}-07-01`, end_date: `${year}-09-30` };
+    case 'q4':
+      return { start_date: `${year}-10-01`, end_date: `${year}-12-31` };
+    case 'fiscal-year':
+      return { start_date: `${year}-01-01`, end_date: `${year}-12-31` };
+    case 'all-time':
+    default:
+      return {};
+  }
+}
 
 export const ReportsPage = () => {
   const {
@@ -40,14 +62,52 @@ export const ReportsPage = () => {
     invoiceSummary,
     monthlyCashFlowData,
     expenseCategoryBreakdown,
-    incomeCategoryBreakdown,
+    categories = [],
     currency,
   } = useFinance();
   const { showToast } = useToast();
 
-  const [dateRange, setDateRange] = useState('q3-2026');
-  const [selectedYear, setSelectedYear] = useState('2026');
+  const currentYear = String(new Date().getFullYear());
+  const [dateRange, setDateRange] = useState('all-time');
+  const [selectedYear, setSelectedYear] = useState(currentYear);
   const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [reportData, setReportData] = useState(null);
+  const [isExporting, setIsExporting] = useState(false);
+
+  const queryParams = useMemo(() => {
+    const bounds = getDateRangeBounds(dateRange, selectedYear);
+    const params = { currency, ...bounds };
+    if (selectedCategory !== 'ALL') {
+      params.category_id = selectedCategory;
+    }
+    return params;
+  }, [dateRange, selectedYear, selectedCategory, currency]);
+
+  useEffect(() => {
+    let active = true;
+    const loadReport = async () => {
+      try {
+        const res = await reportsApi.getReport('transactions', queryParams);
+        if (active) setReportData(res);
+      } catch (e) {
+        console.warn('Unable to load report summary:', e);
+      }
+    };
+    loadReport();
+    return () => {
+      active = false;
+    };
+  }, [queryParams]);
+
+  const periodIncome =
+    reportData?.summary?.metrics?.total_income !== undefined
+      ? Number(reportData.summary.metrics.total_income)
+      : financialSummary.totalIncome;
+  const periodExpenses =
+    reportData?.summary?.metrics?.total_expenses !== undefined
+      ? Number(reportData.summary.metrics.total_expenses)
+      : financialSummary.totalExpenses;
+  const periodNet = periodIncome - periodExpenses;
 
   const invoiceAnalyticsData = [
     { name: 'Paid Invoices', value: invoiceSummary.paid, color: '#10B981' },
@@ -55,35 +115,66 @@ export const ReportsPage = () => {
     { name: 'Overdue Balance', value: invoiceSummary.overdue, color: '#F43F5E' },
   ];
 
-  const handleExportCSV = () => {
-    showToast({
-      title: 'Report Generated',
-      message: 'Comprehensive financial report exported to FinAI_Report_Q3_2026.csv',
-      type: 'success',
-    });
+  const handleExportCSV = async () => {
+    setIsExporting(true);
+    try {
+      await reportsApi.downloadCsv('transactions', queryParams);
+      showToast({
+        title: 'Report Generated',
+        message: 'Financial transactions report downloaded as CSV.',
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Export Failed',
+        message: err?.message || 'Unable to export CSV report.',
+        type: 'error',
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
 
-  const handleExportPDF = () => {
-    showToast({
-      title: 'PDF Generation',
-      message: 'Compiling financial audit presentation for print/export...',
-      type: 'info',
-    });
-    setTimeout(() => {
-      window.print();
-    }, 400);
+  const handleExportPDF = async () => {
+    setIsExporting(true);
+    try {
+      await reportsApi.downloadPdf('transactions', queryParams);
+      showToast({
+        title: 'PDF Downloaded',
+        message: 'Audit PDF report generated from live database records.',
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'PDF Export Failed',
+        message: err?.message || 'Unable to generate PDF report.',
+        type: 'error',
+      });
+    } finally {
+      setIsExporting(false);
+    }
   };
+
+  const yearNum = parseInt(currentYear, 10);
+  const yearOptions = [
+    { value: String(yearNum), label: `FY ${yearNum}` },
+    { value: String(yearNum - 1), label: `FY ${yearNum - 1}` },
+  ];
+
+  const reportInsight =
+    periodIncome === 0 && periodExpenses === 0
+      ? 'No financial transactions match the selected reporting timeframe yet.'
+      : `For the selected scope, recognized income is ${formatCurrency(periodIncome, currency)} against ${formatCurrency(periodExpenses, currency)} in expenses, yielding a net flow of ${formatCurrency(periodNet, currency)}.`;
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fade-in">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
             Financial Intelligence & Reports
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Executive boardroom-grade treasury telemetry, burn analysis, and cash flow projections
+            Live treasury telemetry, burn analysis, and database-backed audit exports
           </p>
         </div>
 
@@ -93,6 +184,7 @@ export const ReportsPage = () => {
             size="md"
             icon={Download}
             onClick={handleExportCSV}
+            disabled={isExporting}
           >
             Export CSV
           </Button>
@@ -101,20 +193,19 @@ export const ReportsPage = () => {
             size="md"
             icon={FileSpreadsheet}
             onClick={handleExportPDF}
+            disabled={isExporting}
           >
             Export Audit PDF
           </Button>
         </div>
       </div>
 
-      {/* AI Insight */}
       <AIInsightCard
-        insight="Operating margins expanded +5.2% over Q3. Projected cash runway at current burn rate of ₹4.58L/mo is 18.2 months with current reserves."
-        query="Generate a full financial runway projection and scenario sensitivity analysis."
+        insight={reportInsight}
+        query="Generate a full financial summary and expense breakdown for my current records."
         actionText="Ask FinAI"
       />
 
-      {/* Controls & Filter Bar */}
       <GlassCard className="p-4 sm:p-5">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div>
@@ -123,11 +214,13 @@ export const ReportsPage = () => {
               value={dateRange}
               onChange={(e) => setDateRange(e.target.value)}
               options={[
-                { value: 'q3-2026', label: 'Q3 2026 (Jul - Sep)' },
-                { value: 'q2-2026', label: 'Q2 2026 (Apr - Jun)' },
-                { value: 'h1-2026', label: 'H1 2026 (Jan - Jun)' },
-                { value: 'trailing-12', label: 'Trailing 12 Months' },
-                { value: 'all-time', label: 'All Time Fiscal Year' },
+                { value: 'all-time', label: 'All Time' },
+                { value: 'this-month', label: 'This Month' },
+                { value: 'fiscal-year', label: 'Full Selected Year' },
+                { value: 'q1', label: 'Q1 (Jan - Mar)' },
+                { value: 'q2', label: 'Q2 (Apr - Jun)' },
+                { value: 'q3', label: 'Q3 (Jul - Sep)' },
+                { value: 'q4', label: 'Q4 (Oct - Dec)' },
               ]}
             />
           </div>
@@ -137,61 +230,49 @@ export const ReportsPage = () => {
               label="Fiscal Year"
               value={selectedYear}
               onChange={(e) => setSelectedYear(e.target.value)}
-              options={[
-                { value: '2026', label: 'FY 2026 - 2027' },
-                { value: '2025', label: 'FY 2025 - 2026' },
-              ]}
+              options={yearOptions}
             />
           </div>
 
           <div>
             <Select
-              label="Department Scope"
+              label="Category Scope"
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
               options={[
-                { value: 'ALL', label: 'All Company Departments' },
-                { value: 'Engineering', label: 'Engineering & Cloud' },
-                { value: 'Operations', label: 'Operations & Legal' },
-                { value: 'Sales', label: 'Sales & Marketing' },
+                { value: 'ALL', label: 'All Categories' },
+                ...categories.map((c) => ({ value: c.id, label: `${c.name} (${c.type})` })),
               ]}
             />
           </div>
         </div>
       </GlassCard>
 
-      {/* 1. Financial Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
         <StatCard
           title="Period Gross Income"
-          value={formatCurrency(financialSummary.totalIncome, currency)}
-          change="+12.5%"
-          changeType="positive"
+          value={formatCurrency(periodIncome, currency)}
           subtitle="recognized inflows"
           icon={TrendingUp}
           accentColor="emerald"
         />
         <StatCard
           title="Period Gross Expenses"
-          value={formatCurrency(financialSummary.totalExpenses, currency)}
-          change="+4.2%"
-          changeType="negative"
+          value={formatCurrency(periodExpenses, currency)}
           subtitle="operating disbursements"
           icon={TrendingDown}
           accentColor="rose"
         />
         <StatCard
           title="Net Cash Generated"
-          value={formatCurrency(financialSummary.netCashFlow, currency)}
-          change="+18.9%"
-          changeType="positive"
+          value={formatCurrency(periodNet, currency)}
+          changeType={periodNet >= 0 ? 'positive' : 'negative'}
           subtitle="net treasury accretion"
           icon={BarChart3}
           accentColor="indigo"
         />
       </div>
 
-      {/* 2 & 3. Income & Expense Monthly Comparison */}
       <GlassCard>
         <div className="flex items-center justify-between mb-6">
           <div>
@@ -224,7 +305,7 @@ export const ReportsPage = () => {
                 fontSize={11}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(val) => `₹${val / 1000}k`}
+                tickFormatter={(val) => `${currency === 'INR' ? '₹' : '$'}${val / 1000}k`}
               />
               <Tooltip
                 content={({ active, payload, label }) => {
@@ -253,16 +334,14 @@ export const ReportsPage = () => {
         </div>
       </GlassCard>
 
-      {/* 4 & 5. Category Analysis & Invoice Analytics */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Category Breakdown */}
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-base font-semibold text-slate-100">Expenditure Distribution</h3>
               <p className="text-xs text-slate-400 mt-0.5">Where company capital is deployed</p>
             </div>
-            <span className="text-xs font-mono text-slate-300 font-semibold">100% Audited</span>
+            <span className="text-xs font-mono text-slate-300 font-semibold">Live Ledger</span>
           </div>
 
           <div className="h-52 w-full relative flex items-center justify-center">
@@ -301,19 +380,22 @@ export const ReportsPage = () => {
           </div>
 
           <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-white/10 text-xs max-h-36 overflow-y-auto">
-            {expenseCategoryBreakdown.map((c) => (
-              <div key={c.name} className="flex items-center justify-between p-1.5 rounded-lg glass-subtle">
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                  <span className="truncate text-slate-300">{c.name}</span>
+            {expenseCategoryBreakdown.length === 0 ? (
+              <p className="col-span-2 text-center text-slate-500 py-2">No expense categories recorded yet.</p>
+            ) : (
+              expenseCategoryBreakdown.map((c) => (
+                <div key={c.name} className="flex items-center justify-between p-1.5 rounded-lg glass-subtle">
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
+                    <span className="truncate text-slate-300">{c.name}</span>
+                  </div>
+                  <span className="font-mono text-slate-400 ml-1">{c.percentage}%</span>
                 </div>
-                <span className="font-mono text-slate-400 ml-1">{c.percentage}%</span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </GlassCard>
 
-        {/* Invoice Aging & Collection Analytics */}
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <div>

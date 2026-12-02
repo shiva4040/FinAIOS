@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Modal } from '../common/Modal';
 import { Input, Select } from '../common/Input';
 import { Button } from '../common/Button';
@@ -12,14 +12,30 @@ export const AddTransactionModal = ({
   initialType = 'Expense',
   editItem = null,
 }) => {
-  const { addTransaction, updateTransaction, currency } = useFinance();
+  const { addTransaction, updateTransaction, categories = [], customers = [], vendors = [], currency } = useFinance();
   const { showToast } = useToast();
+
+  const incomeCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => c.type === 'income')
+        .map((c) => ({ value: c.id, label: c.name })),
+    [categories]
+  );
+
+  const expenseCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => c.type === 'expense')
+        .map((c) => ({ value: c.id, label: c.name })),
+    [categories]
+  );
 
   const [formData, setFormData] = useState({
     type: initialType,
     description: '',
     amount: '',
-    category: '',
+    categoryId: '',
     date: new Date().toISOString().split('T')[0],
     paymentMethod: 'Bank Transfer',
     reference: '',
@@ -31,24 +47,28 @@ export const AddTransactionModal = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    const activeType = editItem?.type || initialType;
+    const catList = activeType === 'Income' ? incomeCategories : expenseCategories;
+    const defaultCatId = catList[0]?.value || '';
+
     if (editItem) {
       setFormData({
-        type: editItem.type || initialType,
+        type: activeType,
         description: editItem.description || '',
         amount: editItem.amount?.toString() || '',
-        category: editItem.category || '',
+        categoryId: editItem.categoryId || defaultCatId,
         date: editItem.date || new Date().toISOString().split('T')[0],
         paymentMethod: editItem.paymentMethod || 'Bank Transfer',
         reference: editItem.reference || '',
         entityName: editItem.entityName || '',
-        notes: editItem.notes || '',
+        notes: (editItem.notes || '').replace(/^Counterparty:.*\n?/gim, '').trim(),
       });
     } else {
       setFormData({
         type: initialType,
         description: '',
         amount: '',
-        category: initialType === 'Income' ? 'Client Retainer' : 'Cloud & Tech',
+        categoryId: defaultCatId,
         date: new Date().toISOString().split('T')[0],
         paymentMethod: 'Bank Transfer',
         reference: '',
@@ -57,28 +77,7 @@ export const AddTransactionModal = ({
       });
     }
     setErrors({});
-  }, [isOpen, editItem, initialType]);
-
-  const incomeCategories = [
-    { value: 'Client Retainer', label: 'Client Retainer' },
-    { value: 'Enterprise Licensing', label: 'Enterprise Licensing' },
-    { value: 'Consulting', label: 'Consulting Services' },
-    { value: 'Investments', label: 'Investments & Dividends' },
-    { value: 'Affiliate & Referrals', label: 'Affiliate & Referrals' },
-    { value: 'Other Income', label: 'Other Income' },
-  ];
-
-  const expenseCategories = [
-    { value: 'Cloud & Tech', label: 'Cloud & Infrastructure' },
-    { value: 'Salaries & Contractors', label: 'Salaries & Contractors' },
-    { value: 'Office & Rent', label: 'Office & Real Estate' },
-    { value: 'Software & SaaS', label: 'Software & SaaS Tools' },
-    { value: 'Marketing', label: 'Marketing & Ads' },
-    { value: 'Legal & Compliance', label: 'Legal & Compliance' },
-    { value: 'Food & Dining', label: 'Food & Entertainment' },
-    { value: 'Transport & Travel', label: 'Travel & Transport' },
-    { value: 'Other Expense', label: 'Other Operating Expense' },
-  ];
+  }, [isOpen, editItem, initialType, incomeCategories, expenseCategories]);
 
   const paymentMethods = [
     { value: 'Bank Transfer', label: 'Bank Transfer (NEFT/RTGS)' },
@@ -86,27 +85,29 @@ export const AddTransactionModal = ({
     { value: 'UPI', label: 'UPI Instant' },
     { value: 'Stripe', label: 'Stripe Corporate' },
     { value: 'Wire Transfer', label: 'International Wire Transfer' },
-    { value: 'Cash / Petty Cash', label: 'Petty Cash' },
+    { value: 'Cash', label: 'Petty Cash' },
   ];
+
+  const activeCategoryOptions =
+    formData.type === 'Income' ? incomeCategories : expenseCategories;
 
   const validate = () => {
     const newErrors = {};
     if (!formData.description.trim()) newErrors.description = 'Description is required';
     if (!formData.amount || Number(formData.amount) <= 0) newErrors.amount = 'Valid amount is required';
-    if (!formData.category) newErrors.category = 'Category is required';
     if (!formData.date) newErrors.date = 'Date is required';
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!validate() || isSubmitting) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
+    try {
       if (editItem) {
-        updateTransaction(editItem.id, {
+        await updateTransaction(editItem.id, {
           ...formData,
           amount: parseFloat(formData.amount),
         });
@@ -116,7 +117,7 @@ export const AddTransactionModal = ({
           type: 'success',
         });
       } else {
-        addTransaction({
+        await addTransaction({
           ...formData,
           amount: parseFloat(formData.amount),
         });
@@ -126,10 +127,19 @@ export const AddTransactionModal = ({
           type: 'success',
         });
       }
-      setIsSubmitting(false);
       onClose();
-    }, 300);
+    } catch (err) {
+      showToast({
+        title: 'Transaction Error',
+        message: err?.message || 'Unable to save transaction.',
+        type: 'error',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  const counterpartyList = formData.type === 'Income' ? customers : vendors;
 
   return (
     <Modal
@@ -155,15 +165,15 @@ export const AddTransactionModal = ({
       }
     >
       <form id="add-transaction-form" onSubmit={handleSubmit} className="space-y-4">
-        {/* Type Toggle: Income vs Expense */}
         <div className="grid grid-cols-2 gap-3 p-1 rounded-xl glass-subtle">
           <button
             type="button"
+            disabled={Boolean(editItem)}
             onClick={() =>
               setFormData((prev) => ({
                 ...prev,
                 type: 'Income',
-                category: 'Client Retainer',
+                categoryId: incomeCategories[0]?.value || '',
               }))
             }
             className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
@@ -177,11 +187,12 @@ export const AddTransactionModal = ({
           </button>
           <button
             type="button"
+            disabled={Boolean(editItem)}
             onClick={() =>
               setFormData((prev) => ({
                 ...prev,
                 type: 'Expense',
-                category: 'Cloud & Tech',
+                categoryId: expenseCategories[0]?.value || '',
               }))
             }
             className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
@@ -195,12 +206,11 @@ export const AddTransactionModal = ({
           </button>
         </div>
 
-        {/* Description & Amount */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="sm:col-span-2">
             <Input
               label="Description / Purpose"
-              placeholder="e.g. AWS Cloud Clusters or Client Retainer"
+              placeholder="Enter transaction description"
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               error={errors.description}
@@ -222,13 +232,16 @@ export const AddTransactionModal = ({
           </div>
         </div>
 
-        {/* Category & Payment Method */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Select
             label="Category"
-            value={formData.category}
-            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-            options={formData.type === 'Income' ? incomeCategories : expenseCategories}
+            value={formData.categoryId}
+            onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
+            options={
+              activeCategoryOptions.length > 0
+                ? activeCategoryOptions
+                : [{ value: '', label: 'Uncategorized' }]
+            }
             error={errors.category}
           />
           <Select
@@ -239,7 +252,6 @@ export const AddTransactionModal = ({
           />
         </div>
 
-        {/* Date & Reference */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
             label="Transaction Date"
@@ -251,21 +263,27 @@ export const AddTransactionModal = ({
           />
           <Input
             label="Reference # / Transaction ID"
-            placeholder="e.g. UTR-987112049, CC-4921"
+            placeholder="Optional reference ID"
             value={formData.reference}
             onChange={(e) => setFormData({ ...formData, reference: e.target.value })}
           />
         </div>
 
-        {/* Counterparty / Entity name */}
-        <Input
-          label={formData.type === 'Income' ? 'Client / Payer Entity' : 'Vendor / Payee Entity'}
-          placeholder="e.g. Acme Technologies, Amazon Web Services"
-          value={formData.entityName}
-          onChange={(e) => setFormData({ ...formData, entityName: e.target.value })}
-        />
+        <div>
+          <Input
+            label={formData.type === 'Income' ? 'Client / Payer Entity' : 'Vendor / Payee Entity'}
+            list="tx-entity-suggestions"
+            placeholder="Optional counterparty name"
+            value={formData.entityName}
+            onChange={(e) => setFormData({ ...formData, entityName: e.target.value })}
+          />
+          <datalist id="tx-entity-suggestions">
+            {counterpartyList.map((entity) => (
+              <option key={entity.id} value={entity.name} />
+            ))}
+          </datalist>
+        </div>
 
-        {/* Internal Notes */}
         <div>
           <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">
             Internal Ledger Notes (Optional)
@@ -274,7 +292,7 @@ export const AddTransactionModal = ({
             rows="2"
             value={formData.notes}
             onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-            placeholder="Add reconciliation notes, tax codes, or milestone descriptions..."
+            placeholder="Add reconciliation notes or details..."
             className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm resize-none"
           />
         </div>

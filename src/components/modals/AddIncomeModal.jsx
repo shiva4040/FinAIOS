@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Modal } from '../common/Modal';
 import { Input, Select } from '../common/Input';
 import { Button } from '../common/Button';
@@ -7,13 +7,21 @@ import { useToast } from '../../context/ToastContext';
 import { TrendingUp, DollarSign } from 'lucide-react';
 
 export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
-  const { addTransaction, updateTransaction, customers, currency } = useFinance();
+  const { addTransaction, updateTransaction, categories = [], customers = [], currency } = useFinance();
   const { showToast } = useToast();
+
+  const incomeCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => c.type === 'income')
+        .map((c) => ({ value: c.id, label: c.name })),
+    [categories]
+  );
 
   const [formData, setFormData] = useState({
     description: '',
     amount: '',
-    category: 'Client Retainer',
+    categoryId: '',
     date: new Date().toISOString().split('T')[0],
     paymentMethod: 'Bank Transfer',
     reference: '',
@@ -25,22 +33,23 @@ export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    const defaultCatId = incomeCategories[0]?.value || '';
     if (editItem) {
       setFormData({
         description: editItem.description || '',
         amount: editItem.amount?.toString() || '',
-        category: editItem.category || 'Client Retainer',
+        categoryId: editItem.categoryId || defaultCatId,
         date: editItem.date || new Date().toISOString().split('T')[0],
         paymentMethod: editItem.paymentMethod || 'Bank Transfer',
         reference: editItem.reference || '',
         entityName: editItem.entityName || '',
-        notes: editItem.notes || '',
+        notes: (editItem.notes || '').replace(/^Counterparty:.*\n?/gim, '').trim(),
       });
     } else {
       setFormData({
         description: '',
         amount: '',
-        category: 'Client Retainer',
+        categoryId: defaultCatId,
         date: new Date().toISOString().split('T')[0],
         paymentMethod: 'Bank Transfer',
         reference: '',
@@ -49,7 +58,7 @@ export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
       });
     }
     setErrors({});
-  }, [isOpen, editItem]);
+  }, [isOpen, editItem, incomeCategories]);
 
   const validate = () => {
     const newErrors = {};
@@ -109,15 +118,6 @@ export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
     }
   };
 
-  const incomeCategories = [
-    { value: 'Client Retainer', label: 'Client Retainer' },
-    { value: 'Enterprise Licensing', label: 'Enterprise Licensing / SaaS' },
-    { value: 'Advisory & Consulting', label: 'Advisory & Consulting' },
-    { value: 'Investment & Yield', label: 'Investment & Treasury Yield' },
-    { value: 'Grant & Capital', label: 'Grant & Capital Inflow' },
-    { value: 'Other Inflow', label: 'Other Revenue' },
-  ];
-
   const paymentMethods = [
     { value: 'Bank Transfer', label: 'Bank Transfer / NEFT / RTGS' },
     { value: 'Card', label: 'Corporate Credit Card / Stripe' },
@@ -151,17 +151,15 @@ export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
       }
     >
       <form id="add-income-form" onSubmit={handleSubmit} className="space-y-4">
-        {/* Source Description */}
         <Input
           label="Income Source / Description"
           required
-          placeholder="e.g. Q4 Enterprise Retainer, AWS Consulting Settlement"
+          placeholder="Enter income description"
           value={formData.description}
           onChange={(e) => setFormData({ ...formData, description: e.target.value })}
           error={errors.description}
         />
 
-        {/* Amount & Date Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Input
             label={`Inflow Amount (${currency})`}
@@ -186,13 +184,16 @@ export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
           />
         </div>
 
-        {/* Category & Payment Method */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Select
             label="Income Category"
-            options={incomeCategories}
-            value={formData.category}
-            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+            options={
+              incomeCategories.length > 0
+                ? incomeCategories
+                : [{ value: '', label: 'Uncategorized' }]
+            }
+            value={formData.categoryId}
+            onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
           />
 
           <Select
@@ -203,7 +204,6 @@ export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
           />
         </div>
 
-        {/* Client Entity & Reference Number */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -212,7 +212,7 @@ export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
             <input
               type="text"
               list="client-suggestions"
-              placeholder="e.g. Acme Corp, Global Tech Partners"
+              placeholder="Optional client or payer name"
               value={formData.entityName}
               onChange={(e) => setFormData({ ...formData, entityName: e.target.value })}
               className="w-full h-[42px] px-3.5 py-2 rounded-xl glass-input text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-500 transition-colors"
@@ -226,20 +226,19 @@ export const AddIncomeModal = ({ isOpen, onClose, editItem = null }) => {
 
           <Input
             label="Reference / Cheque / UTR #"
-            placeholder="e.g. UTR-982103810, INV-2026-004"
+            placeholder="Optional transaction reference"
             value={formData.reference}
             onChange={(e) => setFormData({ ...formData, reference: e.target.value })}
           />
         </div>
 
-        {/* Ledger Notes */}
         <div>
           <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
             Internal Accounting Notes (Optional)
           </label>
           <textarea
             rows={2}
-            placeholder="Additional contract milestone terms, TDS withholding deductions, or banking reconciliations..."
+            placeholder="Optional accounting or reconciliation notes..."
             value={formData.notes}
             onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
             className="w-full px-3.5 py-2 rounded-xl glass-input text-xs sm:text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-500 transition-colors resize-none"

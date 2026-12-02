@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { authApi } from '../api/auth';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
-import { Sparkles, Lock, Mail, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Sparkles, Lock, Mail, ArrowRight } from 'lucide-react';
 
 export const LoginPage = () => {
-  const [email, setEmail] = useState('shiva@finai.io');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
@@ -19,8 +20,8 @@ export const LoginPage = () => {
 
   const validate = () => {
     const errs = {};
-    if (!email) errs.email = 'Email address is required';
-    else if (!/\S+@\S+\.\S+/.test(email)) errs.email = 'Invalid email format';
+    if (!email.trim()) errs.email = 'Email address is required';
+    else if (!/\S+@\S+\.\S+/.test(email.trim())) errs.email = 'Invalid email format';
     if (!password) errs.password = 'Password is required';
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -32,7 +33,7 @@ export const LoginPage = () => {
 
     setIsLoading(true);
     try {
-      await login(email, password, rememberMe);
+      await login(email.trim(), password, rememberMe);
       showToast({
         title: 'Welcome Back',
         message: 'Successfully authenticated to FinAI Command Center',
@@ -50,22 +51,39 @@ export const LoginPage = () => {
     }
   };
 
-  const handleDemoFill = () => {
-    setEmail('shiva@finai.io');
-    setPassword('enterprise_key_2026');
-    setErrors({});
+  const handleForgotPassword = async () => {
+    if (!email.trim() || !/\S+@\S+\.\S+/.test(email.trim())) {
+      setErrors((prev) => ({
+        ...prev,
+        email: 'Enter your registered email above to request a reset',
+      }));
+      return;
+    }
+
+    try {
+      await authApi.forgotPassword(email.trim());
+      showToast({
+        title: 'Password Reset Requested',
+        message: 'If an account matches that email, a reset token has been generated.',
+        type: 'info',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Reset Request Failed',
+        message: err.message || 'Unable to process password reset request.',
+        type: 'error',
+      });
+    }
   };
 
   return (
     <div className="min-h-[100dvh] relative flex items-center justify-center p-4 sm:p-6 bg-fin-bg-light dark:bg-fin-bg-dark overflow-x-hidden">
-      {/* Subtle ambient orbs */}
       <div className="ambient-glow" aria-hidden="true">
         <div className="ambient-circle-1" />
         <div className="ambient-circle-2" />
       </div>
 
       <div className="w-full max-w-md relative z-10 animate-fade-in my-auto py-6">
-        {/* Brand Banner */}
         <div className="text-center mb-6 sm:mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-indigo-800 text-white shadow-xl shadow-indigo-600/30 border border-indigo-400/30 mb-4 animate-pulse-subtle">
             <Sparkles className="w-7 h-7 text-indigo-100" />
@@ -78,27 +96,17 @@ export const LoginPage = () => {
           </p>
         </div>
 
-        {/* Card */}
         <div className="glass-panel rounded-2xl border border-white/10 shadow-2xl p-5 sm:p-8 backdrop-blur-xl">
-          <div className="mb-6 flex items-center justify-between">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-100">Sign in to FinAI</h2>
-              <p className="text-xs text-slate-400 mt-0.5">Enter your corporate credentials</p>
-            </div>
-            <button
-              type="button"
-              onClick={handleDemoFill}
-              className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 bg-indigo-500/10 px-2.5 py-1 rounded-lg border border-indigo-500/20 transition-colors"
-            >
-              Demo Auto-Fill
-            </button>
+          <div className="mb-6">
+            <h2 className="text-lg font-semibold text-slate-100">Sign in to FinAI</h2>
+            <p className="text-xs text-slate-400 mt-0.5">Enter your account credentials</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <Input
-              label="Corporate Email"
+              label="Email Address"
               type="email"
-              placeholder="shiva@finai.io"
+              placeholder="name@company.com"
               icon={Mail}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -130,13 +138,7 @@ export const LoginPage = () => {
 
               <button
                 type="button"
-                onClick={() =>
-                  showToast({
-                    title: 'Password Reset',
-                    message: 'Demo mode: Please sign in with default credentials.',
-                    type: 'info',
-                  })
-                }
+                onClick={handleForgotPassword}
                 className="text-indigo-400 hover:text-indigo-300 transition-colors"
               >
                 Forgot password?
@@ -155,24 +157,17 @@ export const LoginPage = () => {
             </Button>
           </form>
 
-          {/* Footnote */}
           <div className="mt-6 pt-5 border-t border-white/10 text-center">
             <p className="text-xs text-slate-400">
-              Don't have an enterprise account?{' '}
+              Don&apos;t have a FinAI workspace yet?{' '}
               <Link
                 to="/signup"
-                className="font-medium text-indigo-400 hover:text-indigo-300 transition-colors"
+                className="text-indigo-400 hover:text-indigo-300 font-semibold transition-colors"
               >
                 Create Account
               </Link>
             </p>
           </div>
-        </div>
-
-        {/* Security badge */}
-        <div className="mt-6 flex items-center justify-center gap-2 text-[11px] text-slate-500">
-          <ShieldCheck className="w-4 h-4 text-emerald-500/80" />
-          <span>256-bit AES Financial Encryption & SOC2 Type II Certified</span>
         </div>
       </div>
     </div>
