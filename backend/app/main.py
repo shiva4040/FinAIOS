@@ -1,7 +1,9 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, status
+from pathlib import Path
+from fastapi import FastAPI, status, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -105,3 +107,23 @@ async def readiness_check():
 
 # Include V1 Router
 app.include_router(api_router, prefix=settings.API_V1_STR)
+
+# Optional standalone SPA serving when pre-built dist/ exists alongside backend/
+_DIST_DIR = Path(__file__).resolve().parents[3] / "dist"
+if (_DIST_DIR / "index.html").is_file():
+    _ASSETS_DIR = _DIST_DIR / "assets"
+    if _ASSETS_DIR.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="frontend-assets")
+
+    _DOWNLOADS_DIR = _DIST_DIR / "downloads"
+    if _DOWNLOADS_DIR.is_dir():
+        app.mount("/downloads", StaticFiles(directory=str(_DOWNLOADS_DIR)), name="frontend-downloads")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str):
+        if full_path.startswith(("api/", "docs", "redoc", "openapi.json", "health", "ready")):
+            raise HTTPException(status_code=404, detail="Not Found")
+        candidate = (_DIST_DIR / full_path).resolve()
+        if full_path and candidate.is_file() and _DIST_DIR.resolve() in candidate.parents:
+            return FileResponse(str(candidate))
+        return FileResponse(str(_DIST_DIR / "index.html"))

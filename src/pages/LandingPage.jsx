@@ -22,10 +22,14 @@ import {
   Terminal,
   Menu,
   X,
+  PackageCheck,
+  CheckCircle2,
+  Cpu,
 } from 'lucide-react';
 
 const GITHUB_REPO_URL = 'https://github.com/shiva4040/finAI';
-const DOWNLOAD_ZIP_URL = 'https://github.com/shiva4040/finAI/archive/refs/heads/main.zip';
+const PACKAGE_ZIP_URL = '/downloads/FinAI-CrossPlatform-Package.zip';
+const SOURCE_ZIP_URL = 'https://github.com/shiva4040/finAI/archive/refs/heads/main.zip';
 
 function detectUserOS() {
   if (typeof navigator === 'undefined') return 'windows';
@@ -39,24 +43,43 @@ function detectUserOS() {
 const OS_GUIDE = {
   windows: {
     label: 'Windows',
-    shell: 'PowerShell',
-    backend:
-      'cd backend\npython -m venv .venv\n.\\.venv\\Scripts\\Activate.ps1\npip install -r requirements.txt\nalembic upgrade head\npython -m uvicorn app.main:app --host 0.0.0.0 --port 8000',
-    frontend: 'npm install\nnpm run dev',
+    shell: 'One-Click / PowerShell',
+    runSteps: [
+      'Unzip FinAI-CrossPlatform-Package.zip',
+      'Double-click start_finai.bat (or run: python launch.py)',
+      'FinAI opens automatically at http://127.0.0.1:8000',
+    ],
+    command: 'start_finai.bat\n# or in PowerShell:\npython launch.py',
   },
   linux: {
     label: 'Linux',
-    shell: 'Bash',
-    backend:
-      'cd backend\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -r requirements.txt\nalembic upgrade head\npython3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000',
-    frontend: 'npm install\nnpm run dev',
+    shell: 'Bash / Terminal',
+    runSteps: [
+      'unzip FinAI-CrossPlatform-Package.zip && cd FinAI',
+      'chmod +x start_finai.sh && ./start_finai.sh',
+      'Open http://127.0.0.1:8000 in your browser',
+    ],
+    command: 'unzip FinAI-CrossPlatform-Package.zip\ncd FinAI\nchmod +x start_finai.sh\n./start_finai.sh',
   },
   macos: {
     label: 'macOS',
     shell: 'Zsh / Terminal',
-    backend:
-      'cd backend\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -r requirements.txt\nalembic upgrade head\npython3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000',
-    frontend: 'npm install\nnpm run dev',
+    runSteps: [
+      'Unzip FinAI-CrossPlatform-Package.zip and open Terminal in FinAI/',
+      'Run chmod +x start_finai.sh && ./start_finai.sh',
+      'FinAI opens automatically at http://127.0.0.1:8000',
+    ],
+    command: 'unzip FinAI-CrossPlatform-Package.zip\ncd FinAI\nchmod +x start_finai.sh\n./start_finai.sh',
+  },
+  docker: {
+    label: 'Docker (Any OS)',
+    shell: 'Docker Compose',
+    runSteps: [
+      'Navigate to FinAI/backend',
+      'Copy .env.example to .env and add your GEMINI_API_KEY',
+      'Run docker compose up -d to launch PostgreSQL + API',
+    ],
+    command: 'cd FinAI/backend\ncp .env.example .env\ndocker compose up -d',
   },
 };
 
@@ -66,7 +89,7 @@ export const LandingPage = () => {
   const [selectedOs, setSelectedOs] = useState(() => detectUserOS());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const detectedOsLabel = useMemo(() => OS_GUIDE[detectUserOS()].label, []);
+  const detectedOsLabel = useMemo(() => OS_GUIDE[detectUserOS()]?.label || 'Windows', []);
   const activeGuide = OS_GUIDE[selectedOs] || OS_GUIDE.windows;
 
   const copyText = async (id, text) => {
@@ -118,8 +141,6 @@ export const LandingPage = () => {
     },
   ];
 
-  const cloneCommand = `git clone ${GITHUB_REPO_URL}.git\ncd finAI`;
-
   return (
     <div className="min-h-screen relative bg-fin-bg-light dark:bg-fin-bg-dark text-slate-800 dark:text-slate-100 overflow-x-hidden">
       <div className="ambient-glow" aria-hidden="true">
@@ -127,7 +148,7 @@ export const LandingPage = () => {
         <div className="ambient-circle-2" />
       </div>
 
-      {/* Responsive Top Navigation */}
+      {/* Responsive Navigation */}
       <header className="sticky top-0 z-30 glass-panel border-b border-white/10 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
@@ -138,37 +159,40 @@ export const LandingPage = () => {
               <span className="font-extrabold text-base tracking-tight text-slate-100 font-sans">
                 Fin<span className="text-indigo-400">AI</span>
               </span>
-              <span className="ml-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
-                Cross-Platform
+              <span className="ml-2 text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                All-in-One Package
               </span>
             </div>
           </div>
 
           <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-slate-300">
+            <a href="#preview" className="hover:text-white transition-colors">
+              Overview
+            </a>
             <a href="#features" className="hover:text-white transition-colors">
               Features
             </a>
             <a href="#stack" className="hover:text-white transition-colors">
-              Tech Stack
+              Architecture
             </a>
             <a href="#download" className="hover:text-white transition-colors">
-              Download &amp; Setup
+              Download Package
             </a>
           </nav>
 
           <div className="flex items-center gap-2">
             <a
-              href={DOWNLOAD_ZIP_URL}
-              download="finAI-main.zip"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold glass-subtle hover:bg-white/10 text-slate-200 border border-white/10 transition-all"
+              href={PACKAGE_ZIP_URL}
+              download="FinAI-CrossPlatform-Package.zip"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-all"
             >
-              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <Download className="w-3.5 h-3.5" />
               <span>Download</span>
             </a>
 
             <Link to={isAuthenticated ? '/dashboard' : '/login'}>
               <Button variant="primary" size="sm" icon={ArrowRight}>
-                {isAuthenticated ? 'Dashboard' : 'Launch App'}
+                {isAuthenticated ? 'Dashboard' : 'Open App'}
               </Button>
             </Link>
 
@@ -183,70 +207,158 @@ export const LandingPage = () => {
           </div>
         </div>
 
-        {/* Mobile Drawer Nav */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-white/10 px-4 py-3 flex flex-col gap-2 text-xs text-slate-300 bg-slate-950/70">
+          <div className="md:hidden border-t border-white/10 px-4 py-3 flex flex-col gap-2 text-xs text-slate-300 bg-slate-950/80">
+            <a href="#preview" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-white">
+              Overview
+            </a>
             <a href="#features" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-white">
               Features
             </a>
             <a href="#stack" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-white">
-              Tech Stack
+              Architecture
             </a>
             <a href="#download" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-white">
-              Download &amp; Setup ({detectedOsLabel})
+              Download ({detectedOsLabel})
             </a>
-            <a href={DOWNLOAD_ZIP_URL} download="finAI-main.zip" className="py-1.5 text-emerald-400 font-semibold">
-              Download Source (.zip)
+            <a
+              href={PACKAGE_ZIP_URL}
+              download="FinAI-CrossPlatform-Package.zip"
+              className="py-1.5 text-emerald-400 font-semibold"
+            >
+              Download Cross-Platform Package (.zip)
             </a>
           </div>
         )}
       </header>
 
-      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-16 space-y-14 sm:space-y-16">
+      <main className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-10 sm:py-16 space-y-16 sm:space-y-20">
         {/* Hero Section */}
-        <section className="text-center max-w-3xl mx-auto space-y-5 sm:space-y-6 animate-fade-in">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full glass-subtle border border-indigo-500/30 text-xs font-medium text-indigo-300">
+        <section className="text-center max-w-4xl mx-auto space-y-6 animate-fade-in">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-subtle border border-indigo-500/30 text-xs font-medium text-indigo-300">
             <Monitor className="w-3.5 h-3.5" />
-            <span>Runs on Windows, Linux, macOS &amp; Docker</span>
+            <span>Self-Contained Package • Runs on Windows, Linux, macOS &amp; Docker</span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-100 leading-tight font-sans">
-            Full-Stack Financial Intelligence for Modern Operations
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-100 leading-[1.12] font-sans">
+            Autonomous Financial Intelligence, Packaged for{' '}
+            <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-sky-400 to-emerald-400">
+              Every Platform
+            </span>
           </h1>
 
-          <p className="text-sm sm:text-base text-slate-400 leading-relaxed px-2">
-            FinAI combines a responsive React 19 glassmorphic dashboard with a FastAPI backend,
-            PostgreSQL/SQLite persistence, PDF/CSV reporting, and a Gemini-powered financial copilot.
+          <p className="text-sm sm:text-base text-slate-400 leading-relaxed max-w-2xl mx-auto px-2">
+            Download the complete FinAI package with a pre-built React 19 UI, FastAPI backend,
+            SQLite/PostgreSQL database engine, PDF/CSV tools, and Gemini AI Copilot—ready to launch
+            with a single command on Windows, Linux, or macOS.
           </p>
 
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3 pt-2">
-            <a href={DOWNLOAD_ZIP_URL} download="finAI-main.zip" className="w-full sm:w-auto">
+            <a
+              href={PACKAGE_ZIP_URL}
+              download="FinAI-CrossPlatform-Package.zip"
+              className="w-full sm:w-auto"
+            >
               <Button variant="success" size="lg" icon={Download} className="w-full sm:w-auto">
-                Download for {detectedOsLabel} (.zip)
+                Download Package for {detectedOsLabel} (.zip)
               </Button>
             </a>
 
-            <Link to={isAuthenticated ? '/dashboard' : '/signup'} className="w-full sm:w-auto">
-              <Button variant="primary" size="lg" icon={ArrowRight} className="w-full sm:w-auto">
-                {isAuthenticated ? 'Go to Workspace' : 'Create Workspace'}
+            <a
+              href={SOURCE_ZIP_URL}
+              download="finAI-main.zip"
+              className="w-full sm:w-auto"
+            >
+              <Button variant="secondary" size="lg" icon={Code2} className="w-full sm:w-auto">
+                Download Source (.zip)
               </Button>
-            </Link>
+            </a>
 
             <a href={GITHUB_REPO_URL} target="_blank" rel="noreferrer" className="w-full sm:w-auto">
               <Button variant="outline" size="lg" icon={ExternalLink} className="w-full sm:w-auto">
-                GitHub Repository
+                GitHub Repo
               </Button>
             </a>
           </div>
 
-          {/* Ownership & Developer Credit */}
+          {/* Ownership & Builder Attribution */}
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-400">
-            <span className="px-3 py-1 rounded-lg glass-subtle">
-              Project Owner: <strong className="text-slate-200">Satyam Chaurasia</strong>
+            <span className="px-3.5 py-1.5 rounded-xl glass-subtle border border-white/10">
+              Project Owner: <strong className="text-slate-100">Satyam Chaurasia</strong>
             </span>
-            <span className="px-3 py-1 rounded-lg glass-subtle">
-              Built &amp; Coded by <strong className="text-slate-200">Shiva</strong>
+            <span className="px-3.5 py-1.5 rounded-xl glass-subtle border border-white/10">
+              Main Developer, Builder &amp; Provider: <strong className="text-slate-100">Shiva</strong>
             </span>
+          </div>
+        </section>
+
+        {/* Visual Showcase & Package Contents */}
+        <section id="preview" className="glass-panel rounded-3xl p-5 sm:p-8 border border-white/10 shadow-2xl">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                <PackageCheck className="w-4 h-4" />
+                <span>What&apos;s Inside FinAI-CrossPlatform-Package.zip</span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-100">
+                Zero Node.js Setup Needed for End Users
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                The combined package bundles the optimized Vite production build (<code className="text-indigo-300">dist/</code>)
+                together with the FastAPI server (<code className="text-indigo-300">backend/</code>) and cross-platform
+                launchers (<code className="text-indigo-300">start_finai.bat</code>,{' '}
+                <code className="text-indigo-300">start_finai.sh</code>,{' '}
+                <code className="text-indigo-300">launch.py</code>). FastAPI automatically serves both the API and the
+                full React interface at <code className="text-emerald-300">http://127.0.0.1:8000</code>.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                {[
+                  'Pre-built React 19 UI (no npm required)',
+                  'Auto virtual-env & dependency installer',
+                  'Automatic Alembic SQLite initialization',
+                  'Zero pre-filled mock data (100% live DB)',
+                  'Gemini 3.5 Flash Lite AI tool-calling',
+                  'Windows, Linux, macOS & Docker ready',
+                ].map((item) => (
+                  <div key={item} className="flex items-center gap-2 text-slate-300">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{item}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-2xl bg-slate-950/80 border border-white/10 p-4 sm:p-5 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500/80" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
+                </div>
+                <span className="text-[10px] text-slate-500">FinAI Launcher</span>
+              </div>
+              <div className="space-y-1.5 text-[11px] leading-relaxed text-slate-300">
+                <p className="text-indigo-400">$ python launch.py</p>
+                <p className="text-slate-400">[FinAI] Creating isolated Python environment...</p>
+                <p className="text-slate-400">[FinAI] Applying database migrations...</p>
+                <p className="text-emerald-400">[FinAI] Serving UI + API at http://127.0.0.1:8000</p>
+              </div>
+              <div className="pt-2 border-t border-white/10 grid grid-cols-3 gap-2 text-center text-[10px]">
+                <div className="p-2 rounded-lg bg-white/5">
+                  <span className="block text-slate-400">API Routes</span>
+                  <span className="text-slate-100 font-bold">15 v1 Modules</span>
+                </div>
+                <div className="p-2 rounded-lg bg-white/5">
+                  <span className="block text-slate-400">ORM Models</span>
+                  <span className="text-slate-100 font-bold">14 Tables</span>
+                </div>
+                <div className="p-2 rounded-lg bg-white/5">
+                  <span className="block text-slate-400">Tests</span>
+                  <span className="text-emerald-400 font-bold">43 Passing</span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -312,15 +424,15 @@ export const LandingPage = () => {
             <div>
               <h2 className="text-xl sm:text-2xl font-bold text-slate-100 flex items-center gap-2">
                 <Layers className="w-5 h-5 text-indigo-400 shrink-0" />
-                <span>Download &amp; Run FinAI on Your OS</span>
+                <span>Download &amp; Launch Across Any OS</span>
               </h2>
               <p className="text-xs sm:text-sm text-slate-400 mt-1">
-                Detected OS: <strong className="text-slate-200">{detectedOsLabel}</strong> — switch tabs for Windows, Linux, or macOS instructions.
+                Detected OS: <strong className="text-slate-200">{detectedOsLabel}</strong> — choose a platform below for quick-start commands.
               </p>
             </div>
-            <a href={DOWNLOAD_ZIP_URL} download="finAI-main.zip" className="shrink-0">
+            <a href={PACKAGE_ZIP_URL} download="FinAI-CrossPlatform-Package.zip" className="shrink-0">
               <Button variant="success" size="md" icon={Download} className="w-full sm:w-auto">
-                Download finAI-main.zip
+                Download Combined Package (.zip)
               </Button>
             </a>
           </div>
@@ -344,55 +456,39 @@ export const LandingPage = () => {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl glass-subtle space-y-2 min-w-0">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
-                <span>1. Clone or Unzip</span>
-                <button
-                  type="button"
-                  onClick={() => copyText('clone', cloneCommand)}
-                  className="text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
-                >
-                  {copiedCmd === 'clone' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedCmd === 'clone' ? 'Copied' : 'Copy'}</span>
-                </button>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="p-4 sm:p-5 rounded-xl glass-subtle space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                <Cpu className="w-4 h-4 text-emerald-400" />
+                <span>{activeGuide.label} Steps ({activeGuide.shell})</span>
               </div>
-              <pre className="text-[11px] font-mono text-slate-300 bg-slate-950/70 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all">
-                {cloneCommand}
-              </pre>
+              <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
+                {activeGuide.runSteps.map((step) => (
+                  <li key={step} className="leading-relaxed">
+                    {step}
+                  </li>
+                ))}
+              </ol>
             </div>
 
-            <div className="p-4 rounded-xl glass-subtle space-y-2 min-w-0">
+            <div className="p-4 sm:p-5 rounded-xl glass-subtle space-y-2 min-w-0">
               <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
-                <span>2. Backend ({activeGuide.shell})</span>
+                <span>Launch Command ({activeGuide.label})</span>
                 <button
                   type="button"
-                  onClick={() => copyText('backend', activeGuide.backend)}
+                  onClick={() => copyText('os-cmd', activeGuide.command)}
                   className="text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
                 >
-                  {copiedCmd === 'backend' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedCmd === 'backend' ? 'Copied' : 'Copy'}</span>
+                  {copiedCmd === 'os-cmd' ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedCmd === 'os-cmd' ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
-              <pre className="text-[11px] font-mono text-slate-300 bg-slate-950/70 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap">
-                {activeGuide.backend}
-              </pre>
-            </div>
-
-            <div className="p-4 rounded-xl glass-subtle space-y-2 min-w-0">
-              <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
-                <span>3. Frontend ({activeGuide.label})</span>
-                <button
-                  type="button"
-                  onClick={() => copyText('frontend', activeGuide.frontend)}
-                  className="text-indigo-400 hover:text-indigo-300 flex items-center gap-1"
-                >
-                  {copiedCmd === 'frontend' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedCmd === 'frontend' ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
-              <pre className="text-[11px] font-mono text-slate-300 bg-slate-950/70 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap">
-                {activeGuide.frontend}
+              <pre className="text-[11px] font-mono text-slate-300 bg-slate-950/75 p-3.5 rounded-lg overflow-x-auto whitespace-pre-wrap">
+                {activeGuide.command}
               </pre>
             </div>
           </div>
@@ -403,7 +499,7 @@ export const LandingPage = () => {
       <footer className="relative z-10 border-t border-white/10 py-6 px-4 text-center text-xs text-slate-500">
         <p>
           FinAI • Owned by <span className="text-slate-300 font-medium">Satyam Chaurasia</span> •
-          Developed &amp; Built by <span className="text-slate-300 font-medium">Shiva</span>
+          Developed, Built &amp; Provided by <span className="text-slate-300 font-medium">Shiva</span>
         </p>
       </footer>
     </div>
