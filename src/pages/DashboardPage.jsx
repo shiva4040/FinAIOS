@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { useFinance } from '../context/FinanceContext';
 import { StatCard } from '../components/common/StatCard';
 import { GlassCard } from '../components/common/GlassCard';
@@ -40,6 +41,7 @@ import {
 
 export const DashboardPage = () => {
   const { user } = useAuth();
+  const { isDark, t } = useTheme();
   const {
     transactions,
     financialSummary,
@@ -49,15 +51,23 @@ export const DashboardPage = () => {
     currency,
   } = useFinance();
 
+  const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(148,163,184,0.28)';
+  const axisStroke = isDark ? '#94a3b8' : '#64748b';
+  const currencySym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
+  const hasExpenseSlices = expenseCategoryBreakdown.some((c) => c.value > 0);
+  const pieChartData = hasExpenseSlices
+    ? expenseCategoryBreakdown
+    : [{ name: 'No Expenses Yet', value: 1, color: isDark ? 'rgba(148,163,184,0.22)' : '#e2e8f0', isEmpty: true }];
+
   const navigate = useNavigate();
   const [isAddTxModalOpen, setIsAddTxModalOpen] = useState(false);
 
   // Dynamic greeting based on time of day
   const getGreeting = () => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
+    if (hour < 12) return t('goodMorning');
+    if (hour < 18) return t('goodAfternoon');
+    return t('goodEvening');
   };
 
   const recentTransactions = transactions.slice(0, 5);
@@ -106,11 +116,11 @@ export const DashboardPage = () => {
       {/* Header Greeting & Quick Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
             {getGreeting()}, {user?.name || 'there'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Here's your comprehensive financial overview and treasury telemetry.
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            {t('dashboardSubtitle')}
           </p>
         </div>
 
@@ -121,7 +131,7 @@ export const DashboardPage = () => {
             icon={FileText}
             onClick={() => navigate('/invoices/create')}
           >
-            Create Invoice
+            {t('createInvoice')}
           </Button>
           <Button
             variant="primary"
@@ -129,7 +139,7 @@ export const DashboardPage = () => {
             icon={Plus}
             onClick={() => setIsAddTxModalOpen(true)}
           >
-            Add Transaction
+            {t('addTransaction')}
           </Button>
         </div>
       </div>
@@ -144,14 +154,14 @@ export const DashboardPage = () => {
       {/* Primary Financial Metric Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
         <StatCard
-          title="Total Treasury Balance"
+          title={t('totalTreasuryBalance')}
           value={formatCurrency(financialSummary.totalBalance, currency)}
           subtitle="cumulative net balance"
           icon={Wallet}
           accentColor="indigo"
         />
         <StatCard
-          title="Total Income"
+          title={t('totalIncome')}
           value={formatCurrency(financialSummary.totalIncome, currency)}
           change={
             financialSummary.incomeMomPct
@@ -164,7 +174,7 @@ export const DashboardPage = () => {
           accentColor="emerald"
         />
         <StatCard
-          title="Total Expenses"
+          title={t('totalExpenses')}
           value={formatCurrency(financialSummary.totalExpenses, currency)}
           change={
             financialSummary.expenseMomPct
@@ -177,7 +187,7 @@ export const DashboardPage = () => {
           accentColor="rose"
         />
         <StatCard
-          title="Net Cash Flow"
+          title={t('netCashFlow')}
           value={formatCurrency(financialSummary.netCashFlow, currency)}
           changeType={financialSummary.netCashFlow >= 0 ? 'positive' : 'negative'}
           subtitle="net surplus / deficit"
@@ -192,8 +202,8 @@ export const DashboardPage = () => {
         <GlassCard className="lg:col-span-2">
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">
-                Income vs Expenses Movement
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                {t('incomeVsExpenses')}
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
                 Comparison across trailing 7 months of operational flow
@@ -224,20 +234,20 @@ export const DashboardPage = () => {
                     <stop offset="95%" stopColor="#F43F5E" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
                 <XAxis
                   dataKey="month"
-                  stroke="#94a3b8"
+                  stroke={axisStroke}
                   fontSize={11}
                   tickLine={false}
-                  axisLine={{ stroke: 'rgba(255,255,255,0.1)' }}
+                  axisLine={{ stroke: gridStroke }}
                 />
                 <YAxis
-                  stroke="#94a3b8"
+                  stroke={axisStroke}
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(val) => `₹${val / 1000}k`}
+                  tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
                 />
                 <Tooltip content={<CustomTooltip />} />
                 <Area
@@ -267,10 +277,10 @@ export const DashboardPage = () => {
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">
-                Expense Breakdown
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                {t('expenseBreakdown')}
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">Top budget allocations</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t('topBudgetAllocations')}</p>
             </div>
             <span className="text-xs text-indigo-400 font-medium">This Month</span>
           </div>
@@ -279,45 +289,51 @@ export const DashboardPage = () => {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={expenseCategoryBreakdown}
+                  data={pieChartData}
                   cx="50%"
                   cy="50%"
                   innerRadius={50}
                   outerRadius={75}
-                  paddingAngle={3}
+                  paddingAngle={hasExpenseSlices ? 3 : 0}
                   dataKey="value"
                 >
-                  {expenseCategoryBreakdown.map((entry, index) => (
+                  {pieChartData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
                   ))}
                 </Pie>
-                <Tooltip content={<CustomTooltip />} />
+                {hasExpenseSlices && <Tooltip content={<CustomTooltip />} />}
               </PieChart>
             </ResponsiveContainer>
             {/* Center total */}
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span className="text-[10px] uppercase font-bold text-slate-400">Total</span>
-              <span className="text-xs font-bold font-mono text-slate-100">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Total</span>
+              <span className="text-xs font-bold font-mono text-slate-900 dark:text-slate-100">
                 {formatCurrency(totalExpenseBreakdown, currency)}
               </span>
             </div>
           </div>
 
-          <div className="space-y-2 mt-2 pt-2 border-t border-white/10 max-h-36 overflow-y-auto">
-            {expenseCategoryBreakdown.slice(0, 4).map((cat) => (
-              <div key={cat.name} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 truncate">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
-                  <span className="text-slate-300 truncate">{cat.name}</span>
+          <div className="space-y-2 mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 max-h-36 overflow-y-auto">
+            {expenseCategoryBreakdown.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-2">
+                Add an expense to view category allocations.
+              </p>
+            ) : (
+              expenseCategoryBreakdown.slice(0, 4).map((cat) => (
+                <div key={cat.name} className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
+                    <span className="text-slate-700 dark:text-slate-300 truncate">{cat.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono">
+                    <span className="text-slate-500 dark:text-slate-400">{cat.percentage}%</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-200">
+                      {formatCurrency(cat.value, currency)}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 font-mono">
-                  <span className="text-slate-400">{cat.percentage}%</span>
-                  <span className="font-semibold text-slate-200">
-                    {formatCurrency(cat.value, currency)}
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </GlassCard>
       </div>
@@ -408,14 +424,14 @@ export const DashboardPage = () => {
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={monthlyCashFlowData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                <XAxis dataKey="month" stroke={axisStroke} fontSize={11} tickLine={false} />
                 <YAxis
-                  stroke="#94a3b8"
+                  stroke={axisStroke}
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(val) => `₹${val / 1000}k`}
+                  tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
                 />
                 <Tooltip content={<CustomTooltip />} />
                 <Bar

@@ -87,11 +87,11 @@ export const LoginPage = () => {
         password: `FinAIOS#${suffix}9A`,
       });
       showToast({
-        title: 'Guest Trial Ready',
-        message: 'You are signed in with free starter AI tokens to test FinAIOS.',
-        type: 'success',
+        title: 'Guest Demo Active',
+        message: 'Guest mode includes Ledger & Invoices. Sign up or log in to unlock FinAIOS AI Chatbot.',
+        type: 'info',
       });
-      navigate('/ai-assistant');
+      navigate('/dashboard');
     } catch (err) {
       showToast({
         title: 'Guest Launch Failed',
@@ -193,7 +193,7 @@ export const LoginPage = () => {
               isLoading={isGuestLoading}
               onClick={handleGuestAccess}
             >
-              Continue as Guest (Free AI Trial)
+              Continue as Guest (Ledger Demo — No AI)
             </Button>
           </form>
 

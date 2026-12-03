@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFinance } from '../../context/FinanceContext';
+import { useTheme } from '../../context/ThemeContext';
 import { formatRelativeTime } from '../../utils/formatters';
 import { ConfirmModal } from '../common/ConfirmModal';
 import {
@@ -26,6 +27,7 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
     deleteNotification,
     clearAllNotifications,
   } = useFinance();
+  const { t } = useTheme();
 
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
@@ -123,39 +125,41 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
       >
         {/* Header */}
         <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/25 flex items-center justify-center">
-                <Bell className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/25 flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               </div>
-              <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Notification Center
-              </h4>
-              {unreadCount > 0 && (
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-mono">
-                  {unreadCount} new
-                </span>
-              )}
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+                  {t('notifications')}
+                </h4>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {unreadCount > 0
+                    ? `${unreadCount} ${unreadCount > 1 ? t('unreadAlertsPlural') : t('unreadAlerts')}`
+                    : t('allCaughtUp')}
+                </p>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 pt-0.5 shrink-0">
               {unreadCount > 0 && (
                 <button
                   onClick={markAllNotificationsRead}
-                  className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
-                  title="Mark all as read"
+                  className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 transition-colors flex items-center gap-1"
+                  title={t('markRead')}
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Read All</span>
+                  <span>{t('markRead')}</span>
                 </button>
               )}
               {notifications.length > 0 && (
                 <button
                   onClick={() => setShowClearConfirm(true)}
-                  className="text-[11px] font-medium text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
-                  title="Clear all notifications"
+                  className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 dark:hover:text-rose-400 transition-colors"
+                  title={t('clear')}
                 >
-                  Clear
+                  {t('clear')}
                 </button>
               )}
             </div>
@@ -163,8 +167,8 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
 
           <div className="flex items-center gap-1.5">
             {[
-              { id: 'all', label: `All (${notifications.length})` },
-              { id: 'unread', label: `Unread (${unreadCount})` },
+              { id: 'all', label: `${t('allTab')} (${notifications.length})` },
+              { id: 'unread', label: `${t('unreadTab')} (${unreadCount})` },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -190,7 +194,7 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
                 <Bell className="w-4 h-4" />
               </div>
               <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                {filter === 'unread' ? 'All notifications are caught up.' : 'No notifications yet.'}
+                {filter === 'unread' ? t('noUnreadNotifications') : t('noNotifications')}
               </p>
             </div>
           ) : (
@@ -253,9 +257,9 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
             }}
             className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
           >
-            Notification Rules
+            {t('notificationRules')}
           </button>
-          <span className="text-slate-400 dark:text-slate-500">Real-time ledger feed</span>
+          <span className="text-slate-400 dark:text-slate-500">{t('realtimeLedgerFeed')}</span>
         </div>
       </div>
 

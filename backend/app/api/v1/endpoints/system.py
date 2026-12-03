@@ -5,9 +5,10 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
 from pathlib import Path
 from typing import Optional
+import certifi
+import httpx
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
@@ -58,35 +59,62 @@ def fetch_latest_release(force: bool = False) -> dict:
         "checked_offline": False,
     }
 
+    ca_bundle = certifi.where()
     try:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": f"FinAIOS/{APP_VERSION}"},
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        tag = str(payload.get("tag_name") or APP_VERSION).lstrip("vV")
-        assets = payload.get("assets") or []
-        dl_url = None
-        for a in assets:
-            if a.get("name") == asset_target:
-                dl_url = a.get("browser_download_url")
-                break
-        is_newer = _parse_ver(tag) > _parse_ver(APP_VERSION)
-        data = {
-            **default_resp,
-            "latest_version": tag,
-            "update_available": is_newer,
-            "release_url": payload.get("html_url") or default_resp["release_url"],
-            "release_notes": (payload.get("body") or "")[:400] or default_resp["release_notes"],
-            "download_url": dl_url,
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"FinAIOS/{APP_VERSION}",
+            "Cache-Control": "no-cache",
         }
-        _CACHE["ts"] = now
-        _CACHE["data"] = data
-        return data
+        with httpx.Client(timeout=8.0, verify=ca_bundle, follow_redirects=True) as client:
+            resp = client.get(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest", headers=headers)
+            if resp.status_code == 200:
+                payload = resp.json()
+                tag = str(payload.get("tag_name") or APP_VERSION).lstrip("vV")
+                assets = payload.get("assets") or []
+                dl_url = None
+                for a in assets:
+                    if a.get("name") == asset_target:
+                        dl_url = a.get("browser_download_url")
+                        break
+                if not dl_url:
+                    dl_url = f"https://github.com/{GITHUB_REPO}/releases/download/v{tag}/{asset_target}"
+                is_newer = _parse_ver(tag) > _parse_ver(APP_VERSION)
+                data = {
+                    **default_resp,
+                    "latest_version": tag,
+                    "update_available": is_newer,
+                    "release_url": payload.get("html_url") or default_resp["release_url"],
+                    "release_notes": (payload.get("body") or "")[:1200] or default_resp["release_notes"],
+                    "download_url": dl_url,
+                }
+                _CACHE["ts"] = now
+                _CACHE["data"] = data
+                return data
+
+        # Fallback without GitHub REST API rate limits via release redirect
+        with httpx.Client(timeout=8.0, verify=ca_bundle, follow_redirects=False) as client:
+            red = client.get(f"https://github.com/{GITHUB_REPO}/releases/latest", headers={"User-Agent": f"FinAIOS/{APP_VERSION}"})
+            loc = red.headers.get("location") or ""
+            if "/releases/tag/" in loc:
+                tag = loc.rsplit("/", 1)[-1].lstrip("vV")
+                is_newer = _parse_ver(tag) > _parse_ver(APP_VERSION)
+                data = {
+                    **default_resp,
+                    "latest_version": tag,
+                    "update_available": is_newer,
+                    "release_url": f"https://github.com/{GITHUB_REPO}/releases/tag/v{tag}",
+                    "release_notes": f"FinAIOS v{tag} is live on GitHub Releases.",
+                    "download_url": f"https://github.com/{GITHUB_REPO}/releases/download/v{tag}/{asset_target}",
+                }
+                _CACHE["ts"] = now
+                _CACHE["data"] = data
+                return data
     except Exception:
-        default_resp["checked_offline"] = True
-        return default_resp
+        pass
+
+    default_resp["checked_offline"] = True
+    return default_resp
 
 
 class UpdateCheckResponse(BaseModel):
@@ -112,7 +140,12 @@ def _run_background_installer(download_url: str, asset_name: str) -> None:
     try:
         tmp_dir = Path(tempfile.gettempdir())
         target = tmp_dir / f"FinAIOS-AutoUpdate-{asset_name}"
-        urllib.request.urlretrieve(download_url, str(target))
+        with httpx.Client(timeout=120.0, verify=certifi.where(), follow_redirects=True) as client:
+            with client.stream("GET", download_url, headers={"User-Agent": f"FinAIOS/{APP_VERSION}"}) as stream:
+                stream.raise_for_status()
+                with target.open("wb") as fh:
+                    for chunk in stream.iter_bytes():
+                        fh.write(chunk)
 
         if sys.platform.startswith("win") and asset_name.endswith(".exe"):
             cmd = (

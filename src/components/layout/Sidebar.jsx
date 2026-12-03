@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { useFinance } from '../../context/FinanceContext';
 import {
   LayoutDashboard,
@@ -21,6 +22,7 @@ import {
 
 export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) => {
   const { user, logout } = useAuth();
+  const { t } = useTheme();
   const { invoiceSummary } = useFinance();
   const navigate = useNavigate();
 
@@ -44,29 +46,29 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
   };
 
   const navLinks = [
-    { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-    { label: 'Transactions', path: '/transactions', icon: Receipt },
-    { label: 'Income', path: '/income', icon: TrendingUp },
-    { label: 'Expenses', path: '/expenses', icon: TrendingDown },
+    { label: t('navDashboard'), path: '/dashboard', icon: LayoutDashboard },
+    { label: t('navTransactions'), path: '/transactions', icon: Receipt },
+    { label: t('navIncome'), path: '/income', icon: TrendingUp },
+    { label: t('navExpenses'), path: '/expenses', icon: TrendingDown },
     {
-      label: 'Invoices',
+      label: t('navInvoices'),
       path: '/invoices',
       icon: FileText,
       badge: invoiceSummary.overdueCount > 0 ? `${invoiceSummary.overdueCount}` : null,
       badgeType: 'overdue',
     },
-    { label: 'Customers', path: '/customers', icon: Users },
-    { label: 'Vendors', path: '/vendors', icon: Building2 },
-    { label: 'Reports', path: '/reports', icon: BarChart3 },
+    { label: t('navCustomers'), path: '/customers', icon: Users },
+    { label: t('navVendors'), path: '/vendors', icon: Building2 },
+    { label: t('navReports'), path: '/reports', icon: BarChart3 },
     {
-      label: 'AI Assistant',
+      label: t('navAIAssistant'),
       path: '/ai-assistant',
       icon: Bot,
-      badge: 'PRO',
+      badge: 'AI',
       badgeType: 'ai',
       glow: true,
     },
-    { label: 'Settings', path: '/settings', icon: Settings },
+    { label: t('navSettings'), path: '/settings', icon: Settings },
   ];
 
   const sidebarContent = (
@@ -108,7 +110,7 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
       {/* Navigation Links */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-1">
         <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-          Core Operating System
+          {t('coreOS')}
         </div>
         {navLinks.map((item) => {
           const Icon = item.icon;
@@ -165,9 +167,9 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
             className="flex items-center gap-3 min-w-0 group"
           >
             <div className="relative">
-              {user?.avatar ? (
+              {user?.avatar_url || user?.avatar ? (
                 <img
-                  src={user.avatar}
+                  src={user.avatar_url || user.avatar}
                   alt={user?.name || 'User'}
                   className="w-9 h-9 rounded-xl object-cover ring-1 ring-white/20"
                 />

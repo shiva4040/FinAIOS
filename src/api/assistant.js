@@ -7,6 +7,13 @@ export const assistantApi = {
       conversation_id: conversationId,
       currency,
     }),
+  voiceChat: (audioBlob, conversationId = null, currency = 'INR') => {
+    const formData = new FormData();
+    formData.append('audio', audioBlob, 'voice.webm');
+    if (conversationId) formData.append('conversation_id', conversationId);
+    formData.append('currency', currency || 'INR');
+    return apiClient.post('/assistant/voice', formData);
+  },
   getConversations: (limit = 20) => apiClient.get(`/assistant/conversations?limit=${limit}`),
   getMessages: (conversationId, limit = 50) =>
     apiClient.get(`/assistant/conversations/${conversationId}/messages?limit=${limit}`),

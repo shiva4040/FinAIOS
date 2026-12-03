@@ -1,7 +1,9 @@
+import base64
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timezone, date
 from decimal import Decimal
 import json
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 from openai import AsyncOpenAI
 
@@ -21,15 +23,19 @@ from app.ai.safety import (
     parse_natural_date_range,
     is_project_attribution_query,
     is_in_finai_domain,
+    is_greeting_query,
+    is_assistant_identity_query,
+    tokenize_clean,
+    fuzzy_contains,
 )
 from app.schemas.ai import ChatResponse
 from app.utils.money import format_currency_inr
 
 
 PLAN_CATALOG = {
-    "basic": {"label": "Basic", "multiplier": 1},
-    "pro": {"label": "Pro", "multiplier": 10},
-    "gold": {"label": "Gold Premium", "multiplier": 100},
+    "basic": {"label": "Starter Free", "multiplier": 1},
+    "pro": {"label": "Silver", "multiplier": 10},
+    "gold": {"label": "Gold", "multiplier": 100},
 }
 
 
@@ -175,7 +181,7 @@ class FinancialAssistant:
             tier = "basic"
         has_personal_key, _, used, limit, remaining, trial_exhausted = self.compute_trial_state(pref)
         user_key = decrypt_secret(pref.ai_api_key_encrypted)
-        client, provider, model, source, _ = self.resolve_runtime_from_values(
+        client, provider, model, source, active_key = self.resolve_runtime_from_values(
             raw_api_key=user_key,
             preferred_provider=pref.ai_provider or "auto",
             custom_model=pref.ai_model,
@@ -191,7 +197,58 @@ class FinancialAssistant:
         self.trial_exhausted = trial_exhausted
         self.plan_tier = tier
         self.plan_label = PLAN_CATALOG[tier]["label"]
+        self._active_api_key: Optional[str] = active_key or getattr(client, "api_key", None)
         return pref
+
+    async def transcribe_voice_audio(self, audio_bytes: bytes, mime_type: str = "audio/webm") -> str:
+        """
+        Transcribes uploaded voice audio using the user's Gemini or OpenAI API key
+        (or trial environment key) so voice commands work reliably across browsers and desktop builds.
+        """
+        await self._init_runtime_for_user()
+        if self.trial_exhausted or not self._active_api_key:
+            raise ValueError("Voice transcription requires an active Gemini or OpenAI API key.")
+
+        clean_mime = (mime_type or "audio/webm").split(";")[0].strip() or "audio/webm"
+
+        if self.active_provider == "gemini":
+            model = self.model_name or settings.GEMINI_MODEL
+            b64 = base64.b64encode(audio_bytes).decode("ascii")
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={self._active_api_key}"
+            payload = {
+                "contents": [
+                    {
+                        "parts": [
+                            {
+                                "text": (
+                                    "Transcribe the spoken user audio verbatim into clear natural text. "
+                                    "Return ONLY the spoken words (no quotes, prefixes, or commentary)."
+                                )
+                            },
+                            {"inlineData": {"mimeType": clean_mime, "data": b64}},
+                        ]
+                    }
+                ],
+                "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
+            }
+            async with httpx.AsyncClient(timeout=25.0) as http_client:
+                resp = await http_client.post(url, json=payload)
+                resp.raise_for_status()
+                data = resp.json()
+            candidates = data.get("candidates") or []
+            parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+            transcript = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+            return transcript
+
+        if self.client is not None:
+            ext = "webm" if "webm" in clean_mime else ("wav" if "wav" in clean_mime else "mp3")
+            resp = await self.client.audio.transcriptions.create(
+                model="whisper-1",
+                file=(f"voice.{ext}", audio_bytes, clean_mime),
+            )
+            return (getattr(resp, "text", None) or "").strip()
+
+        return ""
 
     async def chat(
         self,
@@ -275,7 +332,7 @@ class FinancialAssistant:
         )
 
     async def _run_openai_flow(self, messages_history: list, currency: str) -> tuple[str, list, int]:
-        msgs = [{"role": "system", "content": SYSTEM_FINANCIAL_ASSISTANT_PROMPT}]
+        msgs: list[Any] = [{"role": "system", "content": SYSTEM_FINANCIAL_ASSISTANT_PROMPT}]
         for m in messages_history:
             msgs.append({"role": m.role, "content": m.content})
 
@@ -284,8 +341,8 @@ class FinancialAssistant:
             messages=msgs,
             tools=FINANCIAL_TOOLS_SCHEMA,
             tool_choice="auto",
-            temperature=0.2,
-            max_tokens=512,
+            temperature=0.35,
+            max_tokens=1024,
         )
         tokens_spent = int(getattr(getattr(response, "usage", None), "total_tokens", 0) or 0)
         msg_choice = response.choices[0].message
@@ -295,7 +352,10 @@ class FinancialAssistant:
             msgs.append(msg_choice)
             for tc in msg_choice.tool_calls:
                 fn_name = tc.function.name
-                fn_args = json.loads(tc.function.arguments) if tc.function.arguments else {}
+                try:
+                    fn_args = json.loads(tc.function.arguments) if tc.function.arguments else {}
+                except Exception:
+                    fn_args = {}
                 if "currency" not in fn_args:
                     fn_args["currency"] = currency
 
@@ -313,17 +373,17 @@ class FinancialAssistant:
             second_resp = await self.client.chat.completions.create(
                 model=self.model_name,
                 messages=msgs,
-                temperature=0.2,
-                max_tokens=512,
+                temperature=0.35,
+                max_tokens=1024,
             )
             tokens_spent += int(getattr(getattr(second_resp, "usage", None), "total_tokens", 0) or 0)
-            final_text = second_resp.choices[0].message.content or "I have processed your request."
+            final_text = (second_resp.choices[0].message.content or "").strip() or "I have processed your request."
             if tokens_spent <= 0:
                 char_sum = sum(len(str(m.get("content", ""))) for m in msgs if isinstance(m, dict))
                 tokens_spent = max(1, (char_sum + len(final_text)) // 4)
             return final_text, tools_called, tokens_spent
 
-        final_text = msg_choice.content or "I have processed your request."
+        final_text = (msg_choice.content or "").strip() or "I have processed your request."
         if tokens_spent <= 0:
             char_sum = sum(len(str(m.get("content", ""))) for m in msgs if isinstance(m, dict))
             tokens_spent = max(1, (char_sum + len(final_text)) // 4)
@@ -331,36 +391,49 @@ class FinancialAssistant:
 
     async def _run_deterministic_flow(self, user_query: str, currency: str) -> tuple[str, list]:
         """
-        Deterministic, mathematically accurate fallback analyzer that maps natural language
-        intents to real database calculations when OpenAI is not configured or network is offline.
+        Deterministic, typo-tolerant fallback analyzer that handles introductions, greetings,
+        and natural language intents using real database calculations when offline or exhausted.
         """
         q = user_query.lower().strip()
+        tokens = tokenize_clean(q)
         start_d, end_d = parse_natural_date_range(q)
         tools_called = []
 
-        # 0. Greetings
-        if q in ["hello", "hi", "hey", "greetings", "good morning", "good evening", "good afternoon"]:
+        # 0A. Self-introduction / "who are you" / "what can you do"
+        if is_assistant_identity_query(q):
             res = await self.executor.execute_tool("get_balance", {"currency": currency})
             tools_called.append({"tool": "get_balance", "result": res})
             reply = (
-                f"Hello! I am your FinAIOS Autonomous Financial Copilot. Your current synchronized "
-                f"liquid balance is {res['formatted_balance']}. How can I assist with your treasury, expenses, or invoices today?"
+                "Hello! I'm **FinAIOS Copilot**, your intelligent AI financial assistant inside **FinAIOS** (built by Shiva).\n\n"
+                "I can understand natural questions, voice input, and even quick typos to help you:\n"
+                "- **Check Balances & Cash Flow:** Ask *\"What's my current balance?\"* or *\"Summarize this month\"*\n"
+                "- **Track Spending & Income:** Ask *\"How much total money did I spend?\"* or *\"Top expense category\"*\n"
+                "- **Manage Invoices & Transactions:** Ask *\"Show my latest 5 transactions\"* or *\"Any overdue invoices?\"*\n\n"
+                f"Your current synchronized liquid balance is **{res['formatted_balance']}**. What would you like to check?"
+            )
+            return reply, tools_called
+
+        # 0B. Greetings & polite closings
+        if is_greeting_query(q):
+            res = await self.executor.execute_tool("get_balance", {"currency": currency})
+            tools_called.append({"tool": "get_balance", "result": res})
+            reply = (
+                f"Hi there! I'm your **FinAIOS Copilot**. Your live ledger balance is currently **{res['formatted_balance']}**.\n\n"
+                "Ask me anything about your income, spending, transactions, or overdue invoices—or tap the microphone icon to talk!"
             )
             return reply, tools_called
 
         # 1. Transactions List (e.g. "Show my five latest transactions")
-        if "transaction" in q or "recent entries" in q or "latest ledger" in q:
+        if fuzzy_contains(tokens, {"transaction", "transactions", "entries", "ledger", "recent", "history"}):
             limit = 5
-            for word in q.split():
+            word_nums = {"three": 3, "five": 5, "ten": 10, "two": 2}
+            for word in tokens:
                 if word.isdigit():
-                    limit = int(word)
+                    limit = max(1, min(20, int(word)))
                     break
-                elif word in ["five", "5"]:
-                    limit = 5
-                elif word in ["three", "3"]:
-                    limit = 3
-                elif word in ["ten", "10"]:
-                    limit = 10
+                if word in word_nums:
+                    limit = word_nums[word]
+                    break
 
             args = {"limit": limit, "currency": currency}
             if start_d and end_d:
@@ -377,7 +450,7 @@ class FinancialAssistant:
             return reply, tools_called
 
         # 2. Overdue / Unpaid Invoices
-        if "overdue" in q or "unpaid invoice" in q or "owe me" in q or "receivable" in q:
+        if "overdue" in q or "unpaid" in q or "owe me" in q or fuzzy_contains(tokens, {"receivable", "receivables", "pending"}):
             res = await self.executor.execute_tool("get_overdue_invoices", {})
             tools_called.append({"tool": "get_overdue_invoices", "result": res})
             if res["count"] == 0:
@@ -388,15 +461,14 @@ class FinancialAssistant:
             return reply, tools_called
 
         # 3. Period Comparison
-        if "compare" in q or "vs last month" in q or "growth" in q:
+        if fuzzy_contains(tokens, {"compare", "comparison", "growth"}) or "vs last month" in q:
             from datetime import timedelta
             today = date.today()
-            # Default to current month vs last month
             first_this_month = today.replace(day=1)
             last_month_end = first_this_month - timedelta(days=1)
             first_last_month = last_month_end.replace(day=1)
 
-            tx_type = "income" if ("income" in q or "revenue" in q or "earn" in q) else "expense"
+            tx_type = "income" if fuzzy_contains(tokens, {"income", "revenue", "earn", "earned"}) else "expense"
             res = await self.executor.execute_tool("compare_periods", {
                 "current_start": str(first_this_month),
                 "current_end": str(today),
@@ -415,7 +487,7 @@ class FinancialAssistant:
             return reply, tools_called
 
         # 4. Net Balance
-        if "balance" in q or "net worth" in q or "liquidity" in q:
+        if fuzzy_contains(tokens, {"balance", "liquidity", "remaining"}) or "net worth" in q:
             res = await self.executor.execute_tool("get_balance", {"currency": currency})
             tools_called.append({"tool": "get_balance", "result": res})
             reply = (
@@ -426,7 +498,7 @@ class FinancialAssistant:
             return reply, tools_called
 
         # 5. Largest Expenses
-        if "largest" in q or "top" in q and "expense" in q:
+        if fuzzy_contains(tokens, {"largest", "biggest", "highest"}) and fuzzy_contains(tokens, {"expense", "expenses", "spend", "spending", "cost"}):
             args = {"limit": 5, "currency": currency}
             if start_d and end_d:
                 args["start_date"] = str(start_d)
@@ -440,8 +512,8 @@ class FinancialAssistant:
                 reply = f"Your largest expense is **{top_item['formatted']}** for '{top_item['description']}' ({top_item['category']}) on {top_item['date']}."
             return reply, tools_called
 
-        # 6. Category Expenses (e.g. "Which category has the highest expenses?")
-        if "category" in q or "highest expense" in q or "spend the most" in q or "food" in q or "travel" in q:
+        # 6. Category Expenses
+        if fuzzy_contains(tokens, {"category", "categories", "food", "travel"}) or "spend the most" in q:
             args = {"currency": currency}
             if start_d and end_d:
                 args["start_date"] = str(start_d)
@@ -460,7 +532,7 @@ class FinancialAssistant:
             return reply, tools_called
 
         # 7. Total Income
-        if "earn" in q or "income" in q or "received" in q or "revenue" in q:
+        if fuzzy_contains(tokens, {"earn", "earned", "earning", "income", "received", "revenue", "salary", "kamai"}):
             args = {"currency": currency}
             if start_d and end_d:
                 args["start_date"] = str(start_d)
@@ -471,8 +543,8 @@ class FinancialAssistant:
             reply = f"You earned **{res['formatted_income']}** {period_text}."
             return reply, tools_called
 
-        # 8. Total Expenses / Spending
-        if "spend" in q or "expense" in q or "cost" in q or "burn" in q:
+        # 8. Total Expenses / Spending (handles typos/grammar like "how many I spends total money", "kharcha", "spnd")
+        if fuzzy_contains(tokens, {"spend", "spends", "spent", "spending", "expense", "expenses", "cost", "burn", "kharcha", "karch"}):
             args = {"currency": currency}
             if start_d and end_d:
                 args["start_date"] = str(start_d)
@@ -480,11 +552,11 @@ class FinancialAssistant:
             res = await self.executor.execute_tool("get_total_expenses", args)
             tools_called.append({"tool": "get_total_expenses", "result": res})
             period_text = f"between {start_d} and {end_d}" if start_d else "to date"
-            reply = f"You spent **{res['formatted_expenses']}** {period_text}."
+            reply = f"Your total spending is **{res['formatted_expenses']}** {period_text}."
             return reply, tools_called
 
         # 9. Invoices
-        if "invoice" in q:
+        if fuzzy_contains(tokens, {"invoice", "invoices", "billing"}):
             res = await self.executor.execute_tool("get_invoices", {"limit": 5})
             tools_called.append({"tool": "get_invoices", "result": res})
             if res["total_invoices"] == 0:

@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
 import {
   KeyRound,
   CheckCircle2,
@@ -13,7 +12,6 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
-  Crown,
 } from 'lucide-react';
 import { assistantApi } from '../../api/assistant';
 import { useToast } from '../../context/ToastContext';
@@ -172,7 +170,7 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
         {config && (
           <Badge variant={config.configured ? 'income' : 'neutral'} size="sm" className="self-start sm:self-center">
             {config.configured
-              ? `${config.provider.toUpperCase()} • ${config.source === 'user' ? 'Personal Key' : 'Free Starter Trial'}`
+              ? `${config.provider.toUpperCase()} • ${config.source === 'user' ? 'Personal Key' : config.plan_label || 'Starter'}`
               : 'Local SQL Engine'}
           </Badge>
         )}
@@ -189,14 +187,15 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold">
               {config.trial_exhausted
-                ? 'Free Starter AI Trial Completed'
-                : 'Free Starter AI Token Allocation'}
+                ? 'AI Token Allowance Reached'
+                : `${config.plan_label || 'Starter'} Token Balance`}
             </span>
             <span className="font-mono font-semibold">
+              {(config.free_tokens_used ?? 0).toLocaleString()} used •{' '}
               {(config.free_tokens_remaining ?? 0).toLocaleString()} / {(config.free_tokens_limit ?? 10000).toLocaleString()} left
             </span>
           </div>
-          <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+          <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all ${
                 config.trial_exhausted ? 'bg-amber-500' : 'bg-emerald-500'
@@ -212,20 +211,11 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
               }}
             />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <p className="text-[11px] text-slate-600 dark:text-slate-400">
-              {config.trial_exhausted
-                ? 'Your starter tokens are finished. Upgrade to Pro/Gold or paste your own Gemini or OpenAI API key below.'
-                : `Active Plan: ${config.plan_label || 'Basic'}. Upgrade to Pro (100K) or Gold (1M) or paste your own key anytime.`}
-            </p>
-            <Link
-              to="/settings/plans"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-semibold transition-colors shrink-0"
-            >
-              <Crown className="w-3 h-3" />
-              <span>Upgrade to Pro / Gold</span>
-            </Link>
-          </div>
+          <p className="text-[11px] text-slate-600 dark:text-slate-400">
+            {config.trial_exhausted
+              ? 'Your included tokens are used up. Paste your own free Gemini or OpenAI API key below, or switch to Silver / Gold in Settings.'
+              : 'Every chat consumes tokens from your workspace allowance. Paste your own personal Gemini or OpenAI API key below anytime for unlimited usage.'}
+          </p>
         </div>
       )}
 

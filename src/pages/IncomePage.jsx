@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useFinance } from '../context/FinanceContext';
+import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { GlassCard } from '../components/common/GlassCard';
 import { StatCard } from '../components/common/StatCard';
@@ -35,7 +36,11 @@ import {
 
 export const IncomePage = () => {
   const { transactions, financialSummary, deleteTransaction, monthlyCashFlowData, incomeCategoryBreakdown, currency } = useFinance();
+  const { isDark, t } = useTheme();
   const { showToast } = useToast();
+  const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(148,163,184,0.28)';
+  const axisStroke = isDark ? '#94a3b8' : '#64748b';
+  const currencySym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -95,11 +100,11 @@ export const IncomePage = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
-            Revenue & Income Operations
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
+            {t('revenueTitle')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Track enterprise client retainers, SaaS licenses, consulting fees, and yield
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            {t('revenueSubtitle')}
           </p>
         </div>
 
@@ -184,14 +189,14 @@ export const IncomePage = () => {
                   <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+              <XAxis dataKey="month" stroke={axisStroke} fontSize={11} tickLine={false} />
               <YAxis
-                stroke="#94a3b8"
+                stroke={axisStroke}
                 fontSize={11}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(val) => `₹${val / 1000}k`}
+                tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
               />
               <Tooltip
                 content={({ active, payload, label }) => {

@@ -221,8 +221,8 @@ async def test_guest_free_tokens_env_quota_and_byok_fallback(
     assert resolved_prov == "gemini"
     assert resolved_src == "environment"
 
-    email = "guest-trial@finaios.in"
-    headers = await register_and_headers(client, email, "Guest Trial User")
+    email = "member-trial@finaios.in"
+    headers = await register_and_headers(client, email, "Member Trial User")
 
     # 1. Initial config uses default .env key with full starter token allocation
     cfg_res = await client.get("/api/v1/assistant/config", headers=headers)
@@ -313,7 +313,7 @@ async def test_guest_free_tokens_env_quota_and_byok_fallback(
 
 @pytest.mark.asyncio
 async def test_subscription_tiers_basic_pro_gold_and_executive_pack(client: AsyncClient):
-    """Basic tier has starter quota & locks Executive Pack; Pro (100K) and Gold (1M) unlock both."""
+    """Starter tier locks Executive Pack; Silver (100K) and Gold (1M) unlock comparison matrix, UPI & pack."""
     from app.core.config import settings
 
     headers = await register_and_headers(client, "tieruser@finaios.in", "Tier Tester")
@@ -322,9 +322,11 @@ async def test_subscription_tiers_basic_pro_gold_and_executive_pack(client: Asyn
     assert plans_res.status_code == 200
     plans_data = plans_res.json()
     assert plans_data["current_tier"] == "basic"
-    assert plans_data["current_label"] == "Basic"
+    assert plans_data["current_label"] == "Starter Free"
     assert plans_data["free_tokens_limit"] == settings.FREE_TRIAL_TOKENS
     assert [p["id"] for p in plans_data["plans"]] == ["basic", "pro", "gold"]
+    assert len(plans_data["comparison_rows"]) >= 5
+    assert plans_data["payment_contact"]["upi_id"] == "finaios@upi"
 
     locked = await client.get("/api/v1/billing/executive-pack", headers=headers)
     assert locked.status_code == 403
@@ -332,18 +334,19 @@ async def test_subscription_tiers_basic_pro_gold_and_executive_pack(client: Asyn
     pro_res = await client.post(
         "/api/v1/billing/upgrade",
         headers=headers,
-        json={"tier": "pro", "license_key": "FAI-PRO-TEST-2026"},
+        json={"tier": "silver", "upi_reference": "432198765432"},
     )
     assert pro_res.status_code == 200
     pro_data = pro_res.json()
     assert pro_data["current_tier"] == "pro"
-    assert pro_data["current_label"] == "Pro"
+    assert pro_data["current_label"] == "Silver"
     assert pro_data["free_tokens_limit"] == settings.PRO_TRIAL_TOKENS
-    assert pro_data["license_key_masked"] is not None
+    assert "UPI-" in (pro_data["license_key_masked"] or "")
 
     unlocked_pro = await client.get("/api/v1/billing/executive-pack", headers=headers)
     assert unlocked_pro.status_code == 200
     assert unlocked_pro.json()["tier"] == "pro"
+    assert unlocked_pro.json()["recommended_tax_reserve_pct"] == 18
 
     gold_res = await client.post(
         "/api/v1/billing/upgrade",
@@ -353,37 +356,25 @@ async def test_subscription_tiers_basic_pro_gold_and_executive_pack(client: Asyn
     assert gold_res.status_code == 200
     gold_data = gold_res.json()
     assert gold_data["current_tier"] == "gold"
-    assert gold_data["current_label"] == "Gold Premium"
+    assert gold_data["current_label"] == "Gold"
     assert gold_data["free_tokens_limit"] == settings.GOLD_TRIAL_TOKENS
     assert gold_data["free_tokens_remaining"] == settings.GOLD_TRIAL_TOKENS
 
     unlocked_gold = await client.get("/api/v1/billing/executive-pack", headers=headers)
     assert unlocked_gold.status_code == 200
     assert unlocked_gold.json()["tier"] == "gold"
+    assert unlocked_gold.json()["recommended_tax_reserve_pct"] == 25
 
 
 @pytest.mark.asyncio
 async def test_system_auto_updater_version_comparison(client: AsyncClient, monkeypatch):
     """System updater detects newer GitHub releases and exposes install metadata."""
-    import json
+    from types import SimpleNamespace
     from app.api.v1.endpoints import system as system_ep
 
     headers = await register_and_headers(client, "updater@finaios.in", "Updater Tester")
     system_ep._CACHE["ts"] = 0.0
     system_ep._CACHE["data"] = None
-
-    class _FakeHttpResp:
-        def __init__(self, payload: dict):
-            self._data = json.dumps(payload).encode("utf-8")
-
-        def read(self):
-            return self._data
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
 
     fake_release = {
         "tag_name": "v9.9.9",
@@ -405,7 +396,24 @@ async def test_system_auto_updater_version_comparison(client: AsyncClient, monke
         ],
     }
 
-    monkeypatch.setattr(system_ep.urllib.request, "urlopen", lambda req, timeout=8: _FakeHttpResp(fake_release))
+    class _FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, **kwargs):
+            return SimpleNamespace(
+                status_code=200,
+                json=lambda: fake_release,
+                headers={},
+            )
+
+    monkeypatch.setattr(system_ep.httpx, "Client", _FakeHttpxClient)
 
     check_res = await client.get("/api/v1/system/updates?force=true", headers=headers)
     assert check_res.status_code == 200
@@ -413,5 +421,131 @@ async def test_system_auto_updater_version_comparison(client: AsyncClient, monke
     assert payload["update_available"] is True
     assert payload["latest_version"] == "9.9.9"
     assert payload["download_url"].startswith("https://github.com/shiva4040/finAI/")
+
+
+@pytest.mark.asyncio
+async def test_chatbot_greetings_intro_typos_and_voice_pipeline(client: AsyncClient, monkeypatch):
+    """Chatbot handles greetings, 'introduce yourself', misspelled prompts, and voice uploads cleanly."""
+    from app.ai.assistant import FinancialAssistant
+    from app.ai.prompts import OFF_TOPIC_REFUSAL_TEXT
+    from app.ai.safety import is_in_finai_domain, is_project_attribution_query
+
+    # Verify domain & attribution filters allow intro, broken grammar, and typos while blocking unrelated queries
+    assert is_in_finai_domain("hi!") is True
+    assert is_in_finai_domain("introduce yourself") is True
+    assert is_in_finai_domain("introdce urself") is True
+    assert is_in_finai_domain("how many I spends total money") is True
+    assert is_in_finai_domain("totl expnse ths mnth") is True
+    assert is_in_finai_domain("balnce") is True
+    assert is_project_attribution_query("how do I create an invoice") is False
+    assert is_project_attribution_query("who built finaios") is True
+    assert is_in_finai_domain("give me a pepperoni pizza recipe") is False
+
+    headers = await register_and_headers(client, "chatbotopt@finaios.in", "Chatbot Tester")
+    await client.post("/api/v1/expenses", headers=headers, json={
+        "type": "expense",
+        "amount": "2450.00",
+        "description": "Cloud API Credits",
+        "transaction_date": "2026-12-01",
+    })
+
+    # Force deterministic mode for offline reproducible checks of intro, typo, and broken-grammar handlers
+    monkeypatch.setattr(
+        FinancialAssistant,
+        "resolve_runtime_from_values",
+        classmethod(lambda cls, *args, **kwargs: (None, "local", None, "none", None)),
+    )
+
+    r_hi = await client.post("/api/v1/assistant/chat", headers=headers, json={"message": "hii!"})
+    assert r_hi.status_code == 200
+    assert r_hi.json()["message"] != OFF_TOPIC_REFUSAL_TEXT
+    assert "FinAIOS Copilot" in r_hi.json()["message"]
+
+    r_intro = await client.post("/api/v1/assistant/chat", headers=headers, json={"message": "introduce yourself"})
+    assert r_intro.status_code == 200
+    assert r_intro.json()["message"] != OFF_TOPIC_REFUSAL_TEXT
+    assert "FinAIOS Copilot" in r_intro.json()["message"]
+
+    r_typo = await client.post(
+        "/api/v1/assistant/chat",
+        headers=headers,
+        json={"message": "how many i spnds totl mony"},
+    )
+    assert r_typo.status_code == 200
+    assert "2,450" in r_typo.json()["message"]
+
+    r_offtopic = await client.post(
+        "/api/v1/assistant/chat",
+        headers=headers,
+        json={"message": "give me a pepperoni pizza recipe"},
+    )
+    assert r_offtopic.status_code == 200
+    assert r_offtopic.json()["message"] == OFF_TOPIC_REFUSAL_TEXT
+
+    # Voice endpoint transcribes uploaded clip and feeds FinancialAssistant.chat seamlessly
+    async def fake_transcribe(self, audio_bytes: bytes, mime_type: str = "audio/webm") -> str:
+        assert len(audio_bytes) >= 64
+        return "how many I spends total money"
+
+    monkeypatch.setattr(FinancialAssistant, "transcribe_voice_audio", fake_transcribe)
+    voice_res = await client.post(
+        "/api/v1/assistant/voice",
+        headers=headers,
+        files={"audio": ("clip.webm", b"RIFF" + b"\x00" * 120, "audio/webm")},
+        data={"currency": "INR"},
+    )
+    assert voice_res.status_code == 200
+    vp = voice_res.json()
+    assert vp["transcript"] == "how many I spends total money"
+    assert "2,450" in vp["message"]
+
+
+@pytest.mark.asyncio
+async def test_guest_workspace_restricted_from_chatbot(client: AsyncClient):
+    """Guest workspaces cannot call AI chatbot or voice endpoints and receive 403 Forbidden."""
+    guest_headers = await register_and_headers(client, "guest-demo99@finaios.in", "Guest Workspace")
+
+    res_chat = await client.post("/api/v1/assistant/chat", headers=guest_headers, json={"message": "hi"})
+    assert res_chat.status_code == 403
+
+    res_voice = await client.post(
+        "/api/v1/assistant/voice",
+        headers=guest_headers,
+        files={"audio": ("clip.webm", b"RIFF" + b"\x00" * 120, "audio/webm")},
+    )
+    assert res_voice.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_user_profile_photo_upi_and_address_persistence(client: AsyncClient):
+    """Profile updates persist avatar_url, UPI ID, phone, company, GST, address, and bio."""
+    headers = await register_and_headers(client, "profileplus@finaios.in", "Profile Tester")
+
+    patch_res = await client.patch(
+        "/api/v1/users/me",
+        headers=headers,
+        json={
+            "name": "Updated Profile",
+            "avatar_url": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+            "upi_id": "finuser@okicici",
+            "phone": "+91 98765 00001",
+            "company_name": "Apex Ledger Studio",
+            "gst_number": "27ABCDE1234F1Z5",
+            "address": "42 Marine Drive, Mumbai 400001",
+            "bio": "Finance Manager",
+        },
+    )
+    assert patch_res.status_code == 200
+    data = patch_res.json()
+    assert data["name"] == "Updated Profile"
+    assert data["upi_id"] == "finuser@okicici"
+    assert data["phone"] == "+91 98765 00001"
+    assert data["company_name"] == "Apex Ledger Studio"
+    assert data["gst_number"] == "27ABCDE1234F1Z5"
+    assert data["address"] == "42 Marine Drive, Mumbai 400001"
+    assert data["bio"] == "Finance Manager"
+    assert data["avatar_url"].startswith("data:image/jpeg;base64,")
+
+
 
 

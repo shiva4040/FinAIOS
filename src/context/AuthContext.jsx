@@ -93,6 +93,11 @@ export const AuthProvider = ({ children }) => {
     const nextName = (updatedFields.name || updatedFields.fullName || '').trim();
     if (nextName) payload.name = nextName;
     if (updatedFields.email) payload.email = updatedFields.email.trim();
+    for (const key of ['avatar_url', 'upi_id', 'phone', 'company_name', 'gst_number', 'address', 'bio']) {
+      if (updatedFields[key] !== undefined) {
+        payload[key] = updatedFields[key] ?? '';
+      }
+    }
 
     const updatedUser = await settingsApi.updateProfile(payload);
     setUser(updatedUser);

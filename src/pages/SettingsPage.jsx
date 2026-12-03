@@ -33,6 +33,14 @@ import {
   ExternalLink,
   Lock,
   CheckCircle2,
+  XCircle,
+  Camera,
+  Trash2,
+  Phone,
+  Mail,
+  QrCode,
+  Copy,
+  Building2,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
@@ -42,6 +50,8 @@ export const SettingsPage = () => {
   const {
     theme,
     setTheme,
+    setAppLanguage,
+    t,
     systemProfile,
     systemPrefs,
     effectiveSkin,
@@ -70,6 +80,13 @@ export const SettingsPage = () => {
   const [profileForm, setProfileForm] = useState({
     name: user?.name || '',
     email: user?.email || '',
+    avatar_url: user?.avatar_url || '',
+    upi_id: user?.upi_id || '',
+    phone: user?.phone || '',
+    company_name: user?.company_name || '',
+    gst_number: user?.gst_number || '',
+    address: user?.address || '',
+    bio: user?.bio || '',
   });
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
@@ -92,7 +109,9 @@ export const SettingsPage = () => {
   const [billingStatus, setBillingStatus] = useState(null);
   const [loadingBilling, setLoadingBilling] = useState(false);
   const [upgradingTier, setUpgradingTier] = useState(null);
+  const [selectedCompareTier, setSelectedCompareTier] = useState('pro');
   const [licenseKeyInput, setLicenseKeyInput] = useState('');
+  const [upiRefInput, setUpiRefInput] = useState('');
   const [execPack, setExecPack] = useState(null);
 
   const [updateInfo, setUpdateInfo] = useState(null);
@@ -104,9 +123,42 @@ export const SettingsPage = () => {
       setProfileForm({
         name: user.name || '',
         email: user.email || '',
+        avatar_url: user.avatar_url || '',
+        upi_id: user.upi_id || '',
+        phone: user.phone || '',
+        company_name: user.company_name || '',
+        gst_number: user.gst_number || '',
+        address: user.address || '',
+        bio: user.bio || '',
       });
     }
   }, [user]);
+
+  const handlePhotoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast({ title: 'Invalid Image', message: 'Select a PNG, JPG, or WebP photo.', type: 'warning' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 256;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.85);
+        setProfileForm((prev) => ({ ...prev, avatar_url: compressed }));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
 
   useEffect(() => {
     if (userSettings) {
@@ -178,6 +230,7 @@ export const SettingsPage = () => {
   };
 
   const handleSavePreferences = async () => {
+    setAppLanguage(language);
     try {
       const updated = await settingsApi.updateSettings({
         currency,
@@ -186,8 +239,11 @@ export const SettingsPage = () => {
       });
       if (setUserSettings) setUserSettings(updated);
       showToast({
-        title: 'Preferences Saved',
-        message: 'Localization and formatting settings updated.',
+        title: language === 'hi' ? 'प्राथमिकताएं सहेजी गईं' : 'Preferences Saved',
+        message:
+          language === 'hi'
+            ? 'भाषा और मुद्रा सेटिंग्स अपडेट कर दी गईं।'
+            : 'Localization and formatting settings updated.',
         type: 'success',
       });
     } catch (err) {
@@ -258,11 +314,52 @@ export const SettingsPage = () => {
   const handleCheckUpdates = async (force = false) => {
     setCheckingUpdate(true);
     try {
+      let res = null;
       const desktopBridge = window.pywebview?.api;
-      const res =
-        force && desktopBridge?.check_for_updates
-          ? await desktopBridge.check_for_updates(true)
-          : await systemApi.checkUpdates(force);
+      if (force && desktopBridge?.check_for_updates) {
+        try {
+          const bridgeRes = await desktopBridge.check_for_updates(true);
+          if (bridgeRes && !bridgeRes.error && !bridgeRes.checked_offline) {
+            res = bridgeRes;
+          }
+        } catch {
+          res = null;
+        }
+      }
+      if (!res) {
+        try {
+          res = await systemApi.checkUpdates(force);
+        } catch {
+          res = null;
+        }
+      }
+      if (!res || res.checked_offline) {
+        const gh = await fetch('https://api.github.com/repos/shiva4040/finAI/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+        });
+        if (gh.ok) {
+          const payload = await gh.json();
+          const tag = String(payload.tag_name || '1.1.3').replace(/^[vV]/, '');
+          const cur = res?.current_version || '1.1.3';
+          const verParts = (v) => v.split('.').map((n) => parseInt(n, 10) || 0);
+          const a = verParts(tag);
+          const b = verParts(cur);
+          const isNewer = a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+          const winAsset = (payload.assets || []).find((x) => x.name === (res?.asset_name || 'FinAIOS-Windows-x64.exe'));
+          res = {
+            current_version: cur,
+            latest_version: tag,
+            update_available: isNewer,
+            release_url: payload.html_url || 'https://github.com/shiva4040/finAI/releases/latest',
+            release_notes: payload.body || 'FinAIOS latest release notes.',
+            asset_name: res?.asset_name || 'FinAIOS-Windows-x64.exe',
+            download_url: winAsset?.browser_download_url || null,
+            can_auto_install: Boolean(res?.can_auto_install),
+            checked_offline: false,
+          };
+        }
+      }
+      if (!res) throw new Error('Unable to reach GitHub release servers.');
       setUpdateInfo(res);
       if (force) {
         showToast({
@@ -289,8 +386,13 @@ export const SettingsPage = () => {
   const handleUpgradePlan = async (tier) => {
     setUpgradingTier(tier);
     try {
-      const updated = await billingApi.upgradePlan(tier, licenseKeyInput.trim() || null);
+      const updated = await billingApi.upgradePlan(
+        tier,
+        licenseKeyInput.trim() || null,
+        upiRefInput.trim() || null
+      );
       setBillingStatus(updated);
+      setSelectedCompareTier(tier === 'gold' ? 'gold' : 'pro');
       if (setUserSettings) {
         setUserSettings((prev) => ({
           ...(prev || {}),
@@ -357,28 +459,28 @@ export const SettingsPage = () => {
   }, [activeTab]);
 
   const tabs = [
-    { id: 'profile', label: 'Profile', icon: User },
-    { id: 'plans', label: 'Plans & Pro', icon: Crown },
-    { id: 'ai', label: 'AI Chatbot API', icon: Sparkles },
-    { id: 'updates', label: 'Updates', icon: RefreshCw },
-    { id: 'security', label: 'Security', icon: Shield },
-    { id: 'preferences', label: 'Preferences', icon: Sliders },
-    { id: 'appearance', label: 'Appearance', icon: Palette },
-    { id: 'notifications', label: 'Notifications', icon: Bell },
+    { id: 'profile', label: t('tabProfile'), icon: User },
+    { id: 'plans', label: t('tabPlans'), icon: Crown },
+    { id: 'ai', label: t('tabAI'), icon: Sparkles },
+    { id: 'updates', label: t('tabUpdates'), icon: RefreshCw },
+    { id: 'security', label: t('tabSecurity'), icon: Shield },
+    { id: 'preferences', label: t('tabPreferences'), icon: Sliders },
+    { id: 'appearance', label: t('tabAppearance'), icon: Palette },
+    { id: 'notifications', label: t('tabNotifications'), icon: Bell },
   ];
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-fade-in max-w-5xl mx-auto">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
-          Workspace Settings & Configuration
+          {t('settingsTitle')}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Manage your plans, auto-updates, AI keys, security, and adaptive appearance
+          {t('settingsSubtitle')}
         </p>
       </div>
 
-      <div className="flex items-center gap-1.5 border-b border-white/10 pb-2 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-1.5 border-b border-slate-200 dark:border-white/10 pb-2 overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -388,8 +490,8 @@ export const SettingsPage = () => {
               onClick={() => handleTabChange(tab.id)}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                 isActive
-                  ? 'bg-indigo-600/20 text-white border border-indigo-500/30 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+                  ? 'bg-indigo-600/15 dark:bg-indigo-600/25 text-indigo-700 dark:text-white border border-indigo-500/30 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -401,42 +503,127 @@ export const SettingsPage = () => {
 
       {activeTab === 'profile' && (
         <GlassCard>
-          <form onSubmit={handleSaveProfile} className="space-y-6 max-w-2xl">
-            <div className="flex items-center gap-4 pb-4 border-b border-white/10">
-              <div className="w-16 h-16 rounded-2xl bg-indigo-600/30 border border-indigo-400/40 flex items-center justify-center text-xl font-bold text-indigo-200 uppercase">
-                {(profileForm.name || profileForm.email || 'U').slice(0, 2)}
+          <form onSubmit={handleSaveProfile} className="space-y-6 max-w-3xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-white/10">
+              <div className="flex items-center gap-4">
+                {profileForm.avatar_url ? (
+                  <img
+                    src={profileForm.avatar_url}
+                    alt={profileForm.name || 'Profile Photo'}
+                    className="w-20 h-20 rounded-2xl object-cover ring-2 ring-indigo-500/40 shadow-md"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-2xl bg-indigo-50 dark:bg-indigo-600/30 border border-indigo-200 dark:border-indigo-400/40 flex items-center justify-center text-2xl font-bold text-indigo-600 dark:text-indigo-200 uppercase">
+                    {(profileForm.name || profileForm.email || 'U').slice(0, 2)}
+                  </div>
+                )}
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {profileForm.name || 'Account Profile'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{profileForm.email}</p>
+                  {profileForm.upi_id && (
+                    <p className="text-[11px] font-mono text-indigo-600 dark:text-indigo-400 mt-1">
+                      UPI: {profileForm.upi_id}
+                    </p>
+                  )}
+                </div>
               </div>
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">
-                  {profileForm.name || 'Account Profile'}
-                </h3>
-                <p className="text-xs text-slate-400">{profileForm.email}</p>
+
+              <div className="flex items-center gap-2">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 transition-colors">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{t('uploadPhoto')}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+                {profileForm.avatar_url && (
+                  <button
+                    type="button"
+                    onClick={() => setProfileForm((prev) => ({ ...prev, avatar_url: '' }))}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{t('removePhoto')}</span>
+                  </button>
+                )}
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
-                label="Display Name"
+                label={t('displayName')}
                 value={profileForm.name}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, name: e.target.value })
-                }
+                onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
                 required
               />
               <Input
-                label="Account Email"
+                label={t('accountEmail')}
                 type="email"
                 value={profileForm.email}
-                onChange={(e) =>
-                  setProfileForm({ ...profileForm, email: e.target.value })
-                }
+                onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
                 required
               />
+              <Input
+                label={t('upiIdLabel')}
+                placeholder="yourname@okaxis / business@upi"
+                value={profileForm.upi_id}
+                onChange={(e) => setProfileForm({ ...profileForm, upi_id: e.target.value })}
+              />
+              <Input
+                label={t('phoneLabel')}
+                placeholder="+91 98765 43210"
+                value={profileForm.phone}
+                onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+              />
+              <Input
+                label={t('companyLabel')}
+                placeholder="Your Enterprise / Studio"
+                value={profileForm.company_name}
+                onChange={(e) => setProfileForm({ ...profileForm, company_name: e.target.value })}
+              />
+              <Input
+                label={t('gstLabel')}
+                placeholder="27ABCDE1234F1Z5"
+                value={profileForm.gst_number}
+                onChange={(e) => setProfileForm({ ...profileForm, gst_number: e.target.value })}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                  {t('addressLabel')}
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Street, City, State, PIN Code"
+                  value={profileForm.address}
+                  onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl glass-input text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500/60"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                  {t('bioLabel')}
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Founder, Finance Lead, Freelancer notes..."
+                  value={profileForm.bio}
+                  onChange={(e) => setProfileForm({ ...profileForm, bio: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl glass-input text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500/60"
+                />
+              </div>
             </div>
 
             <div className="flex justify-end pt-3">
               <Button type="submit" variant="primary" icon={Check} isLoading={isSavingProfile}>
-                Save Profile Changes
+                {t('saveProfileChanges')}
               </Button>
             </div>
           </form>
@@ -487,16 +674,18 @@ export const SettingsPage = () => {
       {activeTab === 'preferences' && (
         <GlassCard className="space-y-6 max-w-2xl">
           <div>
-            <h3 className="text-base font-semibold text-slate-100">Regional & Financial Formatting</h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Configure base ledger currency display and date serialization
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {t('preferencesTitle')}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Configure base ledger currency display, date format, and live English / Hindi UI
             </p>
           </div>
 
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                Primary Financial Currency
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+                {t('primaryCurrency')}
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <button
@@ -507,12 +696,12 @@ export const SettingsPage = () => {
                   }}
                   className={`p-3.5 rounded-xl border text-left transition-all ${
                     currency === 'INR'
-                      ? 'bg-indigo-600/20 border-indigo-500/50 text-white font-semibold'
-                      : 'glass-subtle text-slate-400 hover:text-slate-200'
+                      ? 'bg-indigo-600/15 dark:bg-indigo-600/20 border-indigo-500/50 text-indigo-700 dark:text-white font-semibold'
+                      : 'glass-subtle text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   <span className="text-base font-bold font-mono">₹ INR</span>
-                  <p className="text-[11px] text-slate-400 mt-0.5">Indian Rupee (₹)</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Indian Rupee (₹)</p>
                 </button>
 
                 <button
@@ -523,18 +712,18 @@ export const SettingsPage = () => {
                   }}
                   className={`p-3.5 rounded-xl border text-left transition-all ${
                     currency === 'USD'
-                      ? 'bg-indigo-600/20 border-indigo-500/50 text-white font-semibold'
-                      : 'glass-subtle text-slate-400 hover:text-slate-200'
+                      ? 'bg-indigo-600/15 dark:bg-indigo-600/20 border-indigo-500/50 text-indigo-700 dark:text-white font-semibold'
+                      : 'glass-subtle text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   <span className="text-base font-bold font-mono">$ USD</span>
-                  <p className="text-[11px] text-slate-400 mt-0.5">US Dollar ($)</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">US Dollar ($)</p>
                 </button>
               </div>
             </div>
 
             <Select
-              label="Date Display Format"
+              label={t('dateFormatLabel')}
               value={dateFormat}
               onChange={(e) => setDateFormat(e.target.value)}
               options={[
@@ -545,9 +734,13 @@ export const SettingsPage = () => {
             />
 
             <Select
-              label="Application Language"
+              label={t('appLanguageLabel')}
               value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              onChange={(e) => {
+                const nextLang = e.target.value;
+                setLanguage(nextLang);
+                setAppLanguage(nextLang);
+              }}
               options={[
                 { value: 'en', label: 'English' },
                 { value: 'en-GB', label: 'English (UK)' },
@@ -558,7 +751,7 @@ export const SettingsPage = () => {
 
           <div className="flex justify-end pt-2">
             <Button variant="primary" onClick={handleSavePreferences}>
-              Save Preferences
+              {t('savePreferences')}
             </Button>
           </div>
         </GlassCard>
@@ -884,23 +1077,23 @@ export const SettingsPage = () => {
         </GlassCard>
       )}
 
-      {/* Plans & Subscriptions (Basic / Pro / Gold Premium) */}
+      {/* Plans & Subscriptions (Starter / Silver / Gold) */}
       {activeTab === 'plans' && (
         <div className="space-y-6">
-          <GlassCard className="p-6 space-y-4">
+          <GlassCard className="p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/70 dark:border-white/10 pb-4">
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <Crown className="w-5 h-5 text-amber-500" />
-                  <span>FinAIOS Subscription Tiers</span>
+                  <span>{t('plansHeading')}</span>
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Expand starter AI token limits and unlock Pro & Gold Executive Intelligence modules
+                  {t('plansSubtitle')}
                 </p>
               </div>
 
               {billingStatus && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge
                     variant={
                       billingStatus.current_tier === 'gold'
@@ -921,17 +1114,96 @@ export const SettingsPage = () => {
               )}
             </div>
 
+            {/* Interactive Silver vs Gold Switcher Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-100/80 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10">
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Click Silver or Gold to inspect what each tier includes:
+              </div>
+              <div className="flex items-center gap-2">
+                {[
+                  { id: 'pro', label: 'Silver (₹499/mo)' },
+                  { id: 'gold', label: 'Gold (₹1,299/mo)' },
+                ].map((tierBtn) => (
+                  <button
+                    key={tierBtn.id}
+                    type="button"
+                    onClick={() => setSelectedCompareTier(tierBtn.id)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
+                      selectedCompareTier === tierBtn.id
+                        ? tierBtn.id === 'gold'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                          : 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-indigo-400'
+                    }`}
+                  >
+                    {tierBtn.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Selected Tier Properties & Silver vs Gold Exclusion Breakdown */}
+            {(() => {
+              const spotlight = (billingStatus?.plans || []).find((p) => p.id === selectedCompareTier);
+              if (!spotlight) return null;
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/40 dark:bg-indigo-500/[0.04]">
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Provided in {spotlight.name}</span>
+                    </div>
+                    <ul className="space-y-1.5">
+                      {spotlight.features.map((f) => (
+                        <li key={f} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                          <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider">
+                      <XCircle className="w-4 h-4" />
+                      <span>
+                        {spotlight.id === 'gold'
+                          ? 'Zero Restrictions — Full Suite Unlocked'
+                          : 'Exclusive to Gold (Not in Silver)'}
+                      </span>
+                    </div>
+                    {spotlight.not_included?.length ? (
+                      <ul className="space-y-1.5">
+                        {spotlight.not_included.map((nf) => (
+                          <li key={nf} className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-400">
+                            <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                            <span>{nf}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300">
+                        Gold includes 100% of Silver capabilities plus 1,000,000 AI tokens, automated Tax Reserve Advisories, and priority UPI/support SLA.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 3 Tier Cards with Dual Pricing & Included/Excluded Summary */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {(billingStatus?.plans || []).map((plan) => {
                 const isActive = billingStatus?.current_tier === plan.id;
                 return (
                   <div
                     key={plan.id}
-                    className={`rounded-2xl p-5 border flex flex-col justify-between transition-all ${
+                    onClick={() => plan.id !== 'basic' && setSelectedCompareTier(plan.id)}
+                    className={`rounded-2xl p-5 border flex flex-col justify-between transition-all cursor-pointer ${
                       plan.id === 'gold'
-                        ? 'border-amber-500/40 bg-amber-500/5'
+                        ? 'border-amber-500/45 bg-amber-500/5 hover:border-amber-400'
                         : plan.highlighted
-                          ? 'border-indigo-500/40 bg-indigo-500/5'
+                          ? 'border-indigo-500/45 bg-indigo-500/5 hover:border-indigo-400'
                           : 'border-slate-200 dark:border-white/10 bg-white/40 dark:bg-white/[0.02]'
                     }`}
                   >
@@ -953,10 +1225,17 @@ export const SettingsPage = () => {
                           {plan.badge}
                         </Badge>
                       </div>
-                      <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
-                        {plan.price_monthly}
+                      <div>
+                        <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
+                          {plan.price_monthly}
+                        </div>
+                        {plan.price_secondary && (
+                          <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            {plan.price_secondary}
+                          </p>
+                        )}
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
                         {plan.description}
                       </p>
                       <ul className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
@@ -969,17 +1248,29 @@ export const SettingsPage = () => {
                             <span>{feat}</span>
                           </li>
                         ))}
+                        {(plan.not_included || []).map((excl) => (
+                          <li
+                            key={excl}
+                            className="flex items-start gap-2 text-xs text-slate-400 dark:text-slate-500 line-through"
+                          >
+                            <XCircle className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                            <span>{excl}</span>
+                          </li>
+                        ))}
                       </ul>
                     </div>
 
                     <div className="pt-5">
                       <Button
                         type="button"
-                        variant={isActive ? 'secondary' : plan.id === 'gold' ? 'primary' : 'primary'}
+                        variant={isActive ? 'secondary' : 'primary'}
                         className="w-full"
                         disabled={isActive || upgradingTier !== null || loadingBilling}
                         isLoading={upgradingTier === plan.id}
-                        onClick={() => handleUpgradePlan(plan.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleUpgradePlan(plan.id);
+                        }}
                       >
                         {isActive ? 'Current Active Plan' : `Activate ${plan.name}`}
                       </Button>
@@ -989,24 +1280,136 @@ export const SettingsPage = () => {
               })}
             </div>
 
-            <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-              <Input
-                label="Optional Commercial / Organization License Key"
-                placeholder="FAI-PRO-... or leave blank for instant trial upgrade"
-                value={licenseKeyInput}
-                onChange={(e) => setLicenseKeyInput(e.target.value)}
-              />
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                {billingStatus?.license_key_masked ? (
-                  <span>
-                    Saved License Key:{' '}
-                    <code className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
-                      {billingStatus.license_key_masked}
-                    </code>
-                  </span>
-                ) : (
-                  <span>Upgrading updates your token allowance immediately in your workspace.</span>
-                )}
+            {/* Side-by-Side Comparison Table */}
+            {(billingStatus?.comparison_rows || []).length > 0 && (
+              <div className="pt-4 border-t border-slate-200/70 dark:border-white/10 space-y-3">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {t('silverVsGoldCompare')}
+                </h3>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-slate-100 dark:bg-white/[0.04] text-slate-700 dark:text-slate-300">
+                      <tr>
+                        <th className="py-2.5 px-3 font-semibold">Feature / Capability</th>
+                        <th className="py-2.5 px-3 font-semibold">Starter Free</th>
+                        <th className="py-2.5 px-3 font-semibold text-indigo-600 dark:text-indigo-300">
+                          Silver (₹499/mo)
+                        </th>
+                        <th className="py-2.5 px-3 font-semibold text-amber-600 dark:text-amber-300">
+                          Gold (₹1,299/mo)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70 dark:divide-white/10">
+                      {billingStatus.comparison_rows.map((row) => (
+                        <tr key={row.feature} className="hover:bg-slate-50 dark:hover:bg-white/[0.02]">
+                          <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-200">
+                            {row.feature}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400">{row.basic}</td>
+                          <td className="py-2.5 px-3 text-indigo-700 dark:text-indigo-300 font-medium">
+                            {row.silver}
+                          </td>
+                          <td className="py-2.5 px-3 text-amber-700 dark:text-amber-300 font-semibold">
+                            {row.gold}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Billing Contact List & UPI Transaction Section */}
+            <div className="pt-4 border-t border-slate-200/70 dark:border-white/10 grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="p-4 rounded-2xl glass-subtle border border-slate-200/80 dark:border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <QrCode className="w-4 h-4 text-indigo-500" />
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
+                      {t('upiContactHeading')}
+                    </h4>
+                  </div>
+                  <Badge variant="purple" size="sm">UPI Instant</Badge>
+                </div>
+
+                <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                  <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/60 dark:border-white/10">
+                    <div>
+                      <span className="text-[10px] text-slate-500 block">Official FinAIOS UPI Handle</span>
+                      <code className="font-mono font-bold text-indigo-600 dark:text-indigo-300">
+                        {billingStatus?.payment_contact?.upi_id || 'finaios@upi'}
+                      </code>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(billingStatus?.payment_contact?.upi_id || 'finaios@upi');
+                          showToast({ title: 'UPI ID Copied', message: 'finaios@upi copied to clipboard.', type: 'success' });
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold hover:bg-indigo-100"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </button>
+                      <a
+                        href={`upi://pay?pa=${billingStatus?.payment_contact?.upi_id || 'finaios@upi'}&pn=FinAIOS&am=${selectedCompareTier === 'gold' ? '1299' : '499'}&cu=INR`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500"
+                      >
+                        Pay ₹{selectedCompareTier === 'gold' ? '1,299' : '499'}
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px]">
+                    <div className="flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                      <span>{billingStatus?.payment_contact?.support_email || 'billing@finaios.in'}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span>{billingStatus?.payment_contact?.helpline || '+91 8000-404-404'}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 sm:col-span-2 text-slate-500 dark:text-slate-400">
+                      <Building2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Supported UPI Apps:{' '}
+                        {(billingStatus?.payment_contact?.supported_apps || ['GPay', 'PhonePe', 'Paytm', 'BHIM']).join(' · ')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl glass-subtle border border-slate-200/80 dark:border-white/10 space-y-3 flex flex-col justify-between">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="UPI Transaction ID / UTR Ref"
+                    placeholder="e.g. 432198765432"
+                    value={upiRefInput}
+                    onChange={(e) => setUpiRefInput(e.target.value)}
+                  />
+                  <Input
+                    label="Or Commercial License Key"
+                    placeholder="FAI-GOLD-... (optional)"
+                    value={licenseKeyInput}
+                    onChange={(e) => setLicenseKeyInput(e.target.value)}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  {billingStatus?.license_key_masked ? (
+                    <span>
+                      Saved Ref / Key:{' '}
+                      <code className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                        {billingStatus.license_key_masked}
+                      </code>
+                    </span>
+                  ) : (
+                    <span>Enter your UPI UTR after paying to activate Silver or Gold immediately.</span>
+                  )}
+                </div>
               </div>
             </div>
           </GlassCard>
@@ -1024,7 +1427,7 @@ export const SettingsPage = () => {
                 </h3>
               </div>
               <Badge variant={execPack ? 'income' : 'neutral'} size="sm">
-                {execPack ? `Unlocked (${execPack.tier.toUpperCase()})` : 'Requires Pro or Gold'}
+                {execPack ? `Unlocked (${execPack.plan_label || execPack.tier.toUpperCase()})` : 'Requires Silver or Gold'}
               </Badge>
             </div>
             {execPack ? (
@@ -1054,7 +1457,7 @@ export const SettingsPage = () => {
               </div>
             ) : (
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Activate <strong>Pro</strong> or <strong>Gold Premium</strong> above to unlock real-time executive margin advisories and tax reserve forecasting.
+                Activate <strong>Silver</strong> or <strong>Gold</strong> above to unlock real-time executive margin advisories and tax reserve forecasting.
               </p>
             )}
           </GlassCard>
@@ -1068,7 +1471,7 @@ export const SettingsPage = () => {
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <DownloadCloud className="w-5 h-5 text-indigo-500" />
-                <span>In-App Software Updater</span>
+                <span>{t('updaterTitle')}</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Automatically checks FinAIOS releases and applies updates without manual re-downloading
@@ -1077,7 +1480,7 @@ export const SettingsPage = () => {
             <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
               {updateInfo?.update_available
                 ? `v${updateInfo.latest_version} Available`
-                : `v${updateInfo?.current_version || '1.1.2'} Latest`}
+                : `v${updateInfo?.current_version || '1.1.3'} Latest`}
             </Badge>
           </div>
 
@@ -1085,13 +1488,13 @@ export const SettingsPage = () => {
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
               <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
-                v{updateInfo?.current_version || '1.1.2'}
+                v{updateInfo?.current_version || '1.1.3'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
               <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
-                v{updateInfo?.latest_version || '1.1.2'}
+                v{updateInfo?.latest_version || '1.1.3'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
@@ -1119,7 +1522,7 @@ export const SettingsPage = () => {
               isLoading={checkingUpdate}
               onClick={() => handleCheckUpdates(true)}
             >
-              Check for Updates
+              {t('checkForUpdates')}
             </Button>
 
             <div className="flex items-center gap-2">
@@ -1142,7 +1545,7 @@ export const SettingsPage = () => {
                 isLoading={installingUpdate}
                 onClick={handleInstallUpdate}
               >
-                Update Automatically Now
+                {t('updateAutomaticallyNow')}
               </Button>
             </div>
           </div>

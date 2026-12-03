@@ -25,7 +25,7 @@ import {
 
 export const Navbar = ({ onToggleMobile }) => {
   const { user } = useAuth();
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark, toggleTheme, t } = useTheme();
   const { notifications, userSettings } = useFinance();
   const navigate = useNavigate();
 
@@ -90,8 +90,8 @@ export const Navbar = ({ onToggleMobile }) => {
             >
               <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 truncate">
                 <Search className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 transition-colors shrink-0" />
-                <span className="hidden sm:inline truncate">Search transactions, invoices, entities...</span>
-                <span className="sm:hidden truncate">Search FinAIOS...</span>
+                <span className="hidden sm:inline truncate">{t('searchPlaceholder')}</span>
+                <span className="sm:hidden truncate">{t('searchPlaceholder')}</span>
               </div>
               <div className="hidden sm:flex items-center gap-1 font-mono text-[10px] text-slate-500 dark:text-slate-400 bg-slate-200/50 dark:bg-white/5 px-2 py-0.5 rounded border border-slate-300/60 dark:border-white/10 shrink-0 ml-2">
                 <span>⌘</span>K
@@ -108,7 +108,7 @@ export const Navbar = ({ onToggleMobile }) => {
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm shadow-indigo-600/30 transition-all"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>New</span>
+                <span>{t('quickAdd')}</span>
               </button>
 
               {isNewMenuOpen && (
@@ -188,7 +188,7 @@ export const Navbar = ({ onToggleMobile }) => {
               className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold glass-subtle hover:bg-indigo-50 dark:hover:bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30 transition-all hover:scale-[1.02]"
             >
               <Sparkles className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 animate-pulse" />
-              <span>FinAIOS Copilot</span>
+              <span>{t('copilotPill')}</span>
             </NavLink>
 
             {/* Dark / Light Mode Switch */}
@@ -229,9 +229,9 @@ export const Navbar = ({ onToggleMobile }) => {
               to="/settings/profile"
               className="flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-white/10 group"
             >
-              {user?.avatar ? (
+              {user?.avatar_url || user?.avatar ? (
                 <img
-                  src={user.avatar}
+                  src={user.avatar_url || user.avatar}
                   alt={user?.name || 'User'}
                   className="w-8 h-8 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-white/10 group-hover:ring-indigo-400 transition-all"
                 />

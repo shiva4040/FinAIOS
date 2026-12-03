@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useFinance } from '../context/FinanceContext';
+import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { reportsApi } from '../api/reports';
 import { GlassCard } from '../components/common/GlassCard';
@@ -58,6 +59,7 @@ function getDateRangeBounds(rangeKey, yearStr) {
 
 export const ReportsPage = () => {
   const {
+    transactions = [],
     financialSummary,
     invoiceSummary,
     monthlyCashFlowData,
@@ -65,7 +67,11 @@ export const ReportsPage = () => {
     categories = [],
     currency,
   } = useFinance();
+  const { isDark, t } = useTheme();
   const { showToast } = useToast();
+  const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(148,163,184,0.28)';
+  const axisStroke = isDark ? '#94a3b8' : '#64748b';
+  const currencySym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
 
   const currentYear = String(new Date().getFullYear());
   const [dateRange, setDateRange] = useState('all-time');
@@ -114,6 +120,44 @@ export const ReportsPage = () => {
     { name: 'Pending Balance', value: invoiceSummary.pending, color: '#F59E0B' },
     { name: 'Overdue Balance', value: invoiceSummary.overdue, color: '#F43F5E' },
   ];
+  const hasInvoiceSlices = invoiceAnalyticsData.some((item) => item.value > 0);
+  const invoicePieData = hasInvoiceSlices
+    ? invoiceAnalyticsData
+    : [{ name: 'No Invoices Yet', value: 1, color: isDark ? 'rgba(148,163,184,0.22)' : '#e2e8f0' }];
+
+  const reportExpenseBreakdown = useMemo(() => {
+    const bounds = getDateRangeBounds(dateRange, selectedYear);
+    const matching = transactions.filter((t) => {
+      if (t.rawType !== 'expense') return false;
+      if (selectedCategory !== 'ALL' && t.categoryId !== selectedCategory) return false;
+      if (bounds.start_date && t.date && t.date < bounds.start_date) return false;
+      if (bounds.end_date && t.date && t.date > bounds.end_date) return false;
+      return true;
+    });
+    if (!matching.length) {
+      return dateRange === 'all-time' && selectedCategory === 'ALL' ? expenseCategoryBreakdown : [];
+    }
+    const grouped = new Map();
+    let total = 0;
+    for (const t of matching) {
+      const key = t.category || 'Uncategorized';
+      const cur = grouped.get(key) || { name: key, value: 0, color: t.categoryColor || '#6366F1' };
+      cur.value += Number(t.amount || 0);
+      total += Number(t.amount || 0);
+      grouped.set(key, cur);
+    }
+    return Array.from(grouped.values())
+      .sort((a, b) => b.value - a.value)
+      .map((item) => ({
+        ...item,
+        percentage: total > 0 ? Math.round((item.value / total) * 1000) / 10 : 0,
+      }));
+  }, [transactions, dateRange, selectedYear, selectedCategory, expenseCategoryBreakdown]);
+
+  const hasReportExpenseSlices = reportExpenseBreakdown.some((item) => item.value > 0);
+  const reportExpensePieData = hasReportExpenseSlices
+    ? reportExpenseBreakdown
+    : [{ name: 'No Expenses Yet', value: 1, color: isDark ? 'rgba(148,163,184,0.22)' : '#e2e8f0' }];
 
   const handleExportCSV = async () => {
     setIsExporting(true);
@@ -170,11 +214,11 @@ export const ReportsPage = () => {
     <div className="space-y-6 sm:space-y-8 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
-            Financial Intelligence & Reports
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
+            {t('reportsTitle')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Live treasury telemetry, burn analysis, and database-backed audit exports
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            {t('reportsSubtitle')}
           </p>
         </div>
 
@@ -298,14 +342,14 @@ export const ReportsPage = () => {
         <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={monthlyCashFlowData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} tickLine={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+              <XAxis dataKey="month" stroke={axisStroke} fontSize={11} tickLine={false} />
               <YAxis
-                stroke="#94a3b8"
+                stroke={axisStroke}
                 fontSize={11}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(val) => `${currency === 'INR' ? '₹' : '$'}${val / 1000}k`}
+                tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
               />
               <Tooltip
                 content={({ active, payload, label }) => {
@@ -338,7 +382,7 @@ export const ReportsPage = () => {
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">Expenditure Distribution</h3>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{t('expenditureDistribution')}</h3>
               <p className="text-xs text-slate-400 mt-0.5">Where company capital is deployed</p>
             </div>
             <span className="text-xs font-mono text-slate-300 font-semibold">Live Ledger</span>
@@ -348,48 +392,50 @@ export const ReportsPage = () => {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={expenseCategoryBreakdown}
+                  data={reportExpensePieData}
                   cx="50%"
                   cy="50%"
                   innerRadius={50}
                   outerRadius={75}
-                  paddingAngle={3}
+                  paddingAngle={hasReportExpenseSlices ? 3 : 0}
                   dataKey="value"
                 >
-                  {expenseCategoryBreakdown.map((entry, index) => (
+                  {reportExpensePieData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
                   ))}
                 </Pie>
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      return (
-                        <div className="glass-panel p-2.5 rounded-xl border border-white/10 shadow-xl text-xs">
-                          <p className="font-medium text-slate-200">{payload[0].name}</p>
-                          <p className="font-mono font-bold text-slate-100">
-                            {formatCurrency(payload[0].value, currency)}
-                          </p>
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
+                {hasReportExpenseSlices && (
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        return (
+                          <div className="glass-panel p-2.5 rounded-xl border border-slate-200 dark:border-white/10 shadow-xl text-xs">
+                            <p className="font-medium text-slate-900 dark:text-slate-200">{payload[0].name}</p>
+                            <p className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                              {formatCurrency(payload[0].value, currency)}
+                            </p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }}
+                  />
+                )}
               </PieChart>
             </ResponsiveContainer>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-white/10 text-xs max-h-36 overflow-y-auto">
-            {expenseCategoryBreakdown.length === 0 ? (
+          <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs max-h-36 overflow-y-auto">
+            {reportExpenseBreakdown.length === 0 ? (
               <p className="col-span-2 text-center text-slate-500 py-2">No expense categories recorded yet.</p>
             ) : (
-              expenseCategoryBreakdown.map((c) => (
+              reportExpenseBreakdown.map((c) => (
                 <div key={c.name} className="flex items-center justify-between p-1.5 rounded-lg glass-subtle">
                   <div className="flex items-center gap-1.5 truncate">
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                    <span className="truncate text-slate-300">{c.name}</span>
+                    <span className="truncate text-slate-700 dark:text-slate-300">{c.name}</span>
                   </div>
-                  <span className="font-mono text-slate-400 ml-1">{c.percentage}%</span>
+                  <span className="font-mono text-slate-500 dark:text-slate-400 ml-1">{c.percentage}%</span>
                 </div>
               ))
             )}
@@ -399,10 +445,10 @@ export const ReportsPage = () => {
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">Accounts Receivable Health</h3>
-              <p className="text-xs text-slate-400 mt-0.5">Paid vs Pending vs Overdue ratios</p>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{t('arHealth')}</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Paid vs Pending vs Overdue ratios</p>
             </div>
-            <span className="text-xs text-indigo-400 font-semibold font-mono">
+            <span className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold font-mono">
               Total: {formatCurrency(invoiceSummary.totalInvoiced, currency)}
             </span>
           </div>
@@ -411,33 +457,35 @@ export const ReportsPage = () => {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={invoiceAnalyticsData}
+                  data={invoicePieData}
                   cx="50%"
                   cy="50%"
                   innerRadius={50}
                   outerRadius={75}
-                  paddingAngle={3}
+                  paddingAngle={hasInvoiceSlices ? 3 : 0}
                   dataKey="value"
                 >
-                  {invoiceAnalyticsData.map((entry, index) => (
+                  {invoicePieData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
                   ))}
                 </Pie>
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      return (
-                        <div className="glass-panel p-2.5 rounded-xl border border-white/10 shadow-xl text-xs">
-                          <p className="font-medium text-slate-200">{payload[0].name}</p>
-                          <p className="font-mono font-bold text-slate-100">
-                            {formatCurrency(payload[0].value, currency)}
-                          </p>
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
+                {hasInvoiceSlices && (
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        return (
+                          <div className="glass-panel p-2.5 rounded-xl border border-slate-200 dark:border-white/10 shadow-xl text-xs">
+                            <p className="font-medium text-slate-900 dark:text-slate-200">{payload[0].name}</p>
+                            <p className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                              {formatCurrency(payload[0].value, currency)}
+                            </p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }}
+                  />
+                )}
               </PieChart>
             </ResponsiveContainer>
           </div>

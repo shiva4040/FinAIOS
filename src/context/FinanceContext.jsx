@@ -348,6 +348,9 @@ export const FinanceProvider = ({ children }) => {
             activeCurr = settingsRes.currency;
             setCurrencyState(settingsRes.currency);
           }
+          if (settingsRes.language && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('finai:lang', { detail: settingsRes.language }));
+          }
         }
       } catch (e) {
         console.warn('Unable to load settings:', e);
@@ -497,8 +500,39 @@ export const FinanceProvider = ({ children }) => {
         netFlow: Number(m.net_cashflow || 0),
       }));
     }
-    return [];
-  }, [dashboardSummary]);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const buckets = months.map((month) => ({ month, income: 0, expenses: 0, netFlow: 0 }));
+    for (const t of transactions) {
+      if (!t.date) continue;
+      const mIdx = Number(String(t.date).slice(5, 7)) - 1;
+      if (mIdx >= 0 && mIdx < 12) {
+        if (t.rawType === 'income') buckets[mIdx].income += t.amount;
+        else buckets[mIdx].expenses += t.amount;
+        buckets[mIdx].netFlow = buckets[mIdx].income - buckets[mIdx].expenses;
+      }
+    }
+    return buckets;
+  }, [dashboardSummary, transactions]);
+
+  const computeClientBreakdown = (items, fallbackColor) => {
+    if (!items.length) return [];
+    const grouped = new Map();
+    let grandTotal = 0;
+    for (const t of items) {
+      const name = t.category || 'Uncategorized';
+      const prev = grouped.get(name) || { name, value: 0, color: t.categoryColor || fallbackColor, count: 0 };
+      prev.value += Number(t.amount || 0);
+      prev.count += 1;
+      grouped.set(name, prev);
+      grandTotal += Number(t.amount || 0);
+    }
+    return Array.from(grouped.values())
+      .sort((a, b) => b.value - a.value)
+      .map((entry) => ({
+        ...entry,
+        percentage: grandTotal > 0 ? Math.round((entry.value / grandTotal) * 1000) / 10 : 0,
+      }));
+  };
 
   const expenseCategoryBreakdown = useMemo(() => {
     if (dashboardSummary?.expense_breakdown?.length) {
@@ -510,8 +544,11 @@ export const FinanceProvider = ({ children }) => {
         count: b.transaction_count,
       }));
     }
-    return [];
-  }, [dashboardSummary]);
+    return computeClientBreakdown(
+      transactions.filter((t) => t.rawType === 'expense'),
+      '#6366F1'
+    );
+  }, [dashboardSummary, transactions]);
 
   const incomeCategoryBreakdown = useMemo(() => {
     if (dashboardSummary?.income_breakdown?.length) {
@@ -523,8 +560,11 @@ export const FinanceProvider = ({ children }) => {
         count: b.transaction_count,
       }));
     }
-    return [];
-  }, [dashboardSummary]);
+    return computeClientBreakdown(
+      transactions.filter((t) => t.rawType === 'income'),
+      '#10B981'
+    );
+  }, [dashboardSummary, transactions]);
 
   // Helper to resolve category_id from either id or name
   const resolveCategoryId = useCallback(

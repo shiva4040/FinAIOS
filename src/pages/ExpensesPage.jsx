@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useFinance } from '../context/FinanceContext';
+import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { GlassCard } from '../components/common/GlassCard';
 import { StatCard } from '../components/common/StatCard';
@@ -44,7 +45,16 @@ export const ExpensesPage = () => {
     expenseCategoryBreakdown,
     currency,
   } = useFinance();
+  const { isDark, t } = useTheme();
   const { showToast } = useToast();
+
+  const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(148,163,184,0.28)';
+  const axisStroke = isDark ? '#94a3b8' : '#64748b';
+  const currencySym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
+  const hasExpenseSlices = expenseCategoryBreakdown.some((c) => c.value > 0);
+  const expensePieData = hasExpenseSlices
+    ? expenseCategoryBreakdown
+    : [{ name: 'No Expenses Yet', value: 1, color: isDark ? 'rgba(148,163,184,0.22)' : '#e2e8f0', isEmpty: true }];
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -104,11 +114,11 @@ export const ExpensesPage = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100 font-sans">
-            Expense Management & Burn Rate
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
+            {t('expenseTitle')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Real-time audit of operational expenditures, vendor disbursements, and cloud costs
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            {t('expenseSubtitle')}
           </p>
         </div>
 
@@ -183,7 +193,7 @@ export const ExpensesPage = () => {
         <GlassCard className="lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">Operational Burn Rate</h3>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{t('operationalBurnRate')}</h3>
               <p className="text-xs text-slate-400 mt-0.5">Trailing 7-month disbursement history</p>
             </div>
             <span className="text-xs font-mono text-rose-400 font-semibold bg-rose-500/10 px-2.5 py-1 rounded-lg border border-rose-500/20">
@@ -200,14 +210,14 @@ export const ExpensesPage = () => {
                     <stop offset="95%" stopColor="#F43F5E" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                <XAxis dataKey="month" stroke={axisStroke} fontSize={11} tickLine={false} />
                 <YAxis
-                  stroke="#94a3b8"
+                  stroke={axisStroke}
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(val) => `₹${val / 1000}k`}
+                  tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
                 />
                 <Tooltip
                   content={({ active, payload, label }) => {
@@ -241,8 +251,8 @@ export const ExpensesPage = () => {
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">Category Allocations</h3>
-              <p className="text-xs text-slate-400 mt-0.5">Budget percentages</p>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{t('categoryAllocations')}</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t('budgetPercentages')}</p>
             </div>
           </div>
 
@@ -250,49 +260,60 @@ export const ExpensesPage = () => {
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={expenseCategoryBreakdown}
+                  data={expensePieData}
                   cx="50%"
                   cy="50%"
                   innerRadius={45}
                   outerRadius={68}
-                  paddingAngle={3}
+                  paddingAngle={hasExpenseSlices ? 3 : 0}
                   dataKey="value"
                 >
-                  {expenseCategoryBreakdown.map((entry, index) => (
+                  {expensePieData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
                   ))}
                 </Pie>
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      return (
-                        <div className="glass-panel p-2.5 rounded-xl border border-white/10 shadow-xl text-xs">
-                          <p className="font-medium text-slate-200">{payload[0].name}</p>
-                          <p className="font-mono font-bold text-slate-100">
-                            {formatCurrency(payload[0].value, currency)}
-                          </p>
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
+                {hasExpenseSlices && (
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        return (
+                          <div className="glass-panel p-2.5 rounded-xl border border-slate-200 dark:border-white/10 shadow-xl text-xs">
+                            <p className="font-medium text-slate-900 dark:text-slate-200">{payload[0].name}</p>
+                            <p className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                              {formatCurrency(payload[0].value, currency)}
+                            </p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }}
+                  />
+                )}
               </PieChart>
             </ResponsiveContainer>
           </div>
 
-          <div className="space-y-1.5 mt-2 pt-2 border-t border-white/10 max-h-36 overflow-y-auto">
-            {expenseCategoryBreakdown.map((cat) => (
-              <div key={cat.name} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-1.5 truncate">
-                  <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
-                  <span className="text-slate-300 truncate">{cat.name}</span>
+          <div className="space-y-1.5 mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 max-h-36 overflow-y-auto">
+            {expenseCategoryBreakdown.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-2">
+                No category expenses recorded yet.
+              </p>
+            ) : (
+              expenseCategoryBreakdown.map((cat) => (
+                <div key={cat.name} className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-1.5 truncate">
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
+                    <span className="text-slate-700 dark:text-slate-300 truncate">{cat.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono shrink-0">
+                    <span className="text-slate-500 dark:text-slate-400">{cat.percentage}%</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-300">
+                      {formatCurrency(cat.value, currency)}
+                    </span>
+                  </div>
                 </div>
-                <span className="font-mono font-semibold text-slate-300 shrink-0">
-                  {formatCurrency(cat.value, currency)}
-                </span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </GlassCard>
       </div>

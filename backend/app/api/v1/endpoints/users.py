@@ -34,6 +34,12 @@ async def update_my_profile(
     if req.name:
         current_user.name = req.name.strip()
 
+    for field in ("avatar_url", "upi_id", "phone", "company_name", "gst_number", "address", "bio"):
+        val = getattr(req, field)
+        if val is not None:
+            cleaned = val.strip()
+            setattr(current_user, field, cleaned or None)
+
     await user_repo.update_user(current_user)
     await session.commit()
     await session.refresh(current_user)

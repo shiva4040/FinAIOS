@@ -346,8 +346,8 @@ class DesktopBridge:
             return fetch_latest_release(force=bool(force))
         except Exception as exc:
             return {
-                "current_version": "1.1.2",
-                "latest_version": "1.1.2",
+                "current_version": "1.1.3",
+                "latest_version": "1.1.3",
                 "update_available": False,
                 "checked_offline": True,
                 "error": str(exc),
@@ -362,7 +362,7 @@ class DesktopBridge:
             if not info.get("update_available") or not info.get("download_url"):
                 return {
                     "started": False,
-                    "target_version": info.get("latest_version", "1.1.2"),
+                    "target_version": info.get("latest_version", "1.1.3"),
                     "message": "FinAIOS is already up to date.",
                 }
             threading.Thread(
@@ -376,7 +376,7 @@ class DesktopBridge:
                 "message": f"Installing FinAIOS v{info['latest_version']} automatically...",
             }
         except Exception as exc:
-            return {"started": False, "target_version": "1.1.2", "message": str(exc)}
+            return {"started": False, "target_version": "1.1.3", "message": str(exc)}
 
 
 def main() -> None:

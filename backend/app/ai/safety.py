@@ -1,7 +1,8 @@
-import re
-from datetime import date, timedelta
-from typing import Optional, Tuple
 import calendar
+from datetime import date, timedelta
+import difflib
+import re
+from typing import Iterable, Optional, Tuple
 
 MONTH_NAMES = {
     "january": 1, "jan": 1,
@@ -20,68 +21,140 @@ MONTH_NAMES = {
 
 FINAI_DOMAIN_KEYWORDS = {
     "finai", "finaios", "finance", "financial", "money", "balance", "cash", "cashflow",
-    "cash flow", "income", "revenue", "earn", "earned", "earning", "salary",
-    "expense", "expenses", "spend", "spent", "spending", "cost", "burn",
+    "cash flow", "income", "revenue", "earn", "earned", "earning", "salary", "profit",
+    "expense", "expenses", "spend", "spends", "spent", "spending", "cost", "burn",
     "transaction", "transactions", "ledger", "entry", "entries", "payment",
     "payments", "paid", "unpaid", "invoice", "invoices", "billing", "bill",
     "receivable", "receivables", "overdue", "due", "customer", "customers",
     "client", "clients", "vendor", "vendors", "supplier", "suppliers",
     "category", "categories", "report", "reports", "summary", "summarize",
-    "runway", "profit", "margin", "net", "tax", "gst", "csv", "import",
+    "runway", "margin", "net", "tax", "gst", "csv", "import",
     "export", "budget", "month", "year", "week", "today", "yesterday",
-    "quarter", "compare", "comparison", "largest", "biggest", "top",
-    "consulting", "retainer", "project", "coder", "builder",
-    "developer", "creator", "author", "provider", "shiva",
-    "feature", "features", "help", "currency", "inr", "usd",
+    "quarter", "compare", "comparison", "largest", "biggest", "top", "total",
+    "consulting", "retainer", "project", "account", "wallet", "bank",
+    "pro", "gold", "premium", "plan", "plans", "subscription", "upgrade",
+    "token", "tokens", "api", "key", "gemini", "openai", "voice", "mic",
+    "update", "updater", "version", "notification", "notifications",
+    "feature", "features", "help", "currency", "inr", "usd", "shiva",
+    # Hinglish / conversational financial terms often spoken via voice
+    "kharcha", "karch", "paisa", "paise", "kamai", "udhar", "hisab", "baki",
+    "rupay", "rupee", "rupees", "kitna", "kitne",
 }
 
 GREETING_WORDS = {
-    "hello", "hi", "hey", "greetings", "good morning", "good evening",
-    "good afternoon", "namaste",
+    "hello", "hi", "hii", "hiii", "helo", "hey", "heyy", "hola", "yo",
+    "greetings", "good morning", "good evening", "good afternoon", "namaste",
+    "how are you", "whats up", "what's up", "thanks", "thank you", "thx", "ty",
+}
+
+IDENTITY_HINTS = {
+    "introduce", "introduction", "yourself", "urself", "who are you",
+    "what are you", "about you", "tell me about yourself", "what can you do",
+    "how can you help", "your capabilities", "your name", "assistant", "copilot",
+    "chatbot", "guide", "how to use",
 }
 
 FOLLOWUP_HINTS = {
     "why", "more", "details", "detail", "explain", "breakdown", "break down",
-    "elaborate", "list", "show", "yes", "ok", "okay", "how",
+    "elaborate", "list", "show", "yes", "ok", "okay", "how", "what", "when",
+    "which", "total", "all", "again", "please", "pls",
 }
+
+FUZZY_DOMAIN_VOCAB = tuple(
+    sorted(
+        {
+            w
+            for w in (
+                set(FINAI_DOMAIN_KEYWORDS)
+                | {"hello", "greetings", "namaste", "thanks", "introduce", "yourself", "assistant", "copilot", "chatbot"}
+                | set(MONTH_NAMES.keys())
+            )
+            if " " not in w and len(w) >= 4
+        }
+    )
+)
+
+
+def tokenize_clean(query: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", (query or "").lower())
+
+
+def fuzzy_contains(tokens: Iterable[str], targets: Iterable[str], cutoff: float = 0.74) -> bool:
+    token_list = list(tokens)
+    target_set = set(targets)
+    if any(t in target_set for t in token_list):
+        return True
+    for tok in token_list:
+        if len(tok) < 4:
+            continue
+        if difflib.get_close_matches(tok, target_set, n=1, cutoff=cutoff):
+            return True
+    return False
+
+
+def is_greeting_query(query: str) -> bool:
+    clean = re.sub(r"[^a-z0-9'\s]", " ", (query or "").lower()).strip()
+    clean = re.sub(r"\s+", " ", clean)
+    if not clean:
+        return False
+    if clean in GREETING_WORDS:
+        return True
+    words = clean.split()
+    if len(words) <= 4 and any(words[0] == g for g in GREETING_WORDS if " " not in g):
+        return True
+    if any(clean.startswith(g) for g in GREETING_WORDS if " " in g):
+        return True
+    return len(words) <= 2 and fuzzy_contains(words, {"hello", "greetings", "namaste", "thanks"}, cutoff=0.75)
+
+
+def is_assistant_identity_query(query: str) -> bool:
+    q = re.sub(r"[^a-z0-9'\s]", " ", (query or "").lower()).strip()
+    if any(h in q for h in IDENTITY_HINTS):
+        return True
+    tokens = tokenize_clean(q)
+    return fuzzy_contains(tokens, {"introduce", "introduction", "yourself", "capabilities", "copilot"}, cutoff=0.72)
 
 
 def is_project_attribution_query(query: str) -> bool:
-    """Detects questions asking who coded, built, or created FinAIOS."""
-    q = query.lower().strip()
-    attribution_nouns = (
-        "coder", "code", "coded", "builder", "build",
-        "built", "developer", "develop", "developed", "creator", "create",
-        "created", "maker", "made", "author", "provider", "provide", "provided",
-        "who is shiva", "credits",
+    """Detects questions explicitly asking who built, coded, or created FinAIOS."""
+    q = (query or "").lower().strip()
+    if "who is shiva" in q or "about shiva" in q:
+        return True
+    attribution_patterns = (
+        r"\bwho\b.{0,30}\b(cod(?:e|ed)|buil(?:d|t)|develop(?:ed)?|creat(?:e|ed)|mad(?:e)|mak(?:e|er)|author|own(?:s|er)?|provid(?:e|ed))\b",
+        r"\b(coder|builder|developer|creator|maker|author)\b.{0,20}\b(of|for)?\s*(finai|finaios|this|app|chatbot|assistant|ai)?\b",
+        r"\bcredits\b",
     )
-    return any(term in q for term in attribution_nouns)
+    return any(re.search(pat, q) for pat in attribution_patterns)
 
 
 def is_in_finai_domain(query: str, has_prior_context: bool = False) -> bool:
     """
-    Returns True if the message relates to FinAI project info, financial data,
-    greetings, or (when continuing an active chat) short follow-up prompts.
+    Returns True if the message relates to FinAI project info, assistant intro,
+    financial data (even with typos/voice phrasing), greetings, or chat follow-ups.
     """
-    q = query.lower().strip()
+    q = (query or "").lower().strip()
     if not q:
         return False
 
-    if q in GREETING_WORDS or any(q.startswith(g + " ") for g in GREETING_WORDS):
+    if is_greeting_query(q) or is_assistant_identity_query(q) or is_project_attribution_query(q):
         return True
 
-    if is_project_attribution_query(q):
-        return True
-
-    # Check domain keywords or month names
+    # Multi-word keyword & substring check
     if any(kw in q for kw in FINAI_DOMAIN_KEYWORDS):
         return True
     if any(re.search(rf"\b{m}\b", q) for m in MONTH_NAMES):
         return True
 
-    # Allow brief contextual follow-ups inside an existing FinAI conversation
-    if has_prior_context and len(q.split()) <= 5 and any(h in q for h in FOLLOWUP_HINTS):
+    # Typo-tolerant token fuzzy matching so misspellings like "totl expnse" or "balnce" pass to Gemini
+    tokens = tokenize_clean(q)
+    if fuzzy_contains(tokens, FUZZY_DOMAIN_VOCAB, cutoff=0.72):
         return True
+
+    # Allow brief contextual follow-ups inside an existing conversation
+    if has_prior_context and len(tokens) <= 8:
+        if any(h in q for h in FOLLOWUP_HINTS) or len(tokens) <= 3:
+            return True
 
     return False
 

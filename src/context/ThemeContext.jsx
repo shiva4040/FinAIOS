@@ -7,6 +7,7 @@ import {
   resolveEffectiveSkin,
   saveSystemPrefs,
 } from '../utils/systemProfile';
+import { translateKey } from '../i18n/translations';
 
 const ThemeContext = createContext();
 
@@ -17,6 +18,28 @@ function getSystemDarkPreference() {
 
 export const ThemeProvider = ({ children }) => {
   const isDesktopApp = isDesktopShellEnvironment();
+
+  const [language, setLanguageState] = useState(() => {
+    try {
+      const saved = localStorage.getItem('finai_lang');
+      return saved && saved.toLowerCase().startsWith('hi') ? 'hi' : saved || 'en';
+    } catch {
+      return 'en';
+    }
+  });
+
+  const setAppLanguage = useCallback((nextLang) => {
+    const clean = nextLang || 'en';
+    setLanguageState(clean);
+    try {
+      localStorage.setItem('finai_lang', clean);
+      document.documentElement.lang = clean.startsWith('hi') ? 'hi' : 'en';
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const t = useCallback((key) => translateKey(language, key), [language]);
 
   const [theme, setTheme] = useState(() => {
     try {
@@ -98,9 +121,16 @@ export const ThemeProvider = ({ children }) => {
         setIsFullscreen(Boolean(document.fullscreenElement));
       }
     };
+    const onLangEvent = (ev) => {
+      if (ev?.detail) setAppLanguage(ev.detail);
+    };
     document.addEventListener('fullscreenchange', syncDocFullscreen);
-    return () => document.removeEventListener('fullscreenchange', syncDocFullscreen);
-  }, []);
+    window.addEventListener('finai:lang', onLangEvent);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncDocFullscreen);
+      window.removeEventListener('finai:lang', onLangEvent);
+    };
+  }, [setAppLanguage]);
 
   const resolvedTheme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
   const effectiveSkin = resolveEffectiveSkin(systemProfile.os, systemPrefs.ui_skin);
@@ -215,6 +245,9 @@ export const ThemeProvider = ({ children }) => {
         setTheme,
         toggleTheme,
         isDark: resolvedTheme === 'dark',
+        language,
+        setAppLanguage,
+        t,
         isDesktopApp,
         systemProfile,
         systemPrefs,

@@ -24,7 +24,6 @@ export const GlobalSearchModal = ({ isOpen, onClose }) => {
 
   useEffect(() => {
     if (isOpen) {
-      setQuery('');
       setSelectedIndex(0);
       setTimeout(() => inputRef.current?.focus(), 50);
     }
@@ -78,8 +77,28 @@ export const GlobalSearchModal = ({ isOpen, onClose }) => {
         .slice(0, 3)
     : [];
 
+  const NAV_SHORTCUTS = [
+    { id: 'nav-dashboard', title: 'Dashboard & Overview', subtitle: 'Treasury telemetry & KPIs', path: '/dashboard' },
+    { id: 'nav-plans', title: 'Plans: Silver & Gold', subtitle: 'Compare tiers, pricing & UPI upgrade', path: '/settings/plans' },
+    { id: 'nav-profile', title: 'Profile & UPI Settings', subtitle: 'Photo, address, phone & UPI ID', path: '/settings/profile' },
+    { id: 'nav-prefs', title: 'Language & Preferences', subtitle: 'English / Hindi (हिंदी) & currency', path: '/settings/preferences' },
+    { id: 'nav-updates', title: 'Software Updates', subtitle: 'Check & apply app updates', path: '/settings/updates' },
+    { id: 'nav-ai', title: 'AI Financial Copilot', subtitle: 'Voice & text AI ledger assistant', path: '/ai-assistant' },
+    { id: 'nav-reports', title: 'Reports & Analytics', subtitle: 'Charts, CSV & PDF exports', path: '/reports' },
+  ];
+
+  const matchedPages = q
+    ? NAV_SHORTCUTS.filter(
+        (p) =>
+          p.title.toLowerCase().includes(q) ||
+          p.subtitle.toLowerCase().includes(q) ||
+          p.path.toLowerCase().includes(q)
+      ).slice(0, 4)
+    : [];
+
   // Flattened list for keyboard selection
   const allResults = [
+    ...matchedPages.map((item) => ({ type: 'page', item, path: item.path })),
     ...matchedTransactions.map((item) => ({ type: 'transaction', item, path: '/transactions' })),
     ...matchedInvoices.map((item) => ({ type: 'invoice', item, path: `/invoices/${item.id}` })),
     ...matchedCustomers.map((item) => ({ type: 'customer', item, path: `/customers/${item.id}` })),
@@ -117,49 +136,106 @@ export const GlobalSearchModal = ({ isOpen, onClose }) => {
       aria-modal="true"
       className="fixed inset-0 z-[9999] flex items-start justify-center pt-8 sm:pt-16 p-3 sm:p-4 overflow-hidden"
     >
-      {/* Backdrop */}
+      {/* Backdrop — intentionally stays open on outside click so accidental space clicks don't dismiss */}
       <div
-        className="fixed inset-0 bg-slate-950/75 backdrop-blur-md transition-opacity"
-        onClick={onClose}
+        className="fixed inset-0 bg-slate-950/65 backdrop-blur-md transition-opacity"
       />
 
       {/* Search Palette Container */}
       <div
-        className="relative w-full max-w-2xl glass-panel rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden animate-fade-in z-10 flex flex-col max-h-[calc(100dvh-4rem)] m-auto"
+        className="relative w-full max-w-2xl bg-white/95 dark:bg-slate-900/95 glass-panel rounded-2xl border border-slate-200/90 dark:border-white/10 shadow-2xl overflow-hidden animate-fade-in z-10 flex flex-col max-h-[calc(100dvh-4rem)] m-auto"
         onKeyDown={handleKeyDown}
       >
         {/* Search Bar Input */}
-        <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-200/80 dark:border-white/10 bg-slate-100/50 dark:bg-slate-900/60 shrink-0">
-          <Search className="w-5 h-5 text-indigo-400 shrink-0" />
+        <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-slate-900/60 shrink-0">
+          <Search className="w-5 h-5 text-indigo-500 dark:text-indigo-400 shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search transactions, invoices, customers, vendors... (Esc to close)"
-            className="w-full bg-transparent text-slate-800 dark:text-slate-100 placeholder:text-slate-500 text-sm focus:outline-none"
+            placeholder="Search transactions, invoices, Silver/Gold plans, settings..."
+            className="w-full bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none"
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
-              className="text-slate-500 hover:text-slate-300 p-1"
+              className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/10"
             >
-              <X className="w-4 h-4" />
+              Clear
             </button>
           )}
-          <kbd className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono font-medium text-slate-400 bg-white/5 border border-white/10 rounded">
+          <kbd className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono font-medium text-slate-500 dark:text-slate-400 bg-slate-200/70 dark:bg-white/5 border border-slate-300 dark:border-white/10 rounded">
             ESC
           </kbd>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close search"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors"
+            title="Close search"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Results Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4">
           {!query && (
-            <div className="py-10 text-center">
-              <Search className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-              <p className="text-xs text-slate-400">
-                Type something to search across your transactions, invoices, customers, and vendors.
-              </p>
+            <div className="py-6 space-y-4">
+              <div className="text-center">
+                <Search className="w-7 h-7 text-indigo-500/70 mx-auto mb-2" />
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  Search across transactions, invoices, customers, vendors, or jump straight to a section:
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 px-2">
+                {NAV_SHORTCUTS.slice(0, 6).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelect({ path: item.path })}
+                    className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] hover:border-indigo-400 text-left transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                        {item.title}
+                      </p>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-2" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {matchedPages.length > 0 && (
+            <div>
+              <div className="flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                <ArrowRight className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Quick Navigation</span>
+              </div>
+              <div className="space-y-1 mt-1">
+                {matchedPages.map((pg) => (
+                  <div
+                    key={pg.id}
+                    onClick={() => handleSelect({ path: pg.path })}
+                    className="flex items-center justify-between px-3.5 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-white/5 cursor-pointer transition-colors group"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-slate-900 dark:text-slate-200">
+                        {pg.title}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{pg.subtitle}</p>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500" />
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 

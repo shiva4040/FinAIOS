@@ -1,5 +1,6 @@
+import re
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -26,6 +27,17 @@ from app.core.exceptions import NotFoundException, BadRequestException
 router = APIRouter(prefix="/assistant", tags=["AI Financial Assistant"])
 
 
+def _ensure_registered_user(user: User) -> None:
+    """Restrict AI Chatbot & Voice endpoints to logged-in non-guest accounts."""
+    email = (user.email or "").strip().lower()
+    name = (user.name or "").strip().lower()
+    if name == "guest workspace" or re.match(r"^guest-[a-z0-9]+@finaios\.in$", email):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="AI Chatbot is disabled in Guest mode. Please create a free account or sign in to use FinAIOS Copilot.",
+        )
+
+
 @router.post("/chat", response_model=ChatResponse)
 async def chat(
     req: ChatRequest,
@@ -33,15 +45,58 @@ async def chat(
     session: AsyncSession = Depends(get_db)
 ):
     """
-    Ask financial questions in natural language.
+    Ask financial questions in natural language (registered accounts only).
     Answers are computed using actual database records via controlled tool-calling.
     """
+    _ensure_registered_user(current_user)
     assistant = FinancialAssistant(session=session, user_id=current_user.id)
     return await assistant.chat(
         message=req.message,
         conversation_id=req.conversation_id,
         currency=req.currency or "INR"
     )
+
+
+@router.post("/voice")
+async def voice_chat(
+    audio: UploadFile = File(...),
+    conversation_id: Optional[str] = Form(None),
+    currency: Optional[str] = Form("INR"),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    """
+    Transcribe spoken voice audio via Gemini/OpenAI and run it through the FinAIOS Copilot.
+    """
+    _ensure_registered_user(current_user)
+    audio_bytes = await audio.read()
+    if not audio_bytes or len(audio_bytes) < 64:
+        raise BadRequestException("Recorded audio clip is empty. Please speak clearly and try again.")
+    if len(audio_bytes) > 10 * 1024 * 1024:
+        raise BadRequestException("Voice clip exceeds 10 MB limit.")
+
+    assistant = FinancialAssistant(session=session, user_id=current_user.id)
+    try:
+        transcript = await assistant.transcribe_voice_audio(
+            audio_bytes=audio_bytes,
+            mime_type=audio.content_type or "audio/webm",
+        )
+    except ValueError as exc:
+        raise BadRequestException(str(exc))
+    except Exception as exc:
+        raise BadRequestException(f"Voice transcription failed: {str(exc)}")
+
+    if not transcript:
+        raise BadRequestException("Could not detect clear speech in the audio clip. Please try again.")
+
+    chat_res = await assistant.chat(
+        message=transcript,
+        conversation_id=conversation_id or None,
+        currency=currency or "INR",
+    )
+    payload = chat_res.model_dump()
+    payload["transcript"] = transcript
+    return payload
 
 
 @router.get("/conversations", response_model=List[ConversationResponse])

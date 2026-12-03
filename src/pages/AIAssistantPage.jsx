@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useFinance } from '../context/FinanceContext';
+import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { assistantApi } from '../api/assistant';
@@ -30,14 +31,24 @@ import {
   Layers,
   ArrowRight,
   KeyRound,
-  Crown,
+  Mic,
+  Square,
+  Volume2,
+  VolumeX,
+  Lock,
 } from 'lucide-react';
 
 export const AIAssistantPage = () => {
   const location = useLocation();
-  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+  const { t } = useTheme();
   const { currency } = useFinance();
   const { showToast } = useToast();
+
+  const isGuestAccount =
+    (user?.name || '').trim().toLowerCase() === 'guest workspace' ||
+    /^guest-[a-z0-9]+@finaios\.in$/i.test((user?.email || '').trim());
 
   const [conversations, setConversations] = useState([]);
   const [activeConvId, setActiveConvId] = useState(null);
@@ -58,14 +69,24 @@ export const AIAssistantPage = () => {
   // User-Supplied AI API Key Drawer
   const [showApiConfig, setShowApiConfig] = useState(false);
   const [aiConfig, setAiConfig] = useState(null);
+  const [lastTurnTokens, setLastTurnTokens] = useState(0);
+
+  // Voice Input & Speech Playback
+  const [isRecording, setIsRecording] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState(''); // '' | 'listening' | 'transcribing'
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
 
   const chatContainerRef = useRef(null);
   const chatBottomRef = useRef(null);
   const isAtBottomRef = useRef(true);
+  const recognitionRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const mediaStreamRef = useRef(null);
 
-  // Load conversations on mount
+  // Load conversations on mount (only for non-guest signed-in accounts)
   const loadConversations = useCallback(async () => {
-    if (!apiClient.getToken()) {
+    if (!apiClient.getToken() || isGuestAccount) {
       return;
     }
     try {
@@ -77,16 +98,16 @@ export const AIAssistantPage = () => {
     } catch (err) {
       console.error('Failed to load conversations:', err);
     }
-  }, [activeConvId]);
+  }, [activeConvId, isGuestAccount]);
 
   useEffect(() => {
     loadConversations();
   }, [loadConversations]);
 
   useEffect(() => {
-    if (!apiClient.getToken()) return;
+    if (!apiClient.getToken() || isGuestAccount) return;
     assistantApi.getConfig().then(setAiConfig).catch(() => {});
-  }, []);
+  }, [isGuestAccount]);
 
   // Load messages whenever activeConvId changes
   useEffect(() => {
@@ -177,10 +198,14 @@ export const AIAssistantPage = () => {
         role: 'assistant',
         content: response.message,
         tools_called: response.tools_called,
+        tokens_used: response.tokens_used_this_turn || 0,
         created_at: response.created_at || new Date().toISOString(),
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
+      if (typeof response.tokens_used_this_turn === 'number') {
+        setLastTurnTokens(response.tokens_used_this_turn);
+      }
 
       // If this was a new conversation, update active ID and refresh conversation list
       if (!activeConvId || response.conversation_id !== activeConvId) {
@@ -193,7 +218,7 @@ export const AIAssistantPage = () => {
           configured: !response.trial_exhausted && (response.key_source === 'user' || response.key_source === 'environment'),
           source: response.key_source || prev?.source || 'none',
           plan_tier: response.plan_tier || prev?.plan_tier || 'basic',
-          plan_label: response.plan_label || prev?.plan_label || 'Basic',
+          plan_label: response.plan_label || prev?.plan_label || 'Starter Free',
           free_tokens_used: response.free_tokens_used ?? prev?.free_tokens_used ?? 0,
           free_tokens_limit: response.free_tokens_limit ?? prev?.free_tokens_limit ?? 10000,
           free_tokens_remaining: response.free_tokens_remaining,
@@ -285,9 +310,219 @@ export const AIAssistantPage = () => {
     setTimeout(() => setCopiedMsgId(null), 2000);
   };
 
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop?.();
+      } catch {}
+      try {
+        mediaRecorderRef.current?.stop?.();
+      } catch {}
+      try {
+        mediaStreamRef.current?.getTracks?.().forEach((t) => t.stop());
+      } catch {}
+      try {
+        window.speechSynthesis?.cancel?.();
+      } catch {}
+    };
+  }, []);
+
+  const handleSpeakMessage = (msgId, content) => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) {
+      showToast({ title: 'Speech unavailable', message: 'Text-to-speech is not supported here.', type: 'info' });
+      return;
+    }
+    if (speakingMsgId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const cleanText = String(content || '')
+      .replace(/[*_`#>-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.rate = 1.02;
+    utterance.onend = () => setSpeakingMsgId(null);
+    utterance.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const stopVoiceCapture = () => {
+    try {
+      recognitionRef.current?.stop?.();
+    } catch {}
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {}
+    } else {
+      setIsRecording(false);
+      setVoiceStatus('');
+    }
+  };
+
+  const startAudioRecorderFallback = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast({
+        title: 'Microphone Unavailable',
+        message: 'Grant microphone permission to use voice prompts.',
+        type: 'warning',
+      });
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        setIsRecording(false);
+        const chunks = audioChunksRef.current;
+        if (!chunks.length) {
+          setVoiceStatus('');
+          return;
+        }
+        const audioBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        setVoiceStatus('transcribing');
+        setIsSubmitting(true);
+        try {
+          const response = await assistantApi.voiceChat(audioBlob, activeConvId, currency || 'INR');
+          const spokenPrompt = response.transcript || 'Voice message';
+          const userMsg = {
+            id: `voice-user-${Date.now()}`,
+            role: 'user',
+            content: spokenPrompt,
+            created_at: new Date().toISOString(),
+          };
+          const assistantMsg = {
+            id: `voice-bot-${Date.now()}`,
+            role: 'assistant',
+            content: response.message,
+            tools_called: response.tools_called,
+            tokens_used: response.tokens_used_this_turn || 0,
+            created_at: response.created_at || new Date().toISOString(),
+          };
+          setMessages((prev) => [...prev, userMsg, assistantMsg]);
+          if (typeof response.tokens_used_this_turn === 'number') {
+            setLastTurnTokens(response.tokens_used_this_turn);
+          }
+          if (!activeConvId || response.conversation_id !== activeConvId) {
+            setActiveConvId(response.conversation_id);
+          }
+          if (typeof response.free_tokens_remaining === 'number') {
+            setAiConfig((prev) => ({
+              ...(prev || {}),
+              free_tokens_used: response.free_tokens_used ?? prev?.free_tokens_used ?? 0,
+              free_tokens_limit: response.free_tokens_limit ?? prev?.free_tokens_limit ?? 10000,
+              free_tokens_remaining: response.free_tokens_remaining,
+              trial_exhausted: Boolean(response.trial_exhausted),
+            }));
+          }
+          await loadConversations();
+        } catch (err) {
+          showToast({
+            title: 'Voice Recognition Failed',
+            message: err?.message || 'Could not process voice audio.',
+            type: 'error',
+          });
+        } finally {
+          setIsSubmitting(false);
+          setVoiceStatus('');
+        }
+      };
+      recorder.start();
+      setIsRecording(true);
+      setVoiceStatus('listening');
+    } catch (err) {
+      setIsRecording(false);
+      setVoiceStatus('');
+      showToast({
+        title: 'Microphone Permission Needed',
+        message: err?.message || 'Allow microphone access to speak to FinAIOS Copilot.',
+        type: 'warning',
+      });
+    }
+  };
+
+  const handleToggleVoice = async () => {
+    if (isRecording) {
+      stopVoiceCapture();
+      return;
+    }
+
+    const SpeechRecognitionCtor =
+      typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+    if (!SpeechRecognitionCtor) {
+      await startAudioRecorderFallback();
+      return;
+    }
+
+    let finalTranscript = '';
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognitionRef.current = recognition;
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.lang = navigator.language || 'en-IN';
+
+      recognition.onstart = () => {
+        setIsRecording(true);
+        setVoiceStatus('listening');
+      };
+      recognition.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const textPart = event.results[i][0]?.transcript || '';
+          if (event.results[i].isFinal) {
+            finalTranscript += `${textPart} `;
+          } else {
+            interim += textPart;
+          }
+        }
+        const merged = `${finalTranscript}${interim}`.trim();
+        if (merged) setInputMessage(merged);
+      };
+      recognition.onerror = async (event) => {
+        setIsRecording(false);
+        setVoiceStatus('');
+        if (event.error === 'network' || event.error === 'service-not-allowed') {
+          await startAudioRecorderFallback();
+        } else if (event.error !== 'aborted' && event.error !== 'no-speech') {
+          showToast({
+            title: 'Voice Input Notice',
+            message: `Speech error (${event.error}). Trying audio upload or type your question.`,
+            type: 'info',
+          });
+        }
+      };
+      recognition.onend = () => {
+        setIsRecording(false);
+        setVoiceStatus('');
+        const spoken = finalTranscript.trim();
+        if (spoken) {
+          handleSendMessage(spoken);
+        }
+      };
+      recognition.start();
+    } catch {
+      await startAudioRecorderFallback();
+    }
+  };
+
   const suggestedPrompts = [
-    'What is my total income?',
-    'What are my total expenses this month?',
+    'Introduce yourself and how you can help.',
+    'How much total money did I spend?',
     'Show my five latest transactions.',
     'Which category has the highest expenses?',
     'Compare this month with last month.',
@@ -295,50 +530,68 @@ export const AIAssistantPage = () => {
     'What is my current net balance?',
   ];
 
+  if (isGuestAccount) {
+    return (
+      <div className="max-w-xl mx-auto py-12 animate-fade-in">
+        <GlassCard className="p-8 text-center space-y-5">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-500 dark:text-indigo-400">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+              {t('guestLockedTitle')}
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              {t('guestLockedDesc')}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <Button
+              variant="primary"
+              onClick={async () => {
+                await logout();
+                navigate('/signup');
+              }}
+            >
+              {t('createFreeAccount')}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                await logout();
+                navigate('/login');
+              }}
+            >
+              {t('signInAccount')}
+            </Button>
+          </div>
+        </GlassCard>
+      </div>
+    );
+  }
+
   return (
-    <div className="h-[calc(100dvh-7.5rem)] sm:h-[calc(100dvh-8.5rem)] lg:h-[calc(100dvh-9.5rem)] min-h-[520px] flex flex-col gap-4 animate-fade-in">
+    <div className="h-[calc(100dvh-7.5rem)] sm:h-[calc(100dvh-8.5rem)] lg:h-[calc(100dvh-9.5rem)] min-h-[520px] flex flex-col gap-3 animate-fade-in">
       {/* Top Header */}
-      <div className="flex items-center justify-between gap-4 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3">
-          <div className="p-2 sm:p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+          <div className="p-2 sm:p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400">
             <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans flex items-center gap-2">
-              FinAIOS Financial Copilot
+              {t('copilotTitle')}
               <Badge variant="purple" size="sm">
                 Live DB
               </Badge>
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              Natural language financial assistant connected to your authenticated ledger
+              {t('copilotSubtitle')}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <Link
-            to="/settings/plans"
-            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-all"
-            title="View Plans or Upgrade Token Quota"
-          >
-            <Crown className="w-3.5 h-3.5" />
-            <span>
-              {aiConfig?.plan_label || 'Basic'}
-              {(!aiConfig?.plan_tier || aiConfig.plan_tier === 'basic') ? ' • Upgrade' : ''}
-            </span>
-          </Link>
-          {aiConfig && aiConfig.source !== 'user' && (
-            <Badge
-              variant={aiConfig.trial_exhausted ? 'warning' : 'income'}
-              size="sm"
-              className="hidden sm:inline-flex"
-            >
-              {aiConfig.trial_exhausted
-                ? '0 Free Tokens Left'
-                : `${(aiConfig.free_tokens_remaining ?? 0).toLocaleString()} Free Tokens`}
-            </Badge>
-          )}
           <Button
             variant="secondary"
             size="sm"
@@ -346,12 +599,8 @@ export const AIAssistantPage = () => {
             onClick={() => setShowApiConfig((prev) => !prev)}
           >
             {aiConfig?.source === 'user'
-              ? `Personal Key: ${aiConfig.provider.toUpperCase()}`
-              : aiConfig?.trial_exhausted
-                ? 'Add Own API Key'
-                : aiConfig?.configured
-                  ? `Trial: ${aiConfig.provider.toUpperCase()}`
-                  : 'Paste AI API Key'}
+              ? `API: ${aiConfig.provider.toUpperCase()}`
+              : 'Chatbot API'}
           </Button>
           <Button
             variant="primary"
@@ -359,10 +608,58 @@ export const AIAssistantPage = () => {
             icon={Plus}
             onClick={handleCreateNewConversation}
           >
-            New Chat
+            {t('newChat')}
           </Button>
         </div>
       </div>
+
+      {/* Clear Live Token Consumption Bar */}
+      {aiConfig && aiConfig.source !== 'user' && (
+        <div className="px-4 py-2.5 rounded-xl glass-panel border border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
+          <div className="flex items-center gap-3 flex-1 min-w-[200px]">
+            <span className="font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+              {t('liveTokenMeter')} ({aiConfig.plan_label || 'Starter Free'})
+            </span>
+            <div className="flex-1 max-w-xs h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  aiConfig.trial_exhausted ? 'bg-rose-500' : 'bg-indigo-500'
+                }`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.max(
+                      0,
+                      ((aiConfig.free_tokens_remaining ?? 0) /
+                        Math.max(1, aiConfig.free_tokens_limit ?? 10000)) *
+                        100
+                    )
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+            {lastTurnTokens > 0 && (
+              <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/25">
+                Last reply: -{lastTurnTokens.toLocaleString()} {t('tokensUsedTurn')}
+              </span>
+            )}
+            <span className="text-slate-600 dark:text-slate-300 font-semibold">
+              {(aiConfig.free_tokens_used ?? 0).toLocaleString()} used •{' '}
+              {(aiConfig.free_tokens_remaining ?? 0).toLocaleString()} /{' '}
+              {(aiConfig.free_tokens_limit ?? 10000).toLocaleString()} {t('tokensRemaining')}
+            </span>
+            <Link
+              to="/settings/plans"
+              className="text-indigo-600 dark:text-indigo-400 font-sans font-semibold hover:underline"
+            >
+              Silver / Gold →
+            </Link>
+          </div>
+        </div>
+      )}
 
       {showApiConfig && (
         <GlassCard className="p-4 sm:p-5 shrink-0 animate-fade-in">
@@ -486,17 +783,17 @@ export const AIAssistantPage = () => {
                 <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 mb-4 shadow-glass">
                   <Bot className="w-7 h-7" />
                 </div>
-                <h3 className="text-lg font-semibold text-slate-100">
+                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
                   Welcome, {user?.name || 'Treasury Officer'}
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-400 mt-1.5 leading-relaxed">
-                  FinAIOS analyzes your real transactions, invoices, and payment ledger entries to provide instant answers with complete financial accuracy.
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                  FinAIOS analyzes your real transactions, invoices, and payment ledger entries—and understands natural speech, voice prompts, and typos.
                 </p>
 
                 {/* Suggested Prompts */}
                 <div className="w-full mt-6 space-y-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center justify-center gap-1.5">
-                    <Lightbulb className="w-3.5 h-3.5 text-amber-400" />
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5">
+                    <Lightbulb className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
                     Try asking:
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
@@ -504,10 +801,10 @@ export const AIAssistantPage = () => {
                       <button
                         key={idx}
                         onClick={() => handleSendMessage(prompt)}
-                        className="p-2.5 rounded-xl glass-subtle hover:bg-slate-800/60 hover:border-indigo-500/30 text-xs text-slate-300 hover:text-slate-100 transition-all flex items-center justify-between group"
+                        className="p-2.5 rounded-xl glass-subtle hover:bg-indigo-50 dark:hover:bg-slate-800/60 hover:border-indigo-500/30 text-xs text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-slate-100 transition-all flex items-center justify-between group"
                       >
                         <span className="truncate">{prompt}</span>
-                        <ArrowRight className="w-3.5 h-3.5 text-slate-500 group-hover:text-indigo-400 group-hover:translate-x-0.5 transition-all shrink-0 ml-1.5" />
+                        <ArrowRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-500 dark:group-hover:text-indigo-400 group-hover:translate-x-0.5 transition-all shrink-0 ml-1.5" />
                       </button>
                     ))}
                   </div>
@@ -564,24 +861,47 @@ export const AIAssistantPage = () => {
                       )}
 
                       {/* Copy & Meta Footer */}
-                      <div className="flex items-center justify-between gap-3 mt-2 pt-2 border-t border-white/5 text-[10px] text-slate-400">
-                        <span>
-                          {msg.created_at ? new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                        </span>
+                      <div className="flex items-center justify-between gap-3 mt-2 pt-2 border-t border-slate-200/70 dark:border-white/5 text-[10px] text-slate-500 dark:text-slate-400">
+                        <div className="flex items-center gap-2">
+                          <span>
+                            {msg.created_at ? new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                          </span>
+                          {!isUser && msg.tokens_used > 0 && (
+                            <span className="font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-indigo-600 dark:text-indigo-300">
+                              {msg.tokens_used.toLocaleString()} {t('tokensUsedTurn')}
+                            </span>
+                          )}
+                        </div>
 
                         {!isUser && (
-                          <button
-                            onClick={() => handleCopyMessage(msg.id || index, msg.content)}
-                            className="opacity-0 group-hover:opacity-100 hover:text-slate-200 transition-opacity flex items-center gap-1"
-                            title="Copy response"
-                          >
-                            {copiedMsgId === (msg.id || index) ? (
-                              <Check className="w-3 h-3 text-emerald-400" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                            <span>Copy</span>
-                          </button>
+                          <div className="flex items-center gap-3 opacity-80 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              onClick={() => handleSpeakMessage(msg.id || index, msg.content)}
+                              className="hover:text-indigo-500 dark:hover:text-indigo-300 transition-colors flex items-center gap-1"
+                              title={speakingMsgId === (msg.id || index) ? 'Stop speaking' : 'Listen aloud'}
+                            >
+                              {speakingMsgId === (msg.id || index) ? (
+                                <VolumeX className="w-3 h-3 text-rose-500" />
+                              ) : (
+                                <Volume2 className="w-3 h-3" />
+                              )}
+                              <span>{speakingMsgId === (msg.id || index) ? 'Stop' : 'Listen'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyMessage(msg.id || index, msg.content)}
+                              className="hover:text-slate-900 dark:hover:text-slate-200 transition-colors flex items-center gap-1"
+                              title="Copy response"
+                            >
+                              {copiedMsgId === (msg.id || index) ? (
+                                <Check className="w-3 h-3 text-emerald-500" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              <span>Copy</span>
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -593,12 +913,16 @@ export const AIAssistantPage = () => {
             {/* Submitting Loading Indicator */}
             {isSubmitting && (
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-slate-800 text-indigo-400 border border-indigo-500/20 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/20 flex items-center justify-center shrink-0">
                   <Bot className="w-4 h-4 animate-spin" />
                 </div>
-                <div className="bg-slate-900/90 border border-slate-700/60 rounded-2xl rounded-tl-none p-3.5 flex items-center gap-2 text-xs text-slate-300">
+                <div className="bg-white/95 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/60 rounded-2xl rounded-tl-none p-3.5 flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 shadow-sm">
                   <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-                  <span>FinAIOS is querying verified ledger records...</span>
+                  <span>
+                    {voiceStatus === 'transcribing'
+                      ? 'Understanding your voice with Gemini...'
+                      : 'FinAIOS Copilot is checking your live ledger...'}
+                  </span>
                 </div>
               </div>
             )}
@@ -635,16 +959,41 @@ export const AIAssistantPage = () => {
             }}
             className="p-3 sm:p-4 border-t border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md shrink-0"
           >
+            {voiceStatus && (
+              <div className="mb-2 flex items-center justify-center gap-2 text-xs font-medium text-indigo-600 dark:text-indigo-300">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                <span>
+                  {voiceStatus === 'listening'
+                    ? 'Listening... speak naturally (click stop when done)'
+                    : 'Transcribing and analyzing your voice with Gemini...'}
+                </span>
+              </div>
+            )}
             <div className="flex items-end gap-2">
               <textarea
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask FinAIOS about income, expenses, or invoices..."
+                placeholder="Ask FinAIOS anything, use voice, or type naturally..."
                 rows={1}
                 disabled={isSubmitting}
                 className="flex-1 resize-none max-h-32 min-h-[44px] py-2.5 px-3.5 rounded-xl glass-input text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
               />
+
+              <button
+                type="button"
+                onClick={handleToggleVoice}
+                disabled={isSubmitting}
+                className={`h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-xl border transition-all shadow-sm ${
+                  isRecording
+                    ? 'bg-rose-500 hover:bg-rose-600 text-white border-rose-500 animate-pulse'
+                    : 'bg-slate-100 hover:bg-indigo-50 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10'
+                }`}
+                title={isRecording ? 'Stop voice input' : 'Speak to FinAIOS Copilot'}
+                aria-label={isRecording ? 'Stop voice input' : 'Start voice input'}
+              >
+                {isRecording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
 
               <button
                 type="submit"
@@ -656,7 +1005,7 @@ export const AIAssistantPage = () => {
               </button>
             </div>
             <p className="text-[10px] text-slate-500 mt-1.5 text-center">
-              FinAIOS verifies all figures with SQL tool-calling against your active enterprise ledger.
+              FinAIOS Copilot uses Gemini AI + live SQL tools for accurate answers from your ledger.
             </p>
           </form>
         </GlassCard>
