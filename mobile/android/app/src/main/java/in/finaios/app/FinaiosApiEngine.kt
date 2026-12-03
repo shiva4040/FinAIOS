@@ -267,6 +267,17 @@ class FinaiosApiEngine(
                 return handleAssistantChat(db, userId, parseJsonBody(bodyBytes))
             }
 
+            // System Backup & Restore (survives phone uninstalls)
+            if (sub == "/system/backup/status" && method == "GET") {
+                return handleBackupStatus(db)
+            }
+            if (sub == "/system/backup/download" && method == "GET") {
+                return handleBackupDownload()
+            }
+            if (sub == "/system/backup/restore" && method == "POST") {
+                return handleBackupRestore(bodyBytes)
+            }
+
             return errorJson(404, "Route not found: $sub")
         }
     }
@@ -1979,5 +1990,106 @@ class FinaiosApiEngine(
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         sdf.timeZone = TimeZone.getTimeZone("UTC")
         return sdf.format(Date())
+    }
+
+    private fun handleBackupStatus(db: SQLiteDatabase): HttpResponseData {
+        val backupLocation = dbHelper.mirrorBackupToPhone()
+        val dbFile = dbHelper.getDatabaseFile()
+        val usersCnt = scalarInt(db, "SELECT COUNT(*) FROM users", emptyArray())
+        val txCnt = scalarInt(db, "SELECT COUNT(*) FROM transactions WHERE is_deleted = 0", emptyArray())
+        return jsonResponse(
+            200,
+            JSONObject()
+                .put("db_path", dbFile.absolutePath)
+                .put("backup_path", backupLocation.ifBlank { dbFile.absolutePath })
+                .put("db_size_bytes", if (dbFile.exists()) dbFile.length() else 0L)
+                .put("backup_exists", backupLocation.isNotBlank())
+                .put("backup_size_bytes", if (dbFile.exists()) dbFile.length() else 0L)
+                .put("backup_updated_at", nowIso())
+                .put("users_count", usersCnt)
+                .put("transactions_count", txCnt)
+                .put("auto_restore_supported", true),
+        )
+    }
+
+    private fun handleBackupDownload(): HttpResponseData {
+        dbHelper.mirrorBackupToPhone()
+        val dbFile = dbHelper.getDatabaseFile()
+        if (!dbFile.exists()) return errorJson(404, "Mobile database not initialized.")
+        val bytes = dbFile.readBytes()
+        return HttpResponseData(
+            status = 200,
+            contentType = "application/x-sqlite3",
+            body = bytes,
+            extraHeaders = mapOf("Content-Disposition" to "attachment; filename=\"FinAIOS-Database-Backup.db\""),
+        )
+    }
+
+    private fun handleBackupRestore(bodyBytes: ByteArray): HttpResponseData {
+        val magic = "SQLite format 3\u0000".toByteArray(StandardCharsets.US_ASCII)
+        var startIdx = -1
+        outer@ for (i in 0..(bodyBytes.size - magic.size)) {
+            for (j in magic.indices) {
+                if (bodyBytes[i + j] != magic[j]) continue@outer
+            }
+            startIdx = i
+            break
+        }
+        if (startIdx < 0) return errorJson(400, "Invalid SQLite database backup (.db) file.")
+
+        // Trim multipart boundary tail if uploaded via FormData
+        val tmpFile = java.io.File.createTempFile("finaios_restore_", ".db", context.cacheDir)
+        return try {
+            val rawSlice = bodyBytes.copyOfRange(startIdx, bodyBytes.size)
+            val tailBoundary = "\r\n--".toByteArray(StandardCharsets.US_ASCII)
+            var endIdx = rawSlice.size
+            for (i in 100..(rawSlice.size - tailBoundary.size)) {
+                var matched = true
+                for (j in tailBoundary.indices) {
+                    if (rawSlice[i + j] != tailBoundary[j]) {
+                        matched = false
+                        break
+                    }
+                }
+                if (matched) {
+                    endIdx = i
+                    break
+                }
+            }
+            tmpFile.writeBytes(rawSlice.copyOfRange(0, endIdx))
+            var valid = false
+            var restoredUsers = 0
+            var restoredTx = 0
+            SQLiteDatabase.openDatabase(tmpFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { testDb ->
+                testDb.rawQuery("SELECT COUNT(*) FROM users", null).use { c ->
+                    if (c.moveToFirst()) {
+                        restoredUsers = c.getInt(0)
+                        valid = true
+                    }
+                }
+                try {
+                    testDb.rawQuery("SELECT COUNT(*) FROM transactions WHERE is_deleted = 0", null).use { c ->
+                        if (c.moveToFirst()) restoredTx = c.getInt(0)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            if (!valid) return errorJson(400, "Uploaded file is missing FinAIOS user tables.")
+            dbHelper.close()
+            tmpFile.copyTo(dbHelper.getDatabaseFile(), overwrite = true)
+            dbHelper.mirrorBackupToPhone()
+            jsonResponse(
+                200,
+                JSONObject()
+                    .put("restored", true)
+                    .put("users_count", restoredUsers)
+                    .put("transactions_count", restoredTx)
+                    .put("message", "Database restored on phone ($restoredUsers account(s), $restoredTx transaction(s))."),
+            )
+        } catch (e: Exception) {
+            errorJson(400, "Restore failed: ${e.message ?: "Invalid database"}")
+        } finally {
+            tmpFile.delete()
+        }
     }
 }

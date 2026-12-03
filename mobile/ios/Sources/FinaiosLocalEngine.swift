@@ -528,6 +528,15 @@ final class FinaiosApiEngine {
         if sub == "/assistant/chat" && method == "POST" {
             return assistantChat(userId: userId, body: jsonBody)
         }
+        if sub == "/system/backup/status" && method == "GET" {
+            return backupStatusResponse()
+        }
+        if sub == "/system/backup/download" && method == "GET" {
+            return backupDownloadResponse()
+        }
+        if sub == "/system/backup/restore" && method == "POST" {
+            return backupRestoreResponse(bodyData: bodyData)
+        }
 
         return errorJson(404, "Route not found")
     }
@@ -1096,6 +1105,116 @@ final class FinaiosApiEngine {
 
     private func nowIso() -> String { ISO8601DateFormatter().string(from: Date()) }
     private func todayIso() -> String { String(ISO8601DateFormatter().string(from: Date()).prefix(10)) }
+
+    private func dbFileUrl() -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        return docs.appendingPathComponent("finaios_mobile.db")
+    }
+
+    private func backupFileUrl() -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let dir = docs.appendingPathComponent("FinAIOS Backups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("finaios_auto_backup.db")
+    }
+
+    private func mirrorIosBackup() {
+        let src = dbFileUrl()
+        let dst = backupFileUrl()
+        guard FileManager.default.fileExists(atPath: src.path) else { return }
+        try? FileManager.default.removeItem(at: dst)
+        try? FileManager.default.copyItem(at: src, to: dst)
+    }
+
+    private func backupStatusResponse() -> HttpResponse {
+        mirrorIosBackup()
+        let src = dbFileUrl()
+        let dst = backupFileUrl()
+        let uCnt = (query("SELECT COUNT(*) as c FROM users").first?["c"] as? Int64) ?? 0
+        let txCnt = (query("SELECT COUNT(*) as c FROM transactions WHERE is_deleted = 0").first?["c"] as? Int64) ?? 0
+        let size = ((try? FileManager.default.attributesOfItem(atPath: src.path)[.size] as? NSNumber)?.intValue) ?? 0
+        let bSize = ((try? FileManager.default.attributesOfItem(atPath: dst.path)[.size] as? NSNumber)?.intValue) ?? 0
+        return json(200, [
+            "db_path": src.path,
+            "backup_path": dst.path,
+            "db_size_bytes": size,
+            "backup_exists": FileManager.default.fileExists(atPath: dst.path),
+            "backup_size_bytes": bSize,
+            "backup_updated_at": nowIso(),
+            "users_count": uCnt,
+            "transactions_count": txCnt,
+            "auto_restore_supported": true,
+        ])
+    }
+
+    private func backupDownloadResponse() -> HttpResponse {
+        mirrorIosBackup()
+        guard let data = try? Data(contentsOf: dbFileUrl()) else {
+            return errorJson(404, "Local database not found.")
+        }
+        return HttpResponse(
+            status: 200,
+            contentType: "application/x-sqlite3",
+            body: data,
+            extraHeaders: ["Content-Disposition": "attachment; filename=\"FinAIOS-Database-Backup.db\""]
+        )
+    }
+
+    private func backupRestoreResponse(bodyData: Data) -> HttpResponse {
+        let magic = Data("SQLite format 3\0".utf8)
+        guard let startRange = bodyData.range(of: magic) else {
+            return errorJson(400, "Invalid SQLite database backup (.db) file.")
+        }
+        var slice = bodyData.subdata(in: startRange.lowerBound..<bodyData.count)
+        let boundary = Data("\r\n--".utf8)
+        if slice.count > 100, let endRange = slice.range(of: boundary, in: 100..<slice.count) {
+            slice = slice.subdata(in: 0..<endRange.lowerBound)
+        }
+        let tmpUrl = FileManager.default.temporaryDirectory.appendingPathComponent("finaios_restore_\(UUID().uuidString).db")
+        do {
+            try slice.write(to: tmpUrl)
+            var testDb: OpaquePointer?
+            guard sqlite3_open_v2(tmpUrl.path, &testDb, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+                try? FileManager.default.removeItem(at: tmpUrl)
+                return errorJson(400, "Unable to open uploaded SQLite database.")
+            }
+            var stmt: OpaquePointer?
+            var valid = false
+            if sqlite3_prepare_v2(testDb, "SELECT COUNT(*) FROM users", -1, &stmt, nil) == SQLITE_OK {
+                if sqlite3_step(stmt) == SQLITE_ROW { valid = true }
+            }
+            sqlite3_finalize(stmt)
+            sqlite3_close(testDb)
+            guard valid else {
+                try? FileManager.default.removeItem(at: tmpUrl)
+                return errorJson(400, "Uploaded file is not a FinAIOS database backup.")
+            }
+
+            if db != nil {
+                sqlite3_close(db)
+                db = nil
+            }
+            let target = dbFileUrl()
+            try? FileManager.default.removeItem(at: target)
+            try FileManager.default.copyItem(at: tmpUrl, to: target)
+            try? FileManager.default.removeItem(at: tmpUrl)
+            if sqlite3_open(target.path, &db) == SQLITE_OK {
+                createTables()
+            }
+            mirrorIosBackup()
+            let uCnt = (query("SELECT COUNT(*) as c FROM users").first?["c"] as? Int64) ?? 0
+            let txCnt = (query("SELECT COUNT(*) as c FROM transactions WHERE is_deleted = 0").first?["c"] as? Int64) ?? 0
+            return json(200, [
+                "restored": true,
+                "users_count": uCnt,
+                "transactions_count": txCnt,
+                "message": "Database restored cleanly (\(uCnt) account(s), \(txCnt) transaction(s)).",
+            ])
+        } catch {
+            try? FileManager.default.removeItem(at: tmpUrl)
+            return errorJson(400, "Database restore failed.")
+        }
+    }
 }
 
 final class LocalHttpServer {
@@ -1195,6 +1314,9 @@ final class LocalHttpServer {
         head += "Content-Type: \(resp.contentType)\r\n"
         head += "Content-Length: \(resp.body.count)\r\n"
         head += "Access-Control-Allow-Origin: *\r\n"
+        for (k, v) in resp.extraHeaders {
+            head += "\(k): \(v)\r\n"
+        }
         head += "Connection: close\r\n\r\n"
         var out = Data(head.utf8)
         out.append(resp.body)

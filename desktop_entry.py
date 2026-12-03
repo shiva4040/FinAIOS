@@ -12,6 +12,7 @@ import re
 import secrets
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -66,12 +67,62 @@ def find_free_port(preferred: int = 8000) -> int:
         return s.getsockname()[1]
 
 
+def get_persistent_backup_path() -> Path:
+    """Permanent Documents backup folder surviving app uninstall and reinstall."""
+    backup_dir = Path.home() / "Documents" / "FinAIOS Backups"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    return backup_dir / "finaios_auto_backup.db"
+
+
+def _count_db_users(sqlite_file: Path) -> int:
+    if not sqlite_file.is_file():
+        return 0
+    try:
+        conn = sqlite3.connect(str(sqlite_file))
+        try:
+            row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            conn.close()
+    except Exception:
+        return 0
+
+
+def _sqlite_safe_copy(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    src_conn = sqlite3.connect(str(src))
+    dst_conn = sqlite3.connect(str(dst))
+    try:
+        src_conn.backup(dst_conn)
+        dst_conn.commit()
+    finally:
+        dst_conn.close()
+        src_conn.close()
+    _harden_posix_permissions(dst, 0o600)
+
+
+def sync_persistent_backup(db_path: Path) -> None:
+    """Save an automatic snapshot into Documents/FinAIOS Backups whenever user data exists."""
+    try:
+        if _count_db_users(db_path) > 0:
+            _sqlite_safe_copy(db_path, get_persistent_backup_path())
+    except Exception:
+        pass
+
+
 def prepare_user_workspace(bundle_root: Path) -> tuple[Path, Path]:
     data_dir = Path.home() / ".finai"
     data_dir.mkdir(parents=True, exist_ok=True)
     _harden_posix_permissions(data_dir, 0o700)
 
     db_path = data_dir / "finai.db"
+    backup_path = get_persistent_backup_path()
+    # Auto-restore user database after reinstall if active DB is fresh/empty while a phone/system backup exists
+    if (not db_path.exists() or _count_db_users(db_path) == 0) and _count_db_users(backup_path) > 0:
+        try:
+            _sqlite_safe_copy(backup_path, db_path)
+        except Exception:
+            pass
     db_posix = db_path.as_posix()
 
     env_path = data_dir / ".env"
@@ -346,8 +397,8 @@ class DesktopBridge:
             return fetch_latest_release(force=bool(force))
         except Exception as exc:
             return {
-                "current_version": "1.1.3",
-                "latest_version": "1.1.3",
+                "current_version": "1.1.4",
+                "latest_version": "1.1.4",
                 "update_available": False,
                 "checked_offline": True,
                 "error": str(exc),
@@ -362,7 +413,7 @@ class DesktopBridge:
             if not info.get("update_available") or not info.get("download_url"):
                 return {
                     "started": False,
-                    "target_version": info.get("latest_version", "1.1.3"),
+                    "target_version": info.get("latest_version", "1.1.4"),
                     "message": "FinAIOS is already up to date.",
                 }
             threading.Thread(
@@ -376,7 +427,7 @@ class DesktopBridge:
                 "message": f"Installing FinAIOS v{info['latest_version']} automatically...",
             }
         except Exception as exc:
-            return {"started": False, "target_version": "1.1.3", "message": str(exc)}
+            return {"started": False, "target_version": "1.1.4", "message": str(exc)}
 
 
 def main() -> None:
@@ -468,6 +519,7 @@ def main() -> None:
 
     server.should_exit = True
     server_thread.join(timeout=3.0)
+    sync_persistent_backup(db_path)
 
 
 if __name__ == "__main__":

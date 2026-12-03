@@ -41,6 +41,8 @@ import {
   QrCode,
   Copy,
   Building2,
+  Database,
+  UploadCloud,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
@@ -117,6 +119,10 @@ export const SettingsPage = () => {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+
+  const [backupStatus, setBackupStatus] = useState(null);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -454,9 +460,62 @@ export const SettingsPage = () => {
       loadBillingAndExecPack();
     } else if (activeTab === 'updates') {
       handleCheckUpdates(false);
+    } else if (activeTab === 'security') {
+      systemApi
+        .getBackupStatus()
+        .then(setBackupStatus)
+        .catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
+
+  const handleDownloadBackup = async () => {
+    setDownloadingBackup(true);
+    try {
+      await systemApi.downloadBackup();
+      const next = await systemApi.getBackupStatus().catch(() => null);
+      if (next) setBackupStatus(next);
+      showToast({
+        title: 'Database Backup Saved',
+        message: 'Saved a copy of your FinAIOS SQLite database cleanly.',
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Backup Failed',
+        message: err?.message || 'Unable to export database backup.',
+        type: 'error',
+      });
+    } finally {
+      setDownloadingBackup(false);
+    }
+  };
+
+  const handleRestoreBackupFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setRestoringBackup(true);
+    try {
+      const res = await systemApi.restoreBackup(file);
+      const next = await systemApi.getBackupStatus().catch(() => null);
+      if (next) setBackupStatus(next);
+      showToast({
+        title: 'Database Restored',
+        message: res.message || 'Database restored cleanly. Reloading workspace...',
+        type: 'success',
+      });
+      setTimeout(() => window.location.reload(), 1100);
+    } catch (err) {
+      showToast({
+        title: 'Restore Failed',
+        message: err?.message || 'Select a valid FinAIOS (.db) backup file.',
+        type: 'error',
+      });
+    } finally {
+      setRestoringBackup(false);
+    }
+  };
 
   const tabs = [
     { id: 'profile', label: t('tabProfile'), icon: User },
@@ -667,6 +726,80 @@ export const SettingsPage = () => {
                 </Button>
               </div>
             </form>
+          </GlassCard>
+
+          <GlassCard className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/10 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                  <Database className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Persistent Database Auto-Backup &amp; Restore
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Automatically preserves your database on device storage across app uninstalls and lets you upload &amp; restore anytime.
+                  </p>
+                </div>
+              </div>
+              <Badge variant="income" size="sm">
+                Auto-Save Active
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl glass-subtle">
+                <span className="text-slate-500 dark:text-slate-400 block">Stored Records</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100 mt-0.5 block">
+                  {backupStatus?.users_count ?? 1} account(s) • {backupStatus?.transactions_count ?? 0} tx
+                </span>
+              </div>
+              <div className="p-3 rounded-xl glass-subtle">
+                <span className="text-slate-500 dark:text-slate-400 block">Database Size</span>
+                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400 mt-0.5 block">
+                  {backupStatus?.db_size_bytes
+                    ? `${Math.max(1, Math.round(backupStatus.db_size_bytes / 1024))} KB`
+                    : 'Active'}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl glass-subtle">
+                <span className="text-slate-500 dark:text-slate-400 block">Persistent Vault Location</span>
+                <span
+                  className="font-mono text-[11px] text-slate-700 dark:text-slate-300 mt-0.5 block truncate"
+                  title={backupStatus?.backup_path || 'Documents / FinAIOS Backups'}
+                >
+                  {backupStatus?.backup_path || 'Documents/FinAIOS Backups'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                icon={DownloadCloud}
+                isLoading={downloadingBackup}
+                onClick={handleDownloadBackup}
+              >
+                Download Backup (.db)
+              </Button>
+
+              <label
+                className={`cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition-all ${
+                  restoringBackup ? 'opacity-60 pointer-events-none' : ''
+                }`}
+              >
+                <UploadCloud className="w-4 h-4" />
+                <span>{restoringBackup ? 'Restoring Database...' : 'Upload & Restore Database (.db)'}</span>
+                <input
+                  type="file"
+                  accept=".db,.sqlite,.sqlite3"
+                  onChange={handleRestoreBackupFile}
+                  className="hidden"
+                />
+              </label>
+            </div>
           </GlassCard>
         </div>
       )}
@@ -1480,7 +1613,7 @@ export const SettingsPage = () => {
             <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
               {updateInfo?.update_available
                 ? `v${updateInfo.latest_version} Available`
-                : `v${updateInfo?.current_version || '1.1.3'} Latest`}
+                : `v${updateInfo?.current_version || '1.1.4'} Latest`}
             </Badge>
           </div>
 
@@ -1488,13 +1621,13 @@ export const SettingsPage = () => {
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
               <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
-                v{updateInfo?.current_version || '1.1.3'}
+                v{updateInfo?.current_version || '1.1.4'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
               <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
-                v{updateInfo?.latest_version || '1.1.3'}
+                v{updateInfo?.latest_version || '1.1.4'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">

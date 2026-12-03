@@ -4,9 +4,92 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
 import java.util.UUID
 
-class FinaiosDbHelper(context: Context) : SQLiteOpenHelper(context, "finaios_mobile.db", null, 1) {
+class FinaiosDbHelper(private val appContext: Context) : SQLiteOpenHelper(appContext, "finaios_mobile.db", null, 1) {
+
+    init {
+        restoreFromPhoneBackupIfEmpty()
+    }
+
+    fun getDatabaseFile(): File = appContext.getDatabasePath("finaios_mobile.db")
+
+    fun mirrorBackupToPhone(): String {
+        val dbFile = getDatabaseFile()
+        if (!dbFile.exists()) return ""
+        val backupDir = File(appContext.filesDir, "FinAIOS_Backups").apply { mkdirs() }
+        val localMirror = File(backupDir, "finaios_phone_backup.db")
+        try {
+            dbFile.copyTo(localMirror, overwrite = true)
+        } catch (_: Exception) {
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val resolver = appContext.contentResolver
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val sel = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+                val args = arrayOf("finaios_phone_backup.db")
+                resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), sel, args, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val id = c.getLong(0)
+                        resolver.delete(android.content.ContentUris.withAppendedId(collection, id), null, null)
+                    }
+                }
+                val cv = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "finaios_phone_backup.db")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/x-sqlite3")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/FinAIOS")
+                }
+                val uri = resolver.insert(collection, cv)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        dbFile.inputStream().use { inp -> inp.copyTo(out) }
+                    }
+                    return "Downloads/FinAIOS/finaios_phone_backup.db"
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return localMirror.absolutePath
+    }
+
+    fun restoreFromPhoneBackupIfEmpty() {
+        val dbFile = getDatabaseFile()
+        val hasUsers = try {
+            if (!dbFile.exists()) false else SQLiteDatabase.openDatabase(
+                dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY
+            ).use { db ->
+                db.rawQuery("SELECT COUNT(*) FROM users", null).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+            }
+        } catch (_: Exception) {
+            false
+        }
+        if (hasUsers) return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val resolver = appContext.contentResolver
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val sel = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+                val args = arrayOf("finaios_phone_backup.db")
+                resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), sel, args, "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")?.use { c ->
+                    if (c.moveToFirst()) {
+                        val id = c.getLong(0)
+                        val uri = android.content.ContentUris.withAppendedId(collection, id)
+                        dbFile.parentFile?.mkdirs()
+                        resolver.openInputStream(uri)?.use { inp ->
+                            dbFile.outputStream().use { out -> inp.copyTo(out) }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)

@@ -104,9 +104,15 @@ class ApiClient {
       throw error;
     }
 
-    // Return blob if response is PDF or CSV
+    // Return blob if response is PDF, CSV, or SQLite backup
     const contentType = response.headers.get('content-type');
-    if (contentType && (contentType.includes('application/pdf') || contentType.includes('text/csv'))) {
+    if (
+      contentType &&
+      (contentType.includes('application/pdf') ||
+        contentType.includes('text/csv') ||
+        contentType.includes('application/x-sqlite3') ||
+        contentType.includes('application/octet-stream'))
+    ) {
       return await response.blob();
     }
 

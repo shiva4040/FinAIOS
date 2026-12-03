@@ -547,5 +547,51 @@ async def test_user_profile_photo_upi_and_address_persistence(client: AsyncClien
     assert data["avatar_url"].startswith("data:image/jpeg;base64,")
 
 
+@pytest.mark.asyncio
+async def test_database_backup_status_download_and_restore(client: AsyncClient, monkeypatch, tmp_path):
+    """Backup endpoints snapshot real SQLite DB into persistent backup dir, download it, and restore cleanly."""
+    import sqlite3
+    from app.api.v1.endpoints import system as system_ep
+
+    active_db = tmp_path / "active_finai.db"
+    persist_dir = tmp_path / "Documents" / "FinAIOS Backups"
+    persist_dir.mkdir(parents=True, exist_ok=True)
+    persist_backup = persist_dir / "finaios_auto_backup.db"
+
+    def _init_sample_db(path):
+        c = sqlite3.connect(str(path))
+        c.execute("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT)")
+        c.execute("CREATE TABLE transactions (id TEXT PRIMARY KEY, amount TEXT)")
+        c.execute("INSERT INTO users VALUES ('u1', 'saved@finaios.in')")
+        c.execute("INSERT INTO transactions VALUES ('t1', '5000.00')")
+        c.commit()
+        c.close()
+
+    _init_sample_db(active_db)
+    monkeypatch.setattr(system_ep, "_resolve_active_sqlite_path", lambda: active_db)
+    monkeypatch.setattr(system_ep, "_persistent_backup_file", lambda: persist_backup)
+
+    headers = await register_and_headers(client, "backupuser@finaios.in", "Backup User")
+    status_res = await client.get("/api/v1/system/backup/status", headers=headers)
+    assert status_res.status_code == 200
+    st = status_res.json()
+    assert st["users_count"] == 1
+    assert st["transactions_count"] == 1
+    assert persist_backup.is_file()
+
+    dl_res = await client.get("/api/v1/system/backup/download", headers=headers)
+    assert dl_res.status_code == 200
+    assert dl_res.content.startswith(b"SQLite format 3\x00")
+
+    restore_res = await client.post(
+        "/api/v1/system/backup/restore",
+        headers=headers,
+        files={"file": ("FinAIOS-Database-Backup.db", dl_res.content, "application/x-sqlite3")},
+    )
+    assert restore_res.status_code == 200
+    assert restore_res.json()["restored"] is True
+    assert restore_res.json()["users_count"] == 1
+
+
 
 
