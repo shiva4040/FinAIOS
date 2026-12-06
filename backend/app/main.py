@@ -128,7 +128,9 @@ app.include_router(api_router, prefix=settings.API_V1_STR)
 
 # Optional standalone SPA serving when pre-built dist/ exists alongside backend/
 _ENV_DIST = os.environ.get("FINAI_DIST_DIR")
-_DIST_DIR = Path(_ENV_DIST) if _ENV_DIST else (Path(__file__).resolve().parents[3] / "dist")
+_MAIN_PARENTS = Path(__file__).resolve().parents
+_DEFAULT_DIST = (_MAIN_PARENTS[3] / "dist") if len(_MAIN_PARENTS) > 3 else (_MAIN_PARENTS[-1] / "dist")
+_DIST_DIR = Path(_ENV_DIST) if _ENV_DIST else _DEFAULT_DIST
 if (_DIST_DIR / "index.html").is_file():
     _ASSETS_DIR = _DIST_DIR / "assets"
     if _ASSETS_DIR.is_dir():
