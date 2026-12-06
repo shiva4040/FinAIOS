@@ -251,11 +251,14 @@ def _run_background_installer(download_url: str, asset_name: str, target_version
         )
 
         if sys.platform.startswith("win") and asset_name.endswith(".exe"):
-            cmd = (
-                f'timeout /t 2 /nobreak >nul & start "" "{target}" '
-                f'/CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART'
+            bat_path = tmp_dir / "finaios_apply_update.bat"
+            bat_path.write_text(
+                f'@echo off\r\n'
+                f'timeout /t 2 /nobreak >nul\r\n'
+                f'start "" "{target}" /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART\r\n',
+                encoding="utf-8",
             )
-            subprocess.Popen(["cmd", "/c", cmd], creationflags=0x08000000)
+            subprocess.Popen(["cmd", "/c", str(bat_path)], creationflags=0x08000000)
             time.sleep(1.5)
             os._exit(0)
         elif sys.platform.startswith("linux") and asset_name.endswith(".deb"):
