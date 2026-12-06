@@ -141,33 +141,176 @@ class UpdateInstallResponse(BaseModel):
     target_version: str
     message: str
     fallback_url: Optional[str] = None
+    status: str = "downloading"
+    progress: int = 0
 
 
-def _run_background_installer(download_url: str, asset_name: str) -> None:
+class UpdateStatusResponse(BaseModel):
+    status: str
+    progress: int = 0
+    downloaded_bytes: int = 0
+    total_bytes: int = 0
+    target_version: str = APP_VERSION
+    asset_name: str = ""
+    message: str = ""
+    error: Optional[str] = None
+    download_url: Optional[str] = None
+
+
+_INSTALL_LOCK = threading.Lock()
+_INSTALL_STATE: dict = {
+    "status": "idle",
+    "progress": 0,
+    "downloaded_bytes": 0,
+    "total_bytes": 0,
+    "target_version": APP_VERSION,
+    "asset_name": "",
+    "message": "",
+    "error": None,
+    "download_url": None,
+}
+
+
+def _set_install_state(**patch) -> dict:
+    with _INSTALL_LOCK:
+        _INSTALL_STATE.update(patch)
+        return dict(_INSTALL_STATE)
+
+
+def get_install_status() -> dict:
+    with _INSTALL_LOCK:
+        return dict(_INSTALL_STATE)
+
+
+def _format_mb(num_bytes: int) -> str:
+    return f"{num_bytes / (1024 * 1024):.1f} MB"
+
+
+def _run_background_installer(download_url: str, asset_name: str, target_version: str = "") -> None:
+    ver_label = f"v{target_version}" if target_version else "latest"
+    _set_install_state(
+        status="downloading",
+        progress=0,
+        downloaded_bytes=0,
+        total_bytes=0,
+        target_version=target_version or APP_VERSION,
+        asset_name=asset_name,
+        download_url=download_url,
+        error=None,
+        message=f"Connecting to download FinAIOS {ver_label}...",
+    )
     try:
         tmp_dir = Path(tempfile.gettempdir())
+        part_target = tmp_dir / f"FinAIOS-AutoUpdate-{asset_name}.part"
         target = tmp_dir / f"FinAIOS-AutoUpdate-{asset_name}"
-        with httpx.Client(timeout=120.0, verify=certifi.where(), follow_redirects=True) as client:
+        timeout_cfg = httpx.Timeout(connect=15.0, read=60.0, write=30.0, pool=15.0)
+        downloaded = 0
+        total = 0
+
+        with httpx.Client(timeout=timeout_cfg, verify=certifi.where(), follow_redirects=True) as client:
             with client.stream("GET", download_url, headers={"User-Agent": f"FinAIOS/{APP_VERSION}"}) as stream:
                 stream.raise_for_status()
-                with target.open("wb") as fh:
-                    for chunk in stream.iter_bytes():
+                total = int(stream.headers.get("content-length") or 0)
+                _set_install_state(
+                    total_bytes=total,
+                    message=f"Downloading {asset_name} (0.0 MB{f' / {_format_mb(total)}' if total else ''})...",
+                )
+                last_report = 0.0
+                with part_target.open("wb") as fh:
+                    for chunk in stream.iter_bytes(chunk_size=65536):
+                        if not chunk:
+                            continue
                         fh.write(chunk)
+                        downloaded += len(chunk)
+                        now = time.monotonic()
+                        if now - last_report >= 0.25 or (total and downloaded >= total):
+                            pct = min(99, int((downloaded * 100) / total)) if total > 0 else 0
+                            size_note = (
+                                f"{_format_mb(downloaded)} / {_format_mb(total)} ({pct}%)"
+                                if total > 0
+                                else f"{_format_mb(downloaded)} downloaded"
+                            )
+                            _set_install_state(
+                                downloaded_bytes=downloaded,
+                                total_bytes=total,
+                                progress=pct,
+                                message=f"Downloading FinAIOS {ver_label}: {size_note}",
+                            )
+                            last_report = now
+
+        if downloaded < 100_000:
+            raise RuntimeError("Downloaded update package was incomplete or corrupted.")
+
+        part_target.replace(target)
+        _set_install_state(
+            status="installing",
+            progress=100,
+            downloaded_bytes=downloaded,
+            total_bytes=total or downloaded,
+            message=f"Download complete! Launching FinAIOS {ver_label} installer...",
+        )
 
         if sys.platform.startswith("win") and asset_name.endswith(".exe"):
             cmd = (
                 f'timeout /t 2 /nobreak >nul & start "" "{target}" '
-                f'/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+                f'/SILENT /SUPPRESSMSGBOXES /NORESTART'
             )
             subprocess.Popen(["cmd", "/c", cmd], creationflags=0x08000000)
-            time.sleep(0.5)
+            time.sleep(1.5)
             os._exit(0)
         elif sys.platform.startswith("linux") and asset_name.endswith(".deb"):
             subprocess.Popen(["pkexec", "dpkg", "-i", str(target)])
+            _set_install_state(status="completed", progress=100, message=f"Installer launched for {asset_name}.")
         elif sys.platform == "darwin" and asset_name.endswith(".dmg"):
             subprocess.Popen(["open", str(target)])
-    except Exception:
-        pass
+            _set_install_state(status="completed", progress=100, message=f"Mounted {asset_name}.")
+        else:
+            _set_install_state(status="completed", progress=100, message=f"Saved update package to {target}.")
+    except Exception as exc:
+        _set_install_state(
+            status="failed",
+            error=str(exc),
+            message=f"Download failed: {exc}. Use Direct Download below.",
+        )
+
+
+def start_background_update(info: dict) -> dict:
+    current = get_install_status()
+    if current["status"] in ("downloading", "installing"):
+        return {
+            "started": True,
+            "target_version": current.get("target_version") or info.get("latest_version", APP_VERSION),
+            "message": current.get("message") or "Download already in progress...",
+            "fallback_url": info.get("release_url"),
+            "status": current["status"],
+            "progress": current.get("progress", 0),
+        }
+
+    _set_install_state(
+        status="downloading",
+        progress=0,
+        downloaded_bytes=0,
+        total_bytes=0,
+        target_version=info["latest_version"],
+        asset_name=info["asset_name"],
+        download_url=info.get("download_url"),
+        error=None,
+        message=f"Starting download for FinAIOS v{info['latest_version']}...",
+    )
+    t = threading.Thread(
+        target=_run_background_installer,
+        args=(info["download_url"], info["asset_name"], info["latest_version"]),
+        daemon=True,
+    )
+    t.start()
+    return {
+        "started": True,
+        "target_version": info["latest_version"],
+        "message": f"Downloading FinAIOS v{info['latest_version']}...",
+        "fallback_url": info.get("release_url"),
+        "status": "downloading",
+        "progress": 0,
+    }
 
 
 @router.get("/updates", response_model=UpdateCheckResponse)
@@ -176,6 +319,11 @@ async def check_updates(
     current_user: User = Depends(get_current_user),
 ):
     return UpdateCheckResponse(**fetch_latest_release(force=force))
+
+
+@router.get("/updates/status", response_model=UpdateStatusResponse)
+async def update_download_status(current_user: User = Depends(get_current_user)):
+    return UpdateStatusResponse(**get_install_status())
 
 
 @router.post("/updates/install", response_model=UpdateInstallResponse)
@@ -187,20 +335,11 @@ async def install_update(current_user: User = Depends(get_current_user)):
             target_version=info["latest_version"],
             message=f"FinAIOS v{info['current_version']} is already up to date.",
             fallback_url=info.get("release_url"),
+            status="idle",
+            progress=0,
         )
 
-    t = threading.Thread(
-        target=_run_background_installer,
-        args=(info["download_url"], info["asset_name"]),
-        daemon=True,
-    )
-    t.start()
-    return UpdateInstallResponse(
-        started=True,
-        target_version=info["latest_version"],
-        message=f"Downloading and applying FinAIOS v{info['latest_version']} automatically...",
-        fallback_url=info.get("release_url"),
-    )
+    return UpdateInstallResponse(**start_background_update(info))
 
 
 def _persistent_backup_file() -> Path:

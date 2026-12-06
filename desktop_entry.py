@@ -407,8 +407,7 @@ class DesktopBridge:
 
     def install_update(self) -> dict:
         try:
-            import threading
-            from app.api.v1.endpoints.system import fetch_latest_release, _run_background_installer
+            from app.api.v1.endpoints.system import fetch_latest_release, start_background_update
 
             info = fetch_latest_release(force=True)
             if not info.get("update_available") or not info.get("download_url"):
@@ -416,19 +415,35 @@ class DesktopBridge:
                     "started": False,
                     "target_version": info.get("latest_version", "1.1.5"),
                     "message": "FinAIOS is already up to date.",
+                    "status": "idle",
+                    "progress": 0,
                 }
-            threading.Thread(
-                target=_run_background_installer,
-                args=(info["download_url"], info["asset_name"]),
-                daemon=True,
-            ).start()
-            return {
-                "started": True,
-                "target_version": info["latest_version"],
-                "message": f"Installing FinAIOS v{info['latest_version']} automatically...",
-            }
+            return start_background_update(info)
         except Exception as exc:
-            return {"started": False, "target_version": "1.1.5", "message": str(exc)}
+            return {
+                "started": False,
+                "target_version": "1.1.5",
+                "message": str(exc),
+                "status": "failed",
+                "error": str(exc),
+            }
+
+    def get_update_status(self) -> dict:
+        try:
+            from app.api.v1.endpoints.system import get_install_status
+
+            return get_install_status()
+        except Exception as exc:
+            return {"status": "idle", "progress": 0, "error": str(exc)}
+
+    def open_external_url(self, url: str) -> bool:
+        try:
+            if url and str(url).startswith(("https://", "http://")):
+                webbrowser.open(str(url))
+                return True
+        except Exception:
+            pass
+        return False
 
     def save_download_file(self, filename: str, base64_data: str) -> dict:
         """Persist exported CSV, PDF, or DB backups directly into the user's OS Downloads folder."""

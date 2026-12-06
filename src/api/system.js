@@ -3,6 +3,7 @@ import { saveFileDownload } from '../utils/download';
 
 export const systemApi = {
   checkUpdates: (force = false) => apiClient.get(`/system/updates?force=${force ? 'true' : 'false'}`),
+  getUpdateStatus: () => apiClient.get('/system/updates/status'),
   installUpdate: () => apiClient.post('/system/updates/install', {}),
   getBackupStatus: () => apiClient.get('/system/backup/status'),
   downloadBackup: async () => {

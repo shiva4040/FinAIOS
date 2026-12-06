@@ -131,6 +131,7 @@ export const SettingsPage = () => {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState(null);
 
   const [backupStatus, setBackupStatus] = useState(null);
   const [restoringBackup, setRestoringBackup] = useState(false);
@@ -444,28 +445,115 @@ export const SettingsPage = () => {
     }
   };
 
+  const openDownloadLink = (url) => {
+    if (!url) return;
+    const desktopBridge = window.pywebview?.api;
+    if (desktopBridge?.open_external_url) {
+      desktopBridge.open_external_url(url);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 500);
+  };
+
   const handleInstallUpdate = async () => {
+    const desktopBridge = window.pywebview?.api;
+    const isDesktopApp = Boolean(desktopBridge?.install_update) || Boolean(updateInfo?.can_auto_install);
+
+    if (!isDesktopApp && updateInfo?.download_url) {
+      openDownloadLink(updateInfo.download_url);
+      showToast({
+        title: `Downloading v${updateInfo.latest_version}`,
+        message: `Your browser is downloading ${updateInfo.asset_name} to your Downloads folder.`,
+        type: 'info',
+      });
+      return;
+    }
+
     setInstallingUpdate(true);
+    setUpdateProgress({
+      status: 'downloading',
+      progress: 0,
+      downloaded_bytes: 0,
+      total_bytes: 0,
+      target_version: updateInfo?.latest_version || '',
+      message: `Starting download for FinAIOS v${updateInfo?.latest_version || ''}...`,
+      error: null,
+    });
+
     try {
-      const desktopBridge = window.pywebview?.api;
       const res = desktopBridge?.install_update
         ? await desktopBridge.install_update()
         : await systemApi.installUpdate();
-      showToast({
-        title: res.started ? 'Installing Update Automatically' : 'Update Status',
+      setUpdateProgress((prev) => ({
+        ...(prev || {}),
+        status: res.status || (res.started ? 'downloading' : 'idle'),
+        progress: typeof res.progress === 'number' ? res.progress : 0,
+        target_version: res.target_version || updateInfo?.latest_version || '',
         message: res.message,
-        type: res.started ? 'success' : 'info',
+        error: res.error || null,
+      }));
+      if (!res.started) {
+        setInstallingUpdate(false);
+      }
+      showToast({
+        title: res.started ? 'Downloading Update...' : 'Update Status',
+        message: res.message,
+        type: res.started ? 'info' : 'warning',
       });
     } catch (err) {
+      setInstallingUpdate(false);
+      setUpdateProgress({
+        status: 'failed',
+        progress: 0,
+        message: err?.message || 'Could not start automatic update.',
+        error: err?.message || 'Could not start automatic update.',
+      });
       showToast({
         title: 'Auto-Update Failed',
         message: err?.message || 'Could not apply automatic update.',
         type: 'error',
       });
-    } finally {
-      setInstallingUpdate(false);
     }
   };
+
+  useEffect(() => {
+    if (activeTab !== 'updates') return undefined;
+    let cancelled = false;
+    const pollStatus = async () => {
+      try {
+        const desktopBridge = window.pywebview?.api;
+        const st = desktopBridge?.get_update_status
+          ? await desktopBridge.get_update_status()
+          : await systemApi.getUpdateStatus();
+        if (cancelled || !st) return;
+        if (st.status && st.status !== 'idle') {
+          setUpdateProgress(st);
+        }
+        const active = st.status === 'downloading' || st.status === 'installing';
+        setInstallingUpdate(active);
+      } catch {
+        // Ignore transient poll errors while installer closes/restarts the backend
+      }
+    };
+
+    pollStatus();
+    const shouldPoll =
+      installingUpdate ||
+      updateProgress?.status === 'downloading' ||
+      updateProgress?.status === 'installing';
+    if (!shouldPoll) return undefined;
+    const timer = setInterval(pollStatus, 600);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeTab, installingUpdate, updateProgress?.status]);
 
   useEffect(() => {
     if (activeTab === 'plans') {
@@ -1799,6 +1887,55 @@ export const SettingsPage = () => {
             </div>
           )}
 
+          {updateProgress && updateProgress.status !== 'idle' && (
+            <div
+              className={`p-4 rounded-xl border space-y-2 ${
+                updateProgress.status === 'failed'
+                  ? 'border-rose-500/30 bg-rose-500/10'
+                  : 'border-indigo-500/30 bg-indigo-500/10'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {updateProgress.status === 'installing'
+                    ? 'Launching Installer...'
+                    : updateProgress.status === 'completed'
+                      ? 'Installer Ready'
+                      : updateProgress.status === 'failed'
+                        ? 'Download Interrupted'
+                        : `Downloading FinAIOS v${updateProgress.target_version || updateInfo?.latest_version || ''}...`}
+                </span>
+                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-300">
+                  {updateProgress.total_bytes > 0
+                    ? `${(updateProgress.downloaded_bytes / (1024 * 1024)).toFixed(1)} MB / ${(updateProgress.total_bytes / (1024 * 1024)).toFixed(1)} MB (${updateProgress.progress || 0}%)`
+                    : updateProgress.downloaded_bytes > 0
+                      ? `${(updateProgress.downloaded_bytes / (1024 * 1024)).toFixed(1)} MB`
+                      : `${updateProgress.progress || 0}%`}
+                </span>
+              </div>
+              <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    updateProgress.status === 'failed'
+                      ? 'bg-rose-500'
+                      : updateProgress.status === 'installing' || updateProgress.status === 'completed'
+                        ? 'bg-emerald-500'
+                        : 'bg-indigo-500 animate-pulse'
+                  }`}
+                  style={{
+                    width: `${Math.max(
+                      updateProgress.status === 'downloading' && !updateProgress.progress ? 12 : 0,
+                      Math.min(100, updateProgress.progress || 0)
+                    )}%`,
+                  }}
+                />
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {updateProgress.message}
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <Button
               type="button"
@@ -1810,27 +1947,47 @@ export const SettingsPage = () => {
               {t('checkForUpdates')}
             </Button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {updateInfo?.release_url && (
-                <a
-                  href={updateInfo.release_url}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => openDownloadLink(updateInfo.release_url)}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 border border-slate-200 dark:border-white/10 transition-colors"
                 >
                   <span>View Release</span>
                   <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                </button>
+              )}
+              {updateInfo?.download_url && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    openDownloadLink(updateInfo.download_url);
+                    showToast({
+                      title: 'Browser Download Started',
+                      message: `Downloading ${updateInfo.asset_name} in your default browser.`,
+                      type: 'info',
+                    });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/25 transition-colors"
+                >
+                  <DownloadCloud className="w-3.5 h-3.5" />
+                  <span>Direct Download</span>
+                </button>
               )}
               <Button
                 type="button"
                 variant="primary"
                 icon={DownloadCloud}
-                disabled={!updateInfo?.update_available || !updateInfo?.download_url}
+                disabled={!updateInfo?.update_available || !updateInfo?.download_url || installingUpdate}
                 isLoading={installingUpdate}
                 onClick={handleInstallUpdate}
               >
-                {t('updateAutomaticallyNow')}
+                {installingUpdate
+                  ? updateProgress?.status === 'installing'
+                    ? 'Installing...'
+                    : `Downloading ${updateProgress?.progress || 0}%`
+                  : t('updateAutomaticallyNow')}
               </Button>
             </div>
           </div>

@@ -90,3 +90,21 @@ async def test_developer_admin_access_and_cloud_sync(client: AsyncClient):
     )
     assert imp.status_code == 200
     assert imp.json()["restored"] is True
+
+    # Live update download progress endpoint returns tracked state
+    from app.api.v1.endpoints import system as system_ep
+
+    system_ep._set_install_state(
+        status="downloading",
+        progress=48,
+        downloaded_bytes=18_874_368,
+        total_bytes=39_359_942,
+        target_version="1.1.5",
+        asset_name="FinAIOS-Windows-x64.exe",
+        message="Downloading FinAIOS v1.1.5: 18.0 MB / 37.5 MB (48%)",
+    )
+    upd_status = await client.get("/api/v1/system/updates/status", headers={"Authorization": f"Bearer {dev_token}"})
+    assert upd_status.status_code == 200
+    assert upd_status.json()["status"] == "downloading"
+    assert upd_status.json()["progress"] == 48
+    system_ep._set_install_state(status="idle", progress=0, downloaded_bytes=0, total_bytes=0, error=None)
