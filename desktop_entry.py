@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = "1.1.6"
+APP_VERSION = "1.1.7"
 GITHUB_REPO = "shiva4040/finAI"
 CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://shiva404.in/login?desktop=1")
 CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")
@@ -226,7 +226,7 @@ def _run_background_installer(download_url: str, asset_name: str, target_version
         if sys.platform.startswith("win") and asset_name.endswith(".exe"):
             cmd = (
                 f'timeout /t 2 /nobreak >nul & start "" "{target}" '
-                f'/SILENT /SUPPRESSMSGBOXES /NORESTART'
+                f'/CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART'
             )
             subprocess.Popen(["cmd", "/c", cmd], creationflags=0x08000000)
             time.sleep(1.5)

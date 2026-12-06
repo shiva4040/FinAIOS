@@ -253,7 +253,7 @@ def _run_background_installer(download_url: str, asset_name: str, target_version
         if sys.platform.startswith("win") and asset_name.endswith(".exe"):
             cmd = (
                 f'timeout /t 2 /nobreak >nul & start "" "{target}" '
-                f'/SILENT /SUPPRESSMSGBOXES /NORESTART'
+                f'/CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART'
             )
             subprocess.Popen(["cmd", "/c", cmd], creationflags=0x08000000)
             time.sleep(1.5)
