@@ -30,9 +30,10 @@ import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var dbHelper: FinaiosDbHelper
-    private lateinit var apiEngine: FinaiosApiEngine
-    private lateinit var httpServer: LocalHttpServer
+    companion object {
+        private const val CLOUD_LOGIN_URL = "https://shiva404.in/login?mobile=android"
+    }
+
     private lateinit var webView: WebView
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermissionRequest: PermissionRequest? = null
@@ -54,8 +55,7 @@ class MainActivity : AppCompatActivity() {
         fileChooserCallback = null
         if (cb == null) return@registerForActivityResult
         if (result.resultCode == Activity.RESULT_OK) {
-            val data = result.data
-            val uri = data?.data
+            val uri = result.data?.data
             cb.onReceiveValue(if (uri != null) arrayOf(uri) else emptyArray())
         } else {
             cb.onReceiveValue(emptyArray())
@@ -103,11 +103,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        dbHelper = FinaiosDbHelper(applicationContext)
-        apiEngine = FinaiosApiEngine(dbHelper, applicationContext)
-        httpServer = LocalHttpServer(applicationContext, apiEngine)
-        val port = httpServer.start()
-
         webView = WebView(this)
         setContentView(webView)
 
@@ -119,25 +114,17 @@ class MainActivity : AppCompatActivity() {
             allowFileAccess = false
             useWideViewPort = true
             loadWithOverviewMode = true
+            userAgentString = (userAgentString ?: "").replace("; wv", "")
         }
         webView.addJavascriptInterface(NativeDownloadBridge(), "FinaiosNative")
         syncSystemThemeWithWebView()
 
-        webView.setDownloadListener { url, _, _, mimeType, _ ->
-            if (url != null && url.startsWith("http://127.0.0.1")) {
-                Thread {
-                    try {
-                        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-                        val data = conn.inputStream.readBytes()
-                        val b64 = Base64.encodeToString(data, Base64.NO_WRAP)
-                        NativeDownloadBridge().saveDownloadFile(
-                            b64,
-                            "finaios_export_${System.currentTimeMillis()}.dat",
-                            mimeType ?: "application/octet-stream",
-                        )
-                    } catch (_: Exception) {
-                    }
-                }.start()
+        webView.setDownloadListener { url, _, _, _, _ ->
+            if (!url.isNullOrBlank()) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: Exception) {
+                }
             }
         }
 
@@ -187,7 +174,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val uri = request?.url ?: return false
+                val s = uri.toString()
+                if (s.startsWith("finaios://")) {
+                    handleDeepLink(uri)
+                    return true
+                }
+                val host = uri.host ?: ""
+                if (host.contains("accounts.google.com") || s.contains("/api/v1/auth/google/login")) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    } catch (_: Exception) {
+                    }
+                    return true
+                }
+                return false
+            }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -200,7 +203,30 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        webView.loadUrl("http://127.0.0.1:$port/login")
+        if (!handleIntentDeepLink(intent)) {
+            webView.loadUrl(CLOUD_LOGIN_URL)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntentDeepLink(intent)
+    }
+
+    private fun handleIntentDeepLink(intent: Intent?): Boolean {
+        val data = intent?.data ?: return false
+        if (data.scheme == "finaios") {
+            handleDeepLink(data)
+            return true
+        }
+        return false
+    }
+
+    private fun handleDeepLink(uri: Uri) {
+        val query = uri.encodedQuery?.let { "?$it" } ?: ""
+        val frag = uri.encodedFragment?.let { "#$it" } ?: ""
+        webView.loadUrl("https://shiva404.in/login$query$frag")
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -213,23 +239,6 @@ class MainActivity : AppCompatActivity() {
             Configuration.UI_MODE_NIGHT_YES
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, !isNight)
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (::dbHelper.isInitialized) {
-            Thread { dbHelper.mirrorBackupToPhone() }.start()
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        if (::dbHelper.isInitialized) {
-            dbHelper.mirrorBackupToPhone()
-        }
-        if (::httpServer.isInitialized) {
-            httpServer.stop()
         }
     }
 }

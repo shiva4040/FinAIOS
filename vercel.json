@@ -5,6 +5,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://finaios.onrender.com/api/:path*"
+    },
+    {
       "source": "/((?!assets/|downloads/|api/).*)",
       "destination": "/index.html"
     }

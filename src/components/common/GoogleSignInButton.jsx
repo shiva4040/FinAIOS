@@ -40,38 +40,36 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
   useEffect(() => {
     let mounted = true;
 
-    // 1. Complete Google OAuth redirect callback tokens if returned in URL hash
+    // 1. Complete Google OAuth redirect callback tokens if returned in URL hash or query
     const hash = (window.location.hash || '').replace(/^#/, '');
-    if (hash) {
-      const params = new URLSearchParams(hash);
-      const access = params.get('google_access_token');
-      const refresh = params.get('google_refresh_token');
-      if (access) {
-        setLoading(true);
-        completeOAuthTokens({ accessToken: access, refreshToken: refresh, rememberMe })
-          .then(() => {
-            window.history.replaceState({}, document.title, window.location.pathname);
-            showToast({
-              title: 'Signed in with Google',
-              message: 'Your Google account is now linked to FinAIOS.',
-              type: 'success',
-            });
-            navigate('/dashboard', { replace: true });
-          })
-          .catch((err) => {
-            showToast({
-              title: 'Google Sign-In Failed',
-              message: err?.message || 'Unable to complete Google login.',
-              type: 'error',
-            });
-          })
-          .finally(() => {
-            if (mounted) setLoading(false);
+    const searchParams = new URLSearchParams(window.location.search || '');
+    const hashParams = new URLSearchParams(hash);
+    const access = hashParams.get('google_access_token') || searchParams.get('google_access_token');
+    const refresh = hashParams.get('google_refresh_token') || searchParams.get('google_refresh_token');
+    if (access) {
+      setLoading(true);
+      completeOAuthTokens({ accessToken: access, refreshToken: refresh, rememberMe })
+        .then(() => {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          showToast({
+            title: 'Signed in with Google',
+            message: 'Your Google account is now linked to FinAIOS.',
+            type: 'success',
           });
-      }
+          navigate('/dashboard', { replace: true });
+        })
+        .catch((err) => {
+          showToast({
+            title: 'Google Sign-In Failed',
+            message: err?.message || 'Unable to complete Google login.',
+            type: 'error',
+          });
+        })
+        .finally(() => {
+          if (mounted) setLoading(false);
+        });
     }
 
-    const searchParams = new URLSearchParams(window.location.search || '');
     const oauthErr = searchParams.get('google_error');
     if (oauthErr) {
       showToast({
@@ -170,9 +168,17 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
   }, [providers.google_client_id, loginWithGoogle, rememberMe, navigate, showToast]);
 
   const handleGoogleClick = () => {
+    const isMobileShell =
+      typeof window !== 'undefined' &&
+      (Boolean(window.FinaiosNative) ||
+        Boolean(window.webkit?.messageHandlers?.finaiosDownload) ||
+        window.location.search.includes('mobile='));
+    const redirectTarget = isMobileShell
+      ? 'finaios://login'
+      : `${window.location.origin}/login`;
+
     if (providers.google_oauth_redirect_enabled) {
-      const origin = window.location.origin;
-      window.location.href = `${apiClient.baseUrl}/auth/google/login?redirect_to=${encodeURIComponent(origin)}`;
+      window.location.href = `${apiClient.baseUrl}/auth/google/login?redirect_to=${encodeURIComponent(redirectTarget)}`;
       return;
     }
     if (providers.google_client_id && window.google?.accounts?.id) {
@@ -181,7 +187,7 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
     }
     showToast({
       title: 'Connect Google OAuth Client ID',
-      message: 'Set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in your Render backend environment to activate Google redirect sign-in.',
+      message: 'Set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in Render (https://finaios.onrender.com) to activate Google Sign-In.',
       type: 'info',
       duration: 5000,
     });

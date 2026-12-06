@@ -1,10 +1,13 @@
 import UIKit
 import WebKit
 
+extension Notification.Name {
+    static let finaiosDeepLink = Notification.Name("finaiosDeepLinkNotification")
+}
+
 class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandler {
     private var webView: WKWebView!
-    private var server: LocalHttpServer?
-    private var started = false
+    private let cloudLoginURL = "https://shiva404.in/login?mobile=ios"
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -23,6 +26,7 @@ class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHan
         webView.backgroundColor = .systemBackground
         webView.scrollView.backgroundColor = .systemBackground
         webView.allowsBackForwardNavigationGestures = true
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
         view.addSubview(webView)
         NSLayoutConstraint.activate([
@@ -32,18 +36,54 @@ class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHan
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
 
-        let engine = FinaiosApiEngine()
-        let localServer = LocalHttpServer(engine: engine)
-        self.server = localServer
-        localServer.start { [weak self] port in
-            guard let self = self, port > 0, !self.started else { return }
-            self.started = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(onDeepLinkNotification(_:)),
+            name: .finaiosDeepLink,
+            object: nil
+        )
+
+        if let url = URL(string: cloudLoginURL) {
+            webView.load(URLRequest(url: url))
+        }
+    }
+
+    @objc private func onDeepLinkNotification(_ note: Notification) {
+        guard let url = note.object as? URL else { return }
+        handleDeepLink(url: url)
+    }
+
+    func handleDeepLink(url: URL) {
+        var components = URLComponents(string: "https://shiva404.in/login")
+        let incoming = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.percentEncodedQuery = incoming?.percentEncodedQuery
+        components?.percentEncodedFragment = incoming?.percentEncodedFragment
+        if let target = components?.url {
             DispatchQueue.main.async {
-                if let url = URL(string: "http://127.0.0.1:\(port)/login") {
-                    self.webView.load(URLRequest(url: url))
-                }
+                self.webView.load(URLRequest(url: target))
             }
         }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        if let url = navigationAction.request.url {
+            if url.scheme == "finaios" {
+                handleDeepLink(url: url)
+                decisionHandler(.cancel)
+                return
+            }
+            let s = url.absoluteString
+            if (url.host?.contains("accounts.google.com") ?? false) || s.contains("/api/v1/auth/google/login") {
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+        }
+        decisionHandler(.allow)
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -67,9 +107,5 @@ class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHan
         } catch {
             // ignore write failure
         }
-    }
-
-    deinit {
-        server?.stop()
     }
 }

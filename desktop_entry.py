@@ -1,26 +1,42 @@
 #!/usr/bin/env python3
 """
-Standalone native desktop application entry point for FinAIOS (Windows, Linux, macOS).
-Bundles FastAPI backend + Alembic migrations + built React frontend (dist/),
-stores encrypted workspace data cleanly in ~/.finai/, and launches a zero-terminal
-native desktop application window powered by the OS webview runtime.
+Instant-launch native desktop shell for FinAIOS (Windows, Linux, macOS).
+Routes strictly to the live online cloud application (https://shiva404.in) and
+Render backend (https://finaios.onrender.com) with zero local server or port 8000.
 """
 import base64
 import json
 import os
 import platform
-import re
-import secrets
 import shutil
-import socket
-import sqlite3
+import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
 import webbrowser
 from pathlib import Path
+
+APP_VERSION = "1.1.6"
+GITHUB_REPO = "shiva4040/finAI"
+CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://shiva404.in/login?desktop=1")
+CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")
+
+_INSTALL_LOCK = threading.Lock()
+_INSTALL_STATE: dict = {
+    "status": "idle",
+    "progress": 0,
+    "downloaded_bytes": 0,
+    "total_bytes": 0,
+    "target_version": APP_VERSION,
+    "asset_name": "",
+    "message": "",
+    "error": None,
+    "download_url": None,
+}
+_UPDATE_CACHE: dict = {"ts": 0.0, "data": None}
 
 
 def get_bundle_root() -> Path:
@@ -38,7 +54,6 @@ def _harden_posix_permissions(path: Path, mode: int) -> None:
 
 
 def _setup_windowed_stdio(data_dir: Path) -> None:
-    """Under PyInstaller --windowed (--noconsole), sys.stdout/stderr may be None."""
     if sys.stdout is None or sys.stderr is None:
         log_file = open(data_dir / "finaios.log", "a", encoding="utf-8", buffering=1)
         if sys.stdout is None:
@@ -47,149 +62,189 @@ def _setup_windowed_stdio(data_dir: Path) -> None:
             sys.stderr = log_file
 
 
-def _inject_generated_jwt_secret(env_text: str) -> str:
-    secret = secrets.token_urlsafe(48)
-    if re.search(r"^JWT_SECRET_KEY=.*$", env_text, flags=re.MULTILINE):
-        return re.sub(
-            r"^JWT_SECRET_KEY=.*$",
-            f"JWT_SECRET_KEY={secret}",
-            env_text,
-            flags=re.MULTILINE,
+def _ssl_context() -> ssl.SSLContext:
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def _parse_ver(v: str) -> tuple[int, ...]:
+    clean = str(v).lstrip("vV").split("-")[0].strip()
+    parts = []
+    for p in clean.split("."):
+        try:
+            parts.append(int(p))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts)
+
+
+def _detect_asset_name() -> str:
+    plat = sys.platform.lower()
+    if plat.startswith("win"):
+        return "FinAIOS-Windows-x64.exe"
+    if plat == "darwin":
+        return "FinAIOS-macOS.dmg"
+    return "FinAIOS-Linux-x64.deb"
+
+
+def _set_install_state(**patch) -> dict:
+    with _INSTALL_LOCK:
+        _INSTALL_STATE.update(patch)
+        return dict(_INSTALL_STATE)
+
+
+def get_install_status() -> dict:
+    with _INSTALL_LOCK:
+        return dict(_INSTALL_STATE)
+
+
+def _format_mb(num_bytes: int) -> str:
+    return f"{num_bytes / (1024 * 1024):.1f} MB"
+
+
+def fetch_latest_release(force: bool = False) -> dict:
+    now = time.time()
+    if not force and _UPDATE_CACHE["data"] and (now - _UPDATE_CACHE["ts"] < 120):
+        return _UPDATE_CACHE["data"]
+
+    asset_target = _detect_asset_name()
+    default_resp = {
+        "current_version": APP_VERSION,
+        "latest_version": APP_VERSION,
+        "update_available": False,
+        "release_url": f"https://github.com/{GITHUB_REPO}/releases/latest",
+        "release_notes": "FinAIOS is running the latest verified build.",
+        "asset_name": asset_target,
+        "download_url": None,
+        "can_auto_install": True,
+        "checked_offline": False,
+    }
+
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"FinAIOS/{APP_VERSION}",
+            "Cache-Control": "no-cache",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8.0, context=_ssl_context()) as resp:
+            if resp.status == 200:
+                payload = json.loads(resp.read().decode("utf-8"))
+                tag = str(payload.get("tag_name") or APP_VERSION).lstrip("vV")
+                dl_url = None
+                for a in payload.get("assets") or []:
+                    if a.get("name") == asset_target:
+                        dl_url = a.get("browser_download_url")
+                        break
+                if not dl_url:
+                    dl_url = f"https://github.com/{GITHUB_REPO}/releases/download/v{tag}/{asset_target}"
+                data = {
+                    **default_resp,
+                    "latest_version": tag,
+                    "update_available": _parse_ver(tag) > _parse_ver(APP_VERSION),
+                    "release_url": payload.get("html_url") or default_resp["release_url"],
+                    "release_notes": (payload.get("body") or "")[:1200] or default_resp["release_notes"],
+                    "download_url": dl_url,
+                }
+                _UPDATE_CACHE["ts"] = now
+                _UPDATE_CACHE["data"] = data
+                return data
+    except Exception as exc:
+        default_resp["checked_offline"] = True
+        default_resp["error"] = str(exc)
+
+    return default_resp
+
+
+def _run_background_installer(download_url: str, asset_name: str, target_version: str = "") -> None:
+    ver_label = f"v{target_version}" if target_version else "latest"
+    _set_install_state(
+        status="downloading",
+        progress=0,
+        downloaded_bytes=0,
+        total_bytes=0,
+        target_version=target_version or APP_VERSION,
+        asset_name=asset_name,
+        download_url=download_url,
+        error=None,
+        message=f"Connecting to download FinAIOS {ver_label}...",
+    )
+    try:
+        tmp_dir = Path(tempfile.gettempdir())
+        part_target = tmp_dir / f"FinAIOS-AutoUpdate-{asset_name}.part"
+        target = tmp_dir / f"FinAIOS-AutoUpdate-{asset_name}"
+        req = urllib.request.Request(download_url, headers={"User-Agent": f"FinAIOS/{APP_VERSION}"})
+        downloaded = 0
+        with urllib.request.urlopen(req, timeout=60.0, context=_ssl_context()) as resp:
+            total = int(resp.headers.get("Content-Length") or 0)
+            _set_install_state(
+                total_bytes=total,
+                message=f"Downloading {asset_name} (0.0 MB{f' / {_format_mb(total)}' if total else ''})...",
+            )
+            last_report = 0.0
+            with part_target.open("wb") as fh:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    downloaded += len(chunk)
+                    now = time.monotonic()
+                    if now - last_report >= 0.25 or (total and downloaded >= total):
+                        pct = min(99, int((downloaded * 100) / total)) if total > 0 else 0
+                        size_note = (
+                            f"{_format_mb(downloaded)} / {_format_mb(total)} ({pct}%)"
+                            if total > 0
+                            else f"{_format_mb(downloaded)} downloaded"
+                        )
+                        _set_install_state(
+                            downloaded_bytes=downloaded,
+                            total_bytes=total,
+                            progress=pct,
+                            message=f"Downloading FinAIOS {ver_label}: {size_note}",
+                        )
+                        last_report = now
+
+        if downloaded < 100_000:
+            raise RuntimeError("Downloaded installer file was incomplete.")
+
+        part_target.replace(target)
+        _set_install_state(
+            status="installing",
+            progress=100,
+            downloaded_bytes=downloaded,
+            total_bytes=total or downloaded,
+            message=f"Download complete! Launching FinAIOS {ver_label} installer...",
         )
-    return env_text.rstrip() + f"\nJWT_SECRET_KEY={secret}\n"
 
-
-def find_free_port(preferred: int = 8000) -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        if s.connect_ex(("127.0.0.1", preferred)) != 0:
-            return preferred
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def get_persistent_backup_path() -> Path:
-    """Permanent Documents backup folder surviving app uninstall and reinstall."""
-    backup_dir = Path.home() / "Documents" / "FinAIOS Backups"
-    backup_dir.mkdir(parents=True, exist_ok=True)
-    return backup_dir / "finaios_auto_backup.db"
-
-
-def _count_db_users(sqlite_file: Path) -> int:
-    if not sqlite_file.is_file():
-        return 0
-    try:
-        conn = sqlite3.connect(str(sqlite_file))
-        try:
-            row = conn.execute("SELECT COUNT(*) FROM users").fetchone()
-            return int(row[0]) if row else 0
-        finally:
-            conn.close()
-    except Exception:
-        return 0
-
-
-def _sqlite_safe_copy(src: Path, dst: Path) -> None:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    src_conn = sqlite3.connect(str(src))
-    dst_conn = sqlite3.connect(str(dst))
-    try:
-        src_conn.backup(dst_conn)
-        dst_conn.commit()
-    finally:
-        dst_conn.close()
-        src_conn.close()
-    _harden_posix_permissions(dst, 0o600)
-
-
-def sync_persistent_backup(db_path: Path) -> None:
-    """Save an automatic snapshot into Documents/FinAIOS Backups whenever user data exists."""
-    try:
-        if _count_db_users(db_path) > 0:
-            _sqlite_safe_copy(db_path, get_persistent_backup_path())
-    except Exception:
-        pass
-
-
-def prepare_user_workspace(bundle_root: Path) -> tuple[Path, Path]:
-    data_dir = Path.home() / ".finai"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    _harden_posix_permissions(data_dir, 0o700)
-
-    db_path = data_dir / "finai.db"
-    backup_path = get_persistent_backup_path()
-    # Auto-restore user database after reinstall if active DB is fresh/empty while a phone/system backup exists
-    if (not db_path.exists() or _count_db_users(db_path) == 0) and _count_db_users(backup_path) > 0:
-        try:
-            _sqlite_safe_copy(backup_path, db_path)
-        except Exception:
-            pass
-    db_posix = db_path.as_posix()
-
-    env_path = data_dir / ".env"
-    if not env_path.exists():
-        example_src = bundle_root / "backend" / ".env.example"
-        if not example_src.exists():
-            example_src = bundle_root / ".env.example"
-        if example_src.exists():
-            text = example_src.read_text(encoding="utf-8")
-            text = (
-                text.replace("APP_ENV=development", "APP_ENV=production")
-                .replace("DEBUG=True", "DEBUG=False")
-                .replace("APP_NAME=FinAI\n", "APP_NAME=FinAIOS\n")
-                .replace("APP_NAME=FinAI\r\n", "APP_NAME=FinAIOS\r\n")
-                .replace(
-                    "postgresql+asyncpg://finai_user:finai_password@localhost:5432/finai_db",
-                    f"sqlite+aiosqlite:///{db_posix}",
-                )
-                .replace(
-                    "postgresql+psycopg://finai_user:finai_password@localhost:5432/finai_db",
-                    f"sqlite:///{db_posix}",
-                )
+        if sys.platform.startswith("win") and asset_name.endswith(".exe"):
+            cmd = (
+                f'timeout /t 2 /nobreak >nul & start "" "{target}" '
+                f'/SILENT /SUPPRESSMSGBOXES /NORESTART'
             )
-            text = _inject_generated_jwt_secret(text)
-            env_path.write_text(text, encoding="utf-8")
+            subprocess.Popen(["cmd", "/c", cmd], creationflags=0x08000000)
+            time.sleep(1.5)
+            os._exit(0)
+        elif sys.platform.startswith("linux") and asset_name.endswith(".deb"):
+            subprocess.Popen(["pkexec", "dpkg", "-i", str(target)])
+            _set_install_state(status="completed", progress=100, message=f"Installer launched for {asset_name}.")
+        elif sys.platform == "darwin" and asset_name.endswith(".dmg"):
+            subprocess.Popen(["open", str(target)])
+            _set_install_state(status="completed", progress=100, message=f"Mounted {asset_name}.")
         else:
-            secret = secrets.token_urlsafe(48)
-            env_path.write_text(
-                f"APP_NAME=FinAIOS\nAPP_ENV=production\nDEBUG=False\n"
-                f"JWT_SECRET_KEY={secret}\n"
-                f"DATABASE_URL=sqlite+aiosqlite:///{db_posix}\n"
-                f"DATABASE_SYNC_URL=sqlite:///{db_posix}\n",
-                encoding="utf-8",
-            )
-    _harden_posix_permissions(env_path, 0o600)
-
-    return data_dir, db_path
-
-
-def run_migrations(bundle_root: Path, db_path: Path) -> None:
-    from alembic import command
-    from alembic.config import Config
-
-    alembic_ini = bundle_root / "backend" / "alembic.ini"
-    migrations_dir = bundle_root / "backend" / "migrations"
-    if not alembic_ini.exists():
-        alembic_ini = bundle_root / "alembic.ini"
-        migrations_dir = bundle_root / "migrations"
-
-    cfg = Config(str(alembic_ini))
-    cfg.set_main_option("script_location", str(migrations_dir))
-    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_path.as_posix()}")
-    command.upgrade(cfg, "head")
-    _harden_posix_permissions(db_path, 0o600)
-
-
-def _wait_until_server_ready(base_url: str, timeout: float = 20.0) -> bool:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(f"{base_url}/health", timeout=2.0) as resp:
-                if resp.status == 200:
-                    return True
-        except Exception:
-            time.sleep(0.2)
-    return False
+            _set_install_state(status="completed", progress=100, message=f"Saved update package to {target}.")
+    except Exception as exc:
+        _set_install_state(
+            status="failed",
+            error=str(exc),
+            message=f"Download failed: {exc}. Use Direct Download below.",
+        )
 
 
 def _open_fallback_window(url: str) -> None:
@@ -248,13 +303,9 @@ DEFAULT_WINDOW_PREFS = {
 def detect_host_system() -> dict:
     raw = sys.platform.lower()
     if raw.startswith("win"):
-        host_os = "windows"
-        label = "Windows"
-        desktop_env = "Windows DWM"
+        host_os, label, desktop_env = "windows", "Windows", "Windows DWM"
     elif raw == "darwin":
-        host_os = "macos"
-        label = "macOS"
-        desktop_env = "Apple Aqua"
+        host_os, label, desktop_env = "macos", "macOS", "Apple Aqua"
     else:
         host_os = "linux"
         label = "Linux"
@@ -278,8 +329,6 @@ def load_window_preferences(data_dir: Path) -> dict:
             if isinstance(loaded, dict):
                 if loaded.get("launch_mode") in {"fullscreen", "maximized", "windowed"}:
                     prefs["launch_mode"] = loaded["launch_mode"]
-                if isinstance(loaded.get("frameless"), bool):
-                    prefs["frameless"] = loaded["frameless"]
                 if loaded.get("ui_skin") in {"auto", "windows", "macos", "linux"}:
                     prefs["ui_skin"] = loaded["ui_skin"]
                 if loaded.get("density") in {"compact", "comfortable", "spacious"}:
@@ -294,8 +343,6 @@ def save_window_preferences(data_dir: Path, patch: dict) -> dict:
     if isinstance(patch, dict):
         if patch.get("launch_mode") in {"fullscreen", "maximized", "windowed"}:
             prefs["launch_mode"] = patch["launch_mode"]
-        if isinstance(patch.get("frameless"), bool):
-            prefs["frameless"] = patch["frameless"]
         if patch.get("ui_skin") in {"auto", "windows", "macos", "linux"}:
             prefs["ui_skin"] = patch["ui_skin"]
         if patch.get("density") in {"compact", "comfortable", "spacious"}:
@@ -307,7 +354,7 @@ def save_window_preferences(data_dir: Path, patch: dict) -> dict:
 
 
 class DesktopBridge:
-    """Native OS integration & borderless/fullscreen window controls for FinAIOS."""
+    """Native OS integration & window controls pointing purely to FinAIOS Cloud."""
 
     def __init__(self, data_dir: Path, prefs: dict):
         self._data_dir = data_dir
@@ -327,6 +374,7 @@ class DesktopBridge:
             "is_fullscreen": self._is_fullscreen,
             "is_maximized": self._is_maximized,
             "is_native_shell": True,
+            "cloud_url": CLOUD_API_URL,
         }
 
     def toggle_fullscreen(self) -> dict:
@@ -392,49 +440,53 @@ class DesktopBridge:
         return self.get_system_profile()
 
     def check_for_updates(self, force: bool = False) -> dict:
-        try:
-            from app.api.v1.endpoints.system import fetch_latest_release
-
-            return fetch_latest_release(force=bool(force))
-        except Exception as exc:
-            return {
-                "current_version": "1.1.5",
-                "latest_version": "1.1.5",
-                "update_available": False,
-                "checked_offline": True,
-                "error": str(exc),
-            }
+        return fetch_latest_release(force=bool(force))
 
     def install_update(self) -> dict:
-        try:
-            from app.api.v1.endpoints.system import fetch_latest_release, start_background_update
-
-            info = fetch_latest_release(force=True)
-            if not info.get("update_available") or not info.get("download_url"):
-                return {
-                    "started": False,
-                    "target_version": info.get("latest_version", "1.1.5"),
-                    "message": "FinAIOS is already up to date.",
-                    "status": "idle",
-                    "progress": 0,
-                }
-            return start_background_update(info)
-        except Exception as exc:
+        current = get_install_status()
+        if current["status"] in ("downloading", "installing"):
+            return {
+                "started": True,
+                "target_version": current.get("target_version") or APP_VERSION,
+                "message": current.get("message") or "Download already in progress...",
+                "status": current["status"],
+                "progress": current.get("progress", 0),
+            }
+        info = fetch_latest_release(force=True)
+        if not info.get("update_available") or not info.get("download_url"):
             return {
                 "started": False,
-                "target_version": "1.1.5",
-                "message": str(exc),
-                "status": "failed",
-                "error": str(exc),
+                "target_version": info.get("latest_version", APP_VERSION),
+                "message": "FinAIOS is already up to date.",
+                "status": "idle",
+                "progress": 0,
             }
+        _set_install_state(
+            status="downloading",
+            progress=0,
+            downloaded_bytes=0,
+            total_bytes=0,
+            target_version=info["latest_version"],
+            asset_name=info["asset_name"],
+            download_url=info.get("download_url"),
+            error=None,
+            message=f"Starting download for FinAIOS v{info['latest_version']}...",
+        )
+        threading.Thread(
+            target=_run_background_installer,
+            args=(info["download_url"], info["asset_name"], info["latest_version"]),
+            daemon=True,
+        ).start()
+        return {
+            "started": True,
+            "target_version": info["latest_version"],
+            "message": f"Downloading FinAIOS v{info['latest_version']}...",
+            "status": "downloading",
+            "progress": 0,
+        }
 
     def get_update_status(self) -> dict:
-        try:
-            from app.api.v1.endpoints.system import get_install_status
-
-            return get_install_status()
-        except Exception as exc:
-            return {"status": "idle", "progress": 0, "error": str(exc)}
+        return get_install_status()
 
     def open_external_url(self, url: str) -> bool:
         try:
@@ -446,7 +498,7 @@ class DesktopBridge:
         return False
 
     def save_download_file(self, filename: str, base64_data: str) -> dict:
-        """Persist exported CSV, PDF, or DB backups directly into the user's OS Downloads folder."""
+        """Persist exported CSV, PDF, or snapshots directly into OS Downloads."""
         safe_name = Path(str(filename or "finaios_download.dat")).name.strip() or "finaios_download.dat"
         downloads_dir = Path.home() / "Downloads"
         if sys.platform.startswith("win"):
@@ -471,58 +523,25 @@ class DesktopBridge:
         while dest.exists():
             dest = downloads_dir / f"{stem} ({counter}){suffix}"
             counter += 1
-        raw_bytes = base64.b64decode(base64_data)
-        dest.write_bytes(raw_bytes)
+        dest.write_bytes(base64.b64decode(base64_data))
         return {"saved": True, "path": str(dest), "filename": dest.name}
 
 
 def main() -> None:
-    bundle_root = get_bundle_root()
-    backend_dir = bundle_root / "backend"
-    if backend_dir.is_dir() and str(backend_dir) not in sys.path:
-        sys.path.insert(0, str(backend_dir))
-
-    dist_dir = bundle_root / "dist"
-    if dist_dir.is_dir():
-        os.environ["FINAI_DIST_DIR"] = str(dist_dir)
-
-    data_dir, db_path = prepare_user_workspace(bundle_root)
+    data_dir = Path.home() / ".finai"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    _harden_posix_permissions(data_dir, 0o700)
     _setup_windowed_stdio(data_dir)
-    os.chdir(str(data_dir))
-
-    run_migrations(bundle_root, db_path)
-
-    port = int(os.environ.get("FINAI_PORT", find_free_port(8000)))
-    base_url = f"http://127.0.0.1:{port}"
-    app_url = f"{base_url}/login?desktop=1"
-
-    import uvicorn
-    from app.main import app as fastapi_app
-
-    # Run uvicorn with log_config=None so --windowed builds never fail on None sys.stderr.isatty()
-    config = uvicorn.Config(
-        fastapi_app,
-        host="127.0.0.1",
-        port=port,
-        log_level="warning",
-        log_config=None,
-    )
-    server = uvicorn.Server(config)
 
     if os.environ.get("FINAI_NO_BROWSER") == "1":
-        print(f"FinAIOS headless server running at {base_url}")
-        server.run()
+        print(f"FinAIOS v{APP_VERSION} cloud shell ready -> {CLOUD_APP_URL} (API: {CLOUD_API_URL})")
         return
 
-    server_thread = threading.Thread(target=server.run, daemon=True)
-    server_thread.start()
-    _wait_until_server_ready(base_url, timeout=20.0)
-
+    bundle_root = get_bundle_root()
     win_prefs = load_window_preferences(data_dir)
     win_prefs["frameless"] = False
     bridge = DesktopBridge(data_dir, win_prefs)
     launch_mode = win_prefs.get("launch_mode", "fullscreen")
-    use_frameless = False
 
     launched_native = False
     try:
@@ -530,11 +549,11 @@ def main() -> None:
 
         window = webview.create_window(
             "FinAIOS",
-            url=app_url,
+            url=CLOUD_APP_URL,
             width=1366,
             height=860,
             min_size=(960, 640),
-            frameless=use_frameless,
+            frameless=False,
             easy_drag=False,
             fullscreen=(launch_mode == "fullscreen"),
             maximized=(launch_mode == "maximized"),
@@ -557,16 +576,7 @@ def main() -> None:
         print(f"Native desktop webview unavailable ({exc}); opening desktop fallback window.")
 
     if not launched_native:
-        _open_fallback_window(app_url)
-        try:
-            while server_thread.is_alive():
-                time.sleep(0.5)
-        except KeyboardInterrupt:
-            pass
-
-    server.should_exit = True
-    server_thread.join(timeout=3.0)
-    sync_persistent_backup(db_path)
+        _open_fallback_window(CLOUD_APP_URL)
 
 
 if __name__ == "__main__":

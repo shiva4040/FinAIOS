@@ -10,8 +10,18 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = ViewController()
+        let rootVC = ViewController()
+        window.rootViewController = rootVC
         window.makeKeyAndVisible()
         self.window = window
+        if let url = connectionOptions.urlContexts.first?.url, url.scheme == "finaios" {
+            rootVC.handleDeepLink(url: url)
+        }
+    }
+
+    func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        if let url = URLContexts.first?.url, url.scheme == "finaios" {
+            NotificationCenter.default.post(name: .finaiosDeepLink, object: url)
+        }
     }
 }

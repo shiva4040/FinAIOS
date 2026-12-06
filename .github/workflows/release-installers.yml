@@ -39,29 +39,16 @@ jobs:
           path: dist
       - run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt pywebview pyinstaller
+          pip install pywebview certifi pyinstaller
       - run: |
           python -m PyInstaller --noconfirm --onedir --windowed --name FinAIOS `
             --icon assets/icons/finaios.ico `
-            --paths backend `
-            --add-data "dist;dist" `
             --add-data "assets/icons;assets/icons" `
-            --add-data "backend/migrations;backend/migrations" `
-            --add-data "backend/alembic.ini;backend" `
-            --add-data "backend/.env.example;backend" `
-            --collect-submodules app `
-            --collect-submodules aiosqlite `
-            --collect-submodules argon2 `
-            --collect-submodules reportlab `
             --collect-submodules webview `
-            --hidden-import greenlet `
-            --hidden-import python_multipart `
-            --hidden-import multipart `
+            --collect-data certifi `
             --hidden-import clr `
             --hidden-import pythonnet `
             --hidden-import bottle `
-            --hidden-import sqlalchemy.dialects.sqlite.aiosqlite `
-            --hidden-import pydantic_settings `
             --exclude-module pytest `
             --exclude-module tkinter `
             desktop_entry.py
@@ -94,7 +81,7 @@ jobs:
           $startLnk = @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs\FinAIOS.lnk", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\FinAIOS.lnk") | Where-Object { Test-Path $_ } | Select-Object -First 1
           Write-Output "SHORTCUTS desktop=$desktopLnk start=$startLnk"
           if (-not $desktopLnk -or -not $startLnk) { throw "Desktop or Start Menu FinAIOS shortcut missing!" }
-          python scripts/smoke_test_binary.py "$installDir\FinAIOS.exe" 8018
+          python scripts/smoke_test_binary.py "$installDir\FinAIOS.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Start-Process -FilePath "$installDir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -NoNewWindow
         shell: pwsh
@@ -119,27 +106,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 libcairo2-dev libgirepository1.0-dev pkg-config python3-dev xvfb
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt pywebview "PyGObject==3.50.0" pyinstaller
+          pip install pywebview "PyGObject==3.50.0" certifi pyinstaller
           python -m PyInstaller --noconfirm --onedir --windowed --name finaios \
-            --paths backend \
-            --add-data "dist:dist" \
             --add-data "assets/icons:assets/icons" \
-            --add-data "backend/migrations:backend/migrations" \
-            --add-data "backend/alembic.ini:backend" \
-            --add-data "backend/.env.example:backend" \
-            --collect-submodules app \
-            --collect-submodules aiosqlite \
-            --collect-submodules argon2 \
-            --collect-submodules reportlab \
             --collect-submodules webview \
-            --hidden-import greenlet \
-            --hidden-import python_multipart \
-            --hidden-import multipart \
+            --collect-data certifi \
             --hidden-import gi \
             --hidden-import webview.platforms.gtk \
             --hidden-import bottle \
-            --hidden-import sqlalchemy.dialects.sqlite.aiosqlite \
-            --hidden-import pydantic_settings \
             --exclude-module pytest \
             --exclude-module tkinter \
             desktop_entry.py
@@ -158,7 +132,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.1.5\n"
+              "Version: 1.1.6\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -186,7 +160,7 @@ jobs:
           ls -la /opt/finaios/_internal | head -n 10
           test -f /usr/share/icons/hicolor/512x512/apps/finaios.png
           which finaios
-          python3 scripts/smoke_test_binary.py /usr/local/bin/finaios 8019
+          python3 scripts/smoke_test_binary.py /usr/local/bin/finaios
           timeout 8 xvfb-run -a /usr/local/bin/finaios || [ $? -eq 124 ]
       - uses: actions/upload-artifact@v4
         with:
@@ -207,26 +181,13 @@ jobs:
           path: dist
       - run: |
           python3 -m pip install --upgrade pip
-          pip3 install -r backend/requirements.txt pywebview pyinstaller
+          pip3 install pywebview certifi pyinstaller
           python3 -m PyInstaller --noconfirm --onedir --windowed --name FinAIOS \
             --icon assets/icons/finaios.icns \
-            --paths backend \
-            --add-data "dist:dist" \
             --add-data "assets/icons:assets/icons" \
-            --add-data "backend/migrations:backend/migrations" \
-            --add-data "backend/alembic.ini:backend" \
-            --add-data "backend/.env.example:backend" \
-            --collect-submodules app \
-            --collect-submodules aiosqlite \
-            --collect-submodules argon2 \
-            --collect-submodules reportlab \
             --collect-submodules webview \
-            --hidden-import greenlet \
-            --hidden-import python_multipart \
-            --hidden-import multipart \
+            --collect-data certifi \
             --hidden-import bottle \
-            --hidden-import sqlalchemy.dialects.sqlite.aiosqlite \
-            --hidden-import pydantic_settings \
             --exclude-module pytest \
             --exclude-module tkinter \
             desktop_entry.py
@@ -311,8 +272,8 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.5' }}
-          name: "FinAIOS Adaptive Desktop & Mobile Release"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.6' }}
+          name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.6"
           body: |
             Native zero-terminal desktop & mobile applications for **FinAIOS** (Built by Shiva):
             - **Windows:** `FinAIOS-Windows-x64.exe` (native WebView2 desktop window, no console)

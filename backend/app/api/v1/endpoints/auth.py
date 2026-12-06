@@ -113,6 +113,14 @@ async def google_auth_login(
     }
 
 
+def _google_callback_url(request: Request) -> str:
+    url = str(request.url_for("google_oauth_callback"))
+    fwd_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if (fwd_proto == "https" or ("localhost" not in url and "127.0.0.1" not in url)) and url.startswith("http://"):
+        url = "https://" + url[len("http://"):]
+    return url
+
+
 @router.get("/google/login")
 async def google_oauth_redirect_start(request: Request, redirect_to: Optional[str] = Query(None)):
     """Redirect browser directly to Google Accounts OAuth consent screen."""
@@ -122,7 +130,7 @@ async def google_oauth_redirect_start(request: Request, redirect_to: Optional[st
             status_code=status.HTTP_501_NOT_IMPLEMENTED,
             detail="Google OAuth redirect requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables.",
         )
-    callback_url = str(request.url_for("google_oauth_callback"))
+    callback_url = _google_callback_url(request)
     params = {
         "client_id": cid,
         "redirect_uri": callback_url,
@@ -130,7 +138,7 @@ async def google_oauth_redirect_start(request: Request, redirect_to: Optional[st
         "scope": "openid email profile",
         "access_type": "offline",
         "prompt": "select_account",
-        "state": redirect_to or settings.FRONTEND_URL or "/",
+        "state": (redirect_to or settings.FRONTEND_URL or "https://shiva404.in").strip(),
     }
     return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}")
 
@@ -143,14 +151,19 @@ async def google_oauth_callback(
     error: Optional[str] = Query(None),
     session: AsyncSession = Depends(get_db),
 ):
-    target_base = (state or settings.FRONTEND_URL or "/").rstrip("/")
-    login_url = f"{target_base}/login" if not target_base.endswith("/login") else target_base
+    raw_target = (state or settings.FRONTEND_URL or "https://shiva404.in").strip()
+    if raw_target.startswith("finaios://"):
+        login_url = raw_target
+    else:
+        target_base = raw_target.rstrip("/")
+        login_url = target_base if target_base.endswith("/login") else f"{target_base}/login"
     if error or not code:
-        return RedirectResponse(url=f"{login_url}?google_error={error or 'cancelled'}")
+        sep = "&" if "?" in login_url else "?"
+        return RedirectResponse(url=f"{login_url}{sep}google_error={error or 'cancelled'}")
 
     cid = (settings.GOOGLE_CLIENT_ID or "").strip()
     csec = (settings.GOOGLE_CLIENT_SECRET or "").strip()
-    callback_url = str(request.url_for("google_oauth_callback"))
+    callback_url = _google_callback_url(request)
 
     try:
         async with httpx.AsyncClient(timeout=15.0, verify=certifi.where()) as http_client:

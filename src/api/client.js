@@ -1,6 +1,8 @@
 import { saveFileDownload } from '../utils/download';
 
-const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const CLOUD_BACKEND_ORIGIN = 'https://finaios.onrender.com';
+const DEFAULT_API_BASE_URL =
+  import.meta.env.VITE_API_URL || `${CLOUD_BACKEND_ORIGIN}/api/v1`;
 const SERVER_URL_STORAGE_KEY = 'finaios_cloud_server_url';
 
 function resolveApiBaseUrl() {
@@ -26,9 +28,10 @@ class ApiClient {
 
   getServerOrigin() {
     try {
-      return (localStorage.getItem(SERVER_URL_STORAGE_KEY) || '').trim();
+      const saved = (localStorage.getItem(SERVER_URL_STORAGE_KEY) || '').trim();
+      return saved || CLOUD_BACKEND_ORIGIN;
     } catch {
-      return '';
+      return CLOUD_BACKEND_ORIGIN;
     }
   }
 
