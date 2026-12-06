@@ -6,7 +6,7 @@ import { authApi } from '../api/auth';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
 import { GoogleSignInButton } from '../components/common/GoogleSignInButton';
-import { Lock, Mail, ArrowRight } from 'lucide-react';
+import { Lock, Mail, ArrowRight, KeyRound, X, CheckCircle2 } from 'lucide-react';
 
 export const LoginPage = () => {
   const [email, setEmail] = useState('');
@@ -15,6 +15,16 @@ export const LoginPage = () => {
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
   const [isGuestLoading, setIsGuestLoading] = useState(false);
+
+  // 3-step Forgot Password OTP Modal state
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetStep, setResetStep] = useState('email'); // 'email' | 'otp' | 'password'
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
+  const [resetConfirmVal, setResetConfirmVal] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState('');
 
   const { login, signup } = useAuth();
   const { showToast } = useToast();
@@ -53,28 +63,85 @@ export const LoginPage = () => {
     }
   };
 
-  const handleForgotPassword = async () => {
-    if (!email.trim() || !/\S+@\S+\.\S+/.test(email.trim())) {
-      setErrors((prev) => ({
-        ...prev,
-        email: 'Enter your registered email above to request a reset',
-      }));
+  const handleForgotPassword = () => {
+    setResetEmail(email.trim());
+    setResetOtp('');
+    setResetPasswordVal('');
+    setResetConfirmVal('');
+    setResetError('');
+    setResetStep('email');
+    setResetModalOpen(true);
+  };
+
+  const handleSendResetOtp = async (e) => {
+    e.preventDefault();
+    const trimmed = resetEmail.trim();
+    if (!trimmed || !/\S+@\S+\.\S+/.test(trimmed)) {
+      setResetError('Please enter a valid registered email address.');
       return;
     }
-
+    setResetLoading(true);
+    setResetError('');
     try {
-      await authApi.forgotPassword(email.trim());
+      await authApi.forgotPassword(trimmed);
       showToast({
-        title: 'Password Reset Requested',
-        message: 'If an account matches that email, a reset token has been generated.',
+        title: 'OTP Dispatched',
+        message: 'If an account matches that email, a 6-digit OTP has been sent.',
         type: 'info',
       });
+      setResetStep('otp');
     } catch (err) {
+      setResetError(err.message || 'Unable to send OTP right now.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleVerifyResetOtp = async (e) => {
+    e.preventDefault();
+    const cleanedOtp = resetOtp.trim();
+    if (!cleanedOtp) {
+      setResetError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    setResetLoading(true);
+    setResetError('');
+    try {
+      await authApi.verifyResetOtp(resetEmail.trim(), cleanedOtp);
+      setResetStep('password');
+    } catch (err) {
+      setResetError(err.message || 'Invalid or expired OTP.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleCompletePasswordReset = async (e) => {
+    e.preventDefault();
+    if (resetPasswordVal.length < 8) {
+      setResetError('New password must be at least 8 characters.');
+      return;
+    }
+    if (resetPasswordVal !== resetConfirmVal) {
+      setResetError('Passwords do not match.');
+      return;
+    }
+    setResetLoading(true);
+    setResetError('');
+    try {
+      await authApi.resetPassword(resetOtp.trim(), resetPasswordVal);
+      setEmail(resetEmail.trim());
+      setPassword('');
+      setResetModalOpen(false);
       showToast({
-        title: 'Reset Request Failed',
-        message: err.message || 'Unable to process password reset request.',
-        type: 'error',
+        title: 'Password Updated',
+        message: 'Your password has been reset. You can now sign in.',
+        type: 'success',
       });
+    } catch (err) {
+      setResetError(err.message || 'Failed to update password.');
+    } finally {
+      setResetLoading(false);
     }
   };
 
@@ -227,6 +294,120 @@ export const LoginPage = () => {
           </div>
         </div>
       </div>
+
+      {/* Forgot Password 3-Step OTP Modal */}
+      {resetModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-white/10 p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
+                  {resetStep === 'password' ? (
+                    <CheckCircle2 className="w-4 h-4" />
+                  ) : (
+                    <KeyRound className="w-4 h-4" />
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-white">Reset Password</h2>
+                  <p className="text-[11px] text-slate-400">
+                    {resetStep === 'email' && 'Step 1 of 3 · Request Email OTP'}
+                    {resetStep === 'otp' && 'Step 2 of 3 · Verify 6-Digit OTP'}
+                    {resetStep === 'password' && 'Step 3 of 3 · Set New Password'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/5"
+                aria-label="Close password reset modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {resetStep === 'email' && (
+              <form onSubmit={handleSendResetOtp} className="space-y-4">
+                <Input
+                  label="Registered Email"
+                  type="email"
+                  icon={Mail}
+                  placeholder="name@company.com"
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  required
+                />
+                {resetError && <p className="text-xs text-rose-400">{resetError}</p>}
+                <Button type="submit" variant="primary" className="w-full" isLoading={resetLoading}>
+                  Send 6-Digit OTP
+                </Button>
+              </form>
+            )}
+
+            {resetStep === 'otp' && (
+              <form onSubmit={handleVerifyResetOtp} className="space-y-4">
+                <p className="text-xs text-slate-400">
+                  Enter the 6-digit OTP sent to{' '}
+                  <span className="text-slate-200 font-medium">{resetEmail}</span>.
+                </p>
+                <Input
+                  label="6-Digit OTP"
+                  type="text"
+                  icon={KeyRound}
+                  placeholder="123456"
+                  value={resetOtp}
+                  onChange={(e) => setResetOtp(e.target.value)}
+                  required
+                />
+                {resetError && <p className="text-xs text-rose-400">{resetError}</p>}
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      setResetStep('email');
+                      setResetError('');
+                    }}
+                  >
+                    Back
+                  </Button>
+                  <Button type="submit" variant="primary" className="flex-1" isLoading={resetLoading}>
+                    Verify OTP
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {resetStep === 'password' && (
+              <form onSubmit={handleCompletePasswordReset} className="space-y-4">
+                <Input
+                  label="New Password"
+                  type="password"
+                  icon={Lock}
+                  placeholder="Minimum 8 characters"
+                  value={resetPasswordVal}
+                  onChange={(e) => setResetPasswordVal(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Confirm New Password"
+                  type="password"
+                  icon={Lock}
+                  placeholder="Re-enter new password"
+                  value={resetConfirmVal}
+                  onChange={(e) => setResetConfirmVal(e.target.value)}
+                  required
+                />
+                {resetError && <p className="text-xs text-rose-400">{resetError}</p>}
+                <Button type="submit" variant="primary" className="w-full" isLoading={resetLoading}>
+                  Update Password
+                </Button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

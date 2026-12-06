@@ -16,12 +16,15 @@ from app.schemas.auth import (
     LogoutRequest,
     ChangePasswordRequest,
     ForgotPasswordRequest,
+    VerifyResetOtpRequest,
     ResetPasswordRequest,
     GoogleAuthRequest,
     GenericMessageResponse,
 )
 from app.schemas.user import UserResponse
+from app.core.config import settings
 from app.services.auth_service import AuthService
+from app.services.email_service import send_password_reset_otp_email
 from app.core.dependencies import get_current_user
 from app.models.user import User
 
@@ -316,16 +319,38 @@ async def forgot_password(
     session: AsyncSession = Depends(get_db)
 ):
     """
-    Request password reset token.
+    Generate a 6-digit password reset OTP and email it to the user when SMTP is configured.
     Returns generic response to prevent email enumeration.
     """
     client_ip = request.client.host if request.client else "unknown"
     service = AuthService(session)
-    # In production, this token is emailed. For development/testing, it creates the DB token.
-    await service.forgot_password(req.email, client_id=f"forgot_{client_ip}")
+    otp = await service.forgot_password(req.email, client_id=f"forgot_{client_ip}")
+    if otp:
+        await send_password_reset_otp_email(
+            req.email,
+            otp,
+            settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES,
+        )
     return GenericMessageResponse(
-        message="If an account exists with this email, a password reset link has been dispatched."
+        message="If an account exists with this email, a 6-digit OTP has been sent to your email."
     )
+
+
+@router.post("/verify-reset-otp", response_model=GenericMessageResponse)
+async def verify_reset_otp(
+    req: VerifyResetOtpRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_db),
+):
+    """Verify a password reset OTP before allowing password update."""
+    client_ip = request.client.host if request.client else "unknown"
+    service = AuthService(session)
+    await service.verify_reset_otp(
+        raw_token=req.otp,
+        email=req.email,
+        client_id=f"verify_otp_{client_ip}",
+    )
+    return GenericMessageResponse(message="OTP verified. Please enter your new password.")
 
 
 @router.post("/reset-password", response_model=GenericMessageResponse)

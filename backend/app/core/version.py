@@ -1,2 +1,2 @@
-APP_VERSION = "1.1.13"
+APP_VERSION = "1.1.14"
 GITHUB_REPO = "shiva4040/finAI"

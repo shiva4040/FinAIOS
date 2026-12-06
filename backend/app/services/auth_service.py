@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional
 from collections import defaultdict
+import secrets
 import time
 
 import certifi
@@ -264,7 +265,7 @@ class AuthService:
         if not user:
             return None
 
-        raw_token = generate_secure_token()
+        raw_token = f"{secrets.randbelow(900000) + 100000}"
         t_hash = hash_token(raw_token)
         now = datetime.now(timezone.utc)
         expires_at = now + timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES)
@@ -272,6 +273,34 @@ class AuthService:
         await self.user_repo.create_password_reset_token(user.id, t_hash, expires_at)
         await self.session.commit()
         return raw_token
+
+    async def verify_reset_otp(
+        self,
+        raw_token: str,
+        email: Optional[str] = None,
+        client_id: str = "verify_otp_default",
+    ) -> None:
+        check_rate_limit(client_id)
+        cleaned = (raw_token or "").strip()
+        if not cleaned:
+            raise BadRequestException("OTP is required")
+
+        t_hash = hash_token(cleaned)
+        reset_record = await self.user_repo.get_password_reset_token(t_hash)
+        if not reset_record or reset_record.is_used:
+            raise BadRequestException("Invalid or already used OTP")
+
+        now = datetime.now(timezone.utc)
+        exp = reset_record.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if exp < now:
+            raise BadRequestException("OTP has expired")
+
+        if email:
+            user = await self.user_repo.get_by_id(reset_record.user_id)
+            if not user or user.email.strip().lower() != email.strip().lower():
+                raise BadRequestException("Invalid OTP for this email")
 
     async def reset_password(
         self,

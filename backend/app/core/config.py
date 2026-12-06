@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     ADMIN_EMAILS: str = "shiva19503@gmail.com"
     ADMIN_SECRET_KEY: Optional[str] = None
 
+    # Optional SMTP Email Delivery (for Forgot Password OTP)
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_FROM: Optional[str] = None
+
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:5173",

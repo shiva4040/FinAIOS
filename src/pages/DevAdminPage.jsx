@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShieldCheck,
@@ -13,34 +13,69 @@ import {
   Globe,
   ArrowLeft,
   Crown,
+  Cpu,
+  Coins,
+  RotateCcw,
 } from 'lucide-react';
 import { systemApi } from '../api/system';
 import { formatRelativeTime } from '../utils/formatters';
 
 export const DevAdminPage = () => {
   const [adminKey, setAdminKey] = useState('');
+  const [unlocked, setUnlocked] = useState(false);
   const [overview, setOverview] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [updatingUserId, setUpdatingUserId] = useState(null);
   const [error, setError] = useState('');
   const [filterText, setFilterText] = useState('');
 
-  const loadOverview = useCallback(async (keyOverride = '') => {
+  const unlockAndLoad = useCallback(async (passwordInput) => {
+    const trimmed = (passwordInput || '').trim();
+    if (!trimmed) {
+      setError('Please enter your Admin Password.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
-      const data = await systemApi.getAdminOverview(keyOverride || adminKey);
+      await systemApi.verifyAdminPassword(trimmed);
+      const data = await systemApi.getAdminOverview(trimmed);
       setOverview(data);
+      setUnlocked(true);
     } catch (err) {
       setOverview(null);
-      setError(err?.message || 'Restricted Developer Administration Access.');
+      setUnlocked(false);
+      setError(err?.message || 'Invalid admin password.');
     } finally {
       setLoading(false);
     }
-  }, [adminKey]);
-
-  useEffect(() => {
-    loadOverview('');
   }, []);
+
+  const refreshOverview = useCallback(async () => {
+    if (!unlocked) return;
+    setLoading(true);
+    setError('');
+    try {
+      const data = await systemApi.getAdminOverview(adminKey);
+      setOverview(data);
+    } catch (err) {
+      setError(err?.message || 'Failed to refresh telemetry.');
+    } finally {
+      setLoading(false);
+    }
+  }, [adminKey, unlocked]);
+
+  const handleUpdateSubscription = async (userId, payload) => {
+    setUpdatingUserId(userId);
+    try {
+      await systemApi.updateAdminUserSubscription(userId, payload, adminKey);
+      await refreshOverview();
+    } catch (err) {
+      setError(err?.message || 'Failed to update subscription/credits.');
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
 
   const filteredUsers = (overview?.users || []).filter((u) => {
     const q = filterText.trim().toLowerCase();
@@ -49,11 +84,13 @@ export const DevAdminPage = () => {
       (u.name || '').toLowerCase().includes(q) ||
       (u.email || '').toLowerCase().includes(q) ||
       (u.auth_provider || '').toLowerCase().includes(q) ||
-      (u.plan_tier || '').toLowerCase().includes(q)
+      (u.plan_tier || '').toLowerCase().includes(q) ||
+      (u.ai_provider || '').toLowerCase().includes(q) ||
+      (u.ai_model || '').toLowerCase().includes(q)
     );
   });
 
-  if (!overview) {
+  if (!unlocked || !overview) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md rounded-3xl bg-slate-900/90 border border-white/10 p-7 space-y-5 shadow-2xl">
@@ -62,7 +99,7 @@ export const DevAdminPage = () => {
               <Lock className="w-5 h-5" />
             </div>
             <Link
-              to="/login"
+              to="/dashboard"
               className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -73,32 +110,33 @@ export const DevAdminPage = () => {
           <div className="space-y-1">
             <h1 className="text-xl font-bold tracking-tight">Developer Operations Telemetry</h1>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Sign in with your authorized developer account or enter your Render{' '}
-              <code className="font-mono text-indigo-300">ADMIN_SECRET_KEY</code> to inspect live users &amp; sessions.
+              Enter your FinAIOS password or Render{' '}
+              <code className="font-mono text-indigo-300">ADMIN_SECRET_KEY</code> to unlock the Admin Console.
             </p>
           </div>
 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              loadOverview(adminKey);
+              unlockAndLoad(adminKey);
             }}
             className="space-y-3"
           >
             <input
               type="password"
+              autoFocus
               value={adminKey}
               onChange={(e) => setAdminKey(e.target.value)}
-              placeholder="Enter Render ADMIN_SECRET_KEY (optional if signed in)"
+              placeholder="Enter Admin Password"
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-white/10 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
             />
             {error && <p className="text-xs text-rose-400">{error}</p>}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !adminKey.trim()}
               className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all disabled:opacity-50"
             >
-              {loading ? 'Verifying Developer Credentials...' : 'Unlock Developer Admin Console'}
+              {loading ? 'Verifying Admin Password...' : 'Unlock Developer Admin Console'}
             </button>
           </form>
         </div>
@@ -138,7 +176,19 @@ export const DevAdminPage = () => {
             </Link>
             <button
               type="button"
-              onClick={() => loadOverview(adminKey)}
+              onClick={() => {
+                setUnlocked(false);
+                setOverview(null);
+                setAdminKey('');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Lock</span>
+            </button>
+            <button
+              type="button"
+              onClick={refreshOverview}
               disabled={loading}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white"
             >
@@ -149,13 +199,19 @@ export const DevAdminPage = () => {
         </div>
 
         {/* Metrics Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
           {[
             { label: 'Total Accounts', value: overview.summary.total_users, icon: Users },
             { label: 'Logged In Now', value: overview.summary.currently_logged_in_users, icon: CheckCircle2 },
             { label: 'Active Sessions', value: overview.summary.active_sessions, icon: Activity },
             { label: 'Logins (24h)', value: overview.summary.logins_last_24h, icon: Clock },
             { label: 'Google Linked', value: overview.summary.google_users, icon: Globe },
+            { label: 'Paid Plans', value: overview.summary.paid_subscribers ?? 0, icon: Crown },
+            {
+              label: 'API Credits Used',
+              value: (overview.summary.total_ai_credits_used ?? 0).toLocaleString(),
+              icon: Coins,
+            },
             { label: 'Total Ledger Tx', value: overview.summary.total_transactions, icon: Database },
           ].map((card) => {
             const Icon = card.icon;
@@ -201,69 +257,140 @@ export const DevAdminPage = () => {
                 <tr className="border-b border-white/10 bg-slate-950/60 text-[10px] uppercase tracking-wider text-slate-400">
                   <th className="py-3 px-4">User</th>
                   <th className="py-3 px-4">Auth</th>
-                  <th className="py-3 px-4">Plan</th>
+                  <th className="py-3 px-4">Subscription &amp; Controls</th>
+                  <th className="py-3 px-4">AI Model &amp; Provider</th>
+                  <th className="py-3 px-4">API Credits</th>
                   <th className="py-3 px-4">Session Status</th>
                   <th className="py-3 px-4">Last Login</th>
-                  <th className="py-3 px-4">Last IP</th>
                   <th className="py-3 px-4 text-right">Tx / Inv</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-white/[0.02]">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2.5">
-                        {u.avatar_url ? (
-                          <img src={u.avatar_url} alt="" className="w-7 h-7 rounded-lg object-cover" />
-                        ) : (
-                          <div className="w-7 h-7 rounded-lg bg-indigo-600/20 text-indigo-300 flex items-center justify-center font-bold uppercase text-[11px]">
-                            {(u.name || u.email || 'U').slice(0, 2)}
+                {filteredUsers.map((u) => {
+                  const used = u.ai_credits_used ?? 0;
+                  const limit = u.ai_credits_limit || 10000;
+                  const pct = Math.min(100, Math.round((used / limit) * 100));
+                  const busy = updatingUserId === u.id;
+                  return (
+                    <tr key={u.id} className="hover:bg-white/[0.02]">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          {u.avatar_url ? (
+                            <img src={u.avatar_url} alt="" className="w-7 h-7 rounded-lg object-cover" />
+                          ) : (
+                            <div className="w-7 h-7 rounded-lg bg-indigo-600/20 text-indigo-300 flex items-center justify-center font-bold uppercase text-[11px]">
+                              {(u.name || u.email || 'U').slice(0, 2)}
+                            </div>
+                          )}
+                          <div>
+                            <div className="font-semibold text-white">{u.name}</div>
+                            <div className="text-[11px] font-mono text-slate-400">{u.email}</div>
                           </div>
-                        )}
-                        <div>
-                          <div className="font-semibold text-white">{u.name}</div>
-                          <div className="text-[11px] font-mono text-slate-400">{u.email}</div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                          u.auth_provider === 'google'
-                            ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-                            : 'bg-slate-800 text-slate-300 border-white/10'
-                        }`}
-                      >
-                        {u.auth_provider === 'google' ? 'Google' : 'Email'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/25">
-                        {u.plan_tier === 'gold' && <Crown className="w-3 h-3" />}
-                        {u.plan_tier === 'gold' ? 'Gold' : u.plan_tier === 'pro' ? 'Silver' : 'Free'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      {u.is_currently_logged_in ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          Logged In ({u.active_sessions})
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            u.auth_provider === 'google'
+                              ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                              : 'bg-slate-800 text-slate-300 border-white/10'
+                          }`}
+                        >
+                          {u.auth_provider === 'google' ? 'Google' : 'Email'}
                         </span>
-                      ) : (
-                        <span className="text-slate-500 text-[11px]">Offline</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-slate-300 font-mono text-[11px]">
-                      {u.last_login_at ? formatRelativeTime(u.last_login_at) : '—'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-400 font-mono text-[11px]">
-                      {u.last_login_ip || '—'}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-slate-200">
-                      {u.transactions_count} tx · {u.invoices_count} inv
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-1">
+                          {[
+                            { id: 'basic', label: 'Free' },
+                            { id: 'pro', label: 'Silver' },
+                            { id: 'gold', label: 'Gold' },
+                          ].map((tierOpt) => {
+                            const active = (u.plan_tier || 'basic') === tierOpt.id;
+                            return (
+                              <button
+                                key={tierOpt.id}
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleUpdateSubscription(u.id, { plan_tier: tierOpt.id })
+                                }
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors ${
+                                  active
+                                    ? tierOpt.id === 'gold'
+                                      ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                                      : tierOpt.id === 'pro'
+                                        ? 'bg-indigo-500/25 text-indigo-200 border-indigo-400/50'
+                                        : 'bg-slate-700 text-white border-white/25'
+                                    : 'bg-slate-950/60 text-slate-400 border-white/10 hover:text-white'
+                                } disabled:opacity-50`}
+                              >
+                                {tierOpt.id === 'gold' && <Crown className="w-2.5 h-2.5" />}
+                                {tierOpt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-200">
+                            <Cpu className="w-3 h-3 text-indigo-400" />
+                            {u.ai_model || 'gemini-2.5-flash-lite'}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            {u.ai_provider || 'auto'}
+                            {u.has_custom_api_key ? ' · Custom Key' : ''}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 min-w-[165px]">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-mono">
+                            <span className="text-slate-300">
+                              {used.toLocaleString()} / {limit.toLocaleString()}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleUpdateSubscription(u.id, { reset_credits: true })}
+                              title="Reset API credits to 0"
+                              className="inline-flex items-center gap-0.5 text-indigo-400 hover:text-indigo-300 disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-2.5 h-2.5" />
+                              Reset
+                            </button>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                pct > 85 ? 'bg-rose-500' : 'bg-indigo-500'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        {u.is_currently_logged_in ? (
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            Logged In ({u.active_sessions})
+                          </span>
+                        ) : (
+                          <span className="text-slate-500 text-[11px]">Offline</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-300 font-mono text-[11px]">
+                        <div>{u.last_login_at ? formatRelativeTime(u.last_login_at) : '—'}</div>
+                        <div className="text-[10px] text-slate-500">{u.last_login_ip || ''}</div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-slate-200">
+                        {u.transactions_count} tx · {u.invoices_count} inv
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

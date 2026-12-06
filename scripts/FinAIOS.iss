@@ -1,8 +1,8 @@
 [Setup]
 AppId={{8F4E2D6C-9B1A-4D7E-A82C-5F91C4A7E209}
 AppName=FinAIOS
-AppVersion=1.1.13
-AppVerName=FinAIOS 1.1.13
+AppVersion=1.1.14
+AppVerName=FinAIOS 1.1.14
 CloseApplications=force
 AppPublisher=FinAIOS
 AppPublisherURL=https://github.com/shiva4040/finAI

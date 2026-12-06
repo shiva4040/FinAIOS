@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Optional
 import certifi
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -39,21 +39,29 @@ def _parse_ver(v: str) -> tuple[int, ...]:
     return tuple(parts)
 
 
-def _detect_asset_name() -> str:
-    plat = sys.platform.lower()
-    if plat.startswith("win"):
+def _detect_asset_name(client_os: Optional[str] = None) -> str:
+    plat = (client_os or "").strip().lower()
+    if plat:
+        if "win" in plat:
+            return "FinAIOS-Windows-x64.exe"
+        if "mac" in plat or "darwin" in plat:
+            return "FinAIOS-macOS.dmg"
+        if "linux" in plat:
+            return "FinAIOS-Linux-x64.deb"
+    sys_plat = sys.platform.lower()
+    if sys_plat.startswith("win"):
         return "FinAIOS-Windows-x64.exe"
-    if plat == "darwin":
+    if sys_plat == "darwin":
         return "FinAIOS-macOS.dmg"
     return "FinAIOS-Linux-x64.deb"
 
 
-def fetch_latest_release(force: bool = False) -> dict:
+def fetch_latest_release(force: bool = False, client_os: Optional[str] = None) -> dict:
+    asset_target = _detect_asset_name(client_os)
     now = time.time()
-    if not force and _CACHE["data"] and (now - _CACHE["ts"] < 120):
-        return _CACHE["data"]
-
-    asset_target = _detect_asset_name()
+    cached = _CACHE.get("by_asset", {}).get(asset_target) if isinstance(_CACHE.get("by_asset"), dict) else None
+    if not force and cached and (now - cached["ts"] < 120):
+        return cached["data"]
     default_resp = {
         "current_version": APP_VERSION,
         "latest_version": APP_VERSION,
@@ -95,8 +103,7 @@ def fetch_latest_release(force: bool = False) -> dict:
                     "release_notes": (payload.get("body") or "")[:1200] or default_resp["release_notes"],
                     "download_url": dl_url,
                 }
-                _CACHE["ts"] = now
-                _CACHE["data"] = data
+                _CACHE.setdefault("by_asset", {})[asset_target] = {"ts": now, "data": data}
                 return data
 
         # Fallback without GitHub REST API rate limits via release redirect
@@ -114,8 +121,7 @@ def fetch_latest_release(force: bool = False) -> dict:
                     "release_notes": f"FinAIOS v{tag} is live on GitHub Releases.",
                     "download_url": f"https://github.com/{GITHUB_REPO}/releases/download/v{tag}/{asset_target}",
                 }
-                _CACHE["ts"] = now
-                _CACHE["data"] = data
+                _CACHE.setdefault("by_asset", {})[asset_target] = {"ts": now, "data": data}
                 return data
     except Exception:
         pass
@@ -318,10 +324,21 @@ def start_background_update(info: dict) -> dict:
 
 @router.get("/updates", response_model=UpdateCheckResponse)
 async def check_updates(
+    request: Request,
     force: bool = False,
+    client_os: Optional[str] = None,
     current_user: User = Depends(get_current_user),
 ):
-    return UpdateCheckResponse(**fetch_latest_release(force=force))
+    inferred_os = client_os
+    if not inferred_os:
+        ua = (request.headers.get("user-agent") or "").lower()
+        if "windows" in ua:
+            inferred_os = "windows"
+        elif "macintosh" in ua or "mac os" in ua:
+            inferred_os = "macos"
+        elif "linux" in ua:
+            inferred_os = "linux"
+    return UpdateCheckResponse(**fetch_latest_release(force=force, client_os=inferred_os))
 
 
 @router.get("/updates/status", response_model=UpdateStatusResponse)
@@ -330,8 +347,19 @@ async def update_download_status(current_user: User = Depends(get_current_user))
 
 
 @router.post("/updates/install", response_model=UpdateInstallResponse)
-async def install_update(current_user: User = Depends(get_current_user)):
-    info = fetch_latest_release(force=True)
+async def install_update(
+    request: Request,
+    client_os: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+):
+    inferred_os = client_os
+    if not inferred_os:
+        ua = (request.headers.get("user-agent") or "").lower()
+        if "windows" in ua:
+            inferred_os = "windows"
+        elif "macintosh" in ua or "mac os" in ua:
+            inferred_os = "macos"
+    info = fetch_latest_release(force=True, client_os=inferred_os)
     if not info["update_available"] or not info.get("download_url"):
         return UpdateInstallResponse(
             started=False,

@@ -3,11 +3,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, verify_password
 from app.db.database import check_db_connected
 from app.db.session import get_db
 from app.models.invoice import Invoice
@@ -120,6 +121,20 @@ async def get_admin_overview(
             logins_24h += 1
 
         pref = prefs_by_user.get(u.id)
+        tier = getattr(pref, "plan_tier", "basic") if pref else "basic"
+        default_limit = (
+            settings.GOLD_TRIAL_TOKENS
+            if tier == "gold"
+            else settings.PRO_TRIAL_TOKENS
+            if tier == "pro"
+            else settings.FREE_TRIAL_TOKENS
+        )
+        credits_used = int(getattr(pref, "ai_free_tokens_used", 0) or 0) if pref else 0
+        credits_limit = (
+            int(pref.ai_free_tokens_limit)
+            if pref and pref.ai_free_tokens_limit is not None
+            else default_limit
+        )
         user_rows.append(
             {
                 "id": u.id,
@@ -127,7 +142,13 @@ async def get_admin_overview(
                 "email": u.email,
                 "avatar_url": u.avatar_url,
                 "auth_provider": getattr(u, "auth_provider", "email") or "email",
-                "plan_tier": getattr(pref, "plan_tier", "basic") if pref else "basic",
+                "plan_tier": tier,
+                "plan_updated_at": pref.plan_updated_at.isoformat() if pref and pref.plan_updated_at else None,
+                "ai_provider": getattr(pref, "ai_provider", "auto") if pref else "auto",
+                "ai_model": getattr(pref, "ai_model", None) if pref else None,
+                "has_custom_api_key": bool(getattr(pref, "ai_api_key_encrypted", None)) if pref else False,
+                "ai_credits_used": credits_used,
+                "ai_credits_limit": credits_limit,
                 "is_active": u.is_active,
                 "is_verified": u.is_verified,
                 "is_currently_logged_in": is_online,
@@ -153,6 +174,112 @@ async def get_admin_overview(
             "google_users": sum(1 for r in user_rows if r["auth_provider"] == "google"),
             "total_transactions": sum(tx_counts.values()),
             "total_invoices": sum(inv_counts.values()),
+            "total_ai_credits_used": sum(r["ai_credits_used"] for r in user_rows),
+            "silver_users": sum(1 for r in user_rows if r["plan_tier"] == "pro"),
+            "gold_users": sum(1 for r in user_rows if r["plan_tier"] == "gold"),
+            "paid_subscribers": sum(1 for r in user_rows if r["plan_tier"] in ("pro", "gold")),
         },
         "users": user_rows,
+    }
+
+
+class AdminPasswordVerifyRequest(BaseModel):
+    password: str
+
+
+@router.post("/verify")
+async def verify_admin_password(
+    payload: AdminPasswordVerifyRequest,
+    admin_actor: Dict[str, Any] = Depends(require_developer_admin),
+    session: AsyncSession = Depends(get_db),
+):
+    """Explicit password gate for the Developer Admin Console."""
+    submitted = (payload.password or "").strip()
+    if not submitted:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Admin password is required.",
+        )
+
+    configured_secret = (settings.ADMIN_SECRET_KEY or "").strip()
+    if configured_secret and hmac.compare_digest(submitted, configured_secret):
+        return {"verified": True, "mode": "admin_key"}
+
+    if admin_actor.get("user_id"):
+        res = await session.execute(select(User).where(User.id == admin_actor["user_id"]))
+        user = res.scalars().first()
+        if user and user.password_hash and verify_password(submitted, user.password_hash):
+            return {"verified": True, "mode": "account_password"}
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid admin password. Enter your FinAIOS password or Render ADMIN_SECRET_KEY.",
+    )
+
+
+class AdminUserSubscriptionUpdate(BaseModel):
+    plan_tier: Optional[str] = None
+    ai_credits_limit: Optional[int] = None
+    reset_credits: bool = False
+
+
+@router.post("/users/{user_id}/subscription")
+async def admin_update_user_subscription(
+    user_id: str,
+    payload: AdminUserSubscriptionUpdate,
+    admin_actor: Dict[str, Any] = Depends(require_developer_admin),
+    session: AsyncSession = Depends(get_db),
+):
+    """Allow developer admin to manage subscription tiers and API credit quotas."""
+    user_res = await session.execute(select(User).where(User.id == user_id))
+    target_user = user_res.scalars().first()
+    if not target_user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
+
+    pref_res = await session.execute(
+        select(UserPreference).where(UserPreference.user_id == user_id)
+    )
+    pref = pref_res.scalars().first()
+    if not pref:
+        pref = UserPreference(user_id=user_id)
+        session.add(pref)
+
+    if payload.plan_tier is not None:
+        normalized = payload.plan_tier.strip().lower()
+        if normalized not in {"basic", "pro", "gold"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="plan_tier must be 'basic', 'pro', or 'gold'.",
+            )
+        pref.plan_tier = normalized
+        pref.plan_updated_at = datetime.now(timezone.utc)
+        if payload.ai_credits_limit is None:
+            pref.ai_free_tokens_limit = (
+                settings.GOLD_TRIAL_TOKENS
+                if normalized == "gold"
+                else settings.PRO_TRIAL_TOKENS
+                if normalized == "pro"
+                else settings.FREE_TRIAL_TOKENS
+            )
+
+    if payload.ai_credits_limit is not None:
+        if payload.ai_credits_limit < 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="ai_credits_limit must be non-negative.",
+            )
+        pref.ai_free_tokens_limit = payload.ai_credits_limit
+
+    if payload.reset_credits:
+        pref.ai_free_tokens_used = 0
+
+    await session.commit()
+    await session.refresh(pref)
+    return {
+        "status": "updated",
+        "user_id": user_id,
+        "email": target_user.email,
+        "plan_tier": pref.plan_tier,
+        "ai_credits_used": pref.ai_free_tokens_used,
+        "ai_credits_limit": pref.ai_free_tokens_limit,
     }

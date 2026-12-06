@@ -116,3 +116,72 @@ async def test_developer_admin_access_and_cloud_sync(client: AsyncClient):
     assert upd_status.json()["status"] == "downloading"
     assert upd_status.json()["progress"] == 48
     system_ep._set_install_state(status="idle", progress=0, downloaded_bytes=0, total_bytes=0, error=None)
+
+
+@pytest.mark.asyncio
+async def test_admin_password_gate_subscription_and_otp_reset(client: AsyncClient, monkeypatch):
+    dev_reg = await client.post(
+        "/api/v1/auth/register",
+        json={"name": "Shiva Admin", "email": "shiva19503@gmail.com", "password": "AdminPass123!"},
+    )
+    assert dev_reg.status_code == 201
+    dev_token = dev_reg.json()["tokens"]["access_token"]
+    dev_id = dev_reg.json()["user"]["id"]
+
+    # Wrong password rejected
+    bad_verify = await client.post(
+        "/api/v1/admin/verify",
+        json={"password": "WrongPassword!"},
+        headers={"Authorization": f"Bearer {dev_token}"},
+    )
+    assert bad_verify.status_code == 401
+
+    # Valid account password accepted
+    ok_verify = await client.post(
+        "/api/v1/admin/verify",
+        json={"password": "AdminPass123!"},
+        headers={"Authorization": f"Bearer {dev_token}"},
+    )
+    assert ok_verify.status_code == 200
+    assert ok_verify.json()["verified"] is True
+
+    # Admin can activate Gold & reset credits for any user
+    sub_res = await client.post(
+        f"/api/v1/admin/users/{dev_id}/subscription",
+        json={"plan_tier": "gold", "reset_credits": True},
+        headers={"Authorization": f"Bearer {dev_token}"},
+    )
+    assert sub_res.status_code == 200
+    assert sub_res.json()["plan_tier"] == "gold"
+    assert sub_res.json()["ai_credits_used"] == 0
+
+    # Forgot password -> 6-digit OTP -> verify OTP -> reset password -> login with new password
+    captured = {}
+
+    async def fake_send_otp(to_email: str, otp_code: str, expires_minutes: int) -> bool:
+        captured["otp"] = otp_code
+        return True
+
+    monkeypatch.setattr("app.api.v1.endpoints.auth.send_password_reset_otp_email", fake_send_otp)
+
+    fg = await client.post("/api/v1/auth/forgot-password", json={"email": "shiva19503@gmail.com"})
+    assert fg.status_code == 200
+    assert len(captured["otp"]) == 6 and captured["otp"].isdigit()
+
+    ver = await client.post(
+        "/api/v1/auth/verify-reset-otp",
+        json={"email": "shiva19503@gmail.com", "otp": captured["otp"]},
+    )
+    assert ver.status_code == 200
+
+    rst = await client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": captured["otp"], "new_password": "NewStrongPass99!"},
+    )
+    assert rst.status_code == 200
+
+    login_res = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "shiva19503@gmail.com", "password": "NewStrongPass99!"},
+    )
+    assert login_res.status_code == 200

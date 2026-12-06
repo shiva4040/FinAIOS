@@ -17,5 +17,6 @@ export const authApi = {
     new_password: newPassword,
   }),
   forgotPassword: (email) => apiClient.post('/auth/forgot-password', { email }),
+  verifyResetOtp: (email, otp) => apiClient.post('/auth/verify-reset-otp', { email, otp }),
   resetPassword: (token, newPassword) => apiClient.post('/auth/reset-password', { token, new_password: newPassword }),
 };
