@@ -133,7 +133,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.1.12\n"
+              "Version: 1.1.13\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -273,8 +273,8 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.12' }}
-          name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.12"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.13' }}
+          name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.13"
           body: |
             Native zero-terminal desktop & mobile applications for **FinAIOS** (Built by Shiva):
             - **Windows:** `FinAIOS-Windows-x64.exe` (native WebView2 desktop window, no console)

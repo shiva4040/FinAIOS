@@ -4,6 +4,7 @@ import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { FinanceProvider } from './context/FinanceContext';
 import { ToastProvider } from './context/ToastContext';
+import { routeImporters } from './utils/routePrefetch';
 
 // Layout
 import { AppLayout } from './components/layout/AppLayout';
@@ -18,54 +19,24 @@ const LoginPage = lazy(() =>
 const SignupPage = lazy(() =>
   import('./pages/SignupPage').then((m) => ({ default: m.SignupPage }))
 );
-const DashboardPage = lazy(() =>
-  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
-);
-const TransactionsPage = lazy(() =>
-  import('./pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage }))
-);
-const IncomePage = lazy(() =>
-  import('./pages/IncomePage').then((m) => ({ default: m.IncomePage }))
-);
-const ExpensesPage = lazy(() =>
-  import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
-);
-const InvoicesPage = lazy(() =>
-  import('./pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage }))
-);
-const CreateInvoicePage = lazy(() =>
-  import('./pages/CreateInvoicePage').then((m) => ({ default: m.CreateInvoicePage }))
-);
-const InvoiceDetailPage = lazy(() =>
-  import('./pages/InvoiceDetailPage').then((m) => ({ default: m.InvoiceDetailPage }))
-);
-const CustomersPage = lazy(() =>
-  import('./pages/CustomersPage').then((m) => ({ default: m.CustomersPage }))
-);
-const CustomerDetailPage = lazy(() =>
-  import('./pages/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage }))
-);
-const VendorsPage = lazy(() =>
-  import('./pages/VendorsPage').then((m) => ({ default: m.VendorsPage }))
-);
-const VendorDetailPage = lazy(() =>
-  import('./pages/VendorDetailPage').then((m) => ({ default: m.VendorDetailPage }))
-);
-const ReportsPage = lazy(() =>
-  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
-);
-const AIAssistantPage = lazy(() =>
-  import('./pages/AIAssistantPage').then((m) => ({ default: m.AIAssistantPage }))
-);
-const SettingsPage = lazy(() =>
-  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
-);
+const DashboardPage = lazy(routeImporters['/dashboard']);
+const TransactionsPage = lazy(routeImporters['/transactions']);
+const IncomePage = lazy(routeImporters['/income']);
+const ExpensesPage = lazy(routeImporters['/expenses']);
+const InvoicesPage = lazy(routeImporters['/invoices']);
+const CreateInvoicePage = lazy(routeImporters['/invoices/create']);
+const InvoiceDetailPage = lazy(routeImporters['/invoices/:id']);
+const CustomersPage = lazy(routeImporters['/customers']);
+const CustomerDetailPage = lazy(routeImporters['/customers/:id']);
+const VendorsPage = lazy(routeImporters['/vendors']);
+const VendorDetailPage = lazy(routeImporters['/vendors/:id']);
+const ReportsPage = lazy(routeImporters['/reports']);
+const AIAssistantPage = lazy(routeImporters['/ai-assistant']);
+const SettingsPage = lazy(routeImporters['/settings']);
 const OwnerDownloadsPage = lazy(() =>
   import('./pages/OwnerDownloadsPage').then((m) => ({ default: m.OwnerDownloadsPage }))
 );
-const DevAdminPage = lazy(() =>
-  import('./pages/DevAdminPage').then((m) => ({ default: m.DevAdminPage }))
-);
+const DevAdminPage = lazy(routeImporters['/dev-admin']);
 
 function RouteLoader() {
   return (

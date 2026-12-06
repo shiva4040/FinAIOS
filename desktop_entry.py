@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = "1.1.12"
+APP_VERSION = "1.1.13"
 GITHUB_REPO = "shiva4040/finAI"
 CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://finaios.vercel.app/login?desktop=1")
 CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")
@@ -672,7 +672,99 @@ def main() -> None:
                 if cand.is_file():
                     start_kwargs["icon"] = str(cand)
                     break
-        webview.start(**start_kwargs)
+
+        def _configure_desktop_webview(win):
+            if not sys.platform.startswith("win"):
+                return
+            try:
+                import time
+                from System import Action
+                import System.Windows.Forms as WinForms
+                from Microsoft.Web.WebView2.Core import (
+                    CoreWebView2PermissionState,
+                    CoreWebView2ScriptDialogKind,
+                )
+
+                # Wait briefly for pywebview BrowserForm native handle
+                form = None
+                for _ in range(50):
+                    form = getattr(win, "native", None)
+                    if form is not None and getattr(form, "webview", None) is not None:
+                        break
+                    time.sleep(0.05)
+                if form is None:
+                    return
+
+                def _bind_core_handlers():
+                    wv = getattr(form, "webview", None)
+                    if wv is None:
+                        return
+
+                    def _attach_to_core(core):
+                        if core is None:
+                            return
+                        try:
+                            core.Settings.AreDefaultScriptDialogsEnabled = False
+                        except Exception:
+                            pass
+
+                        def _on_permission_requested(sender, args):
+                            try:
+                                uri = str(getattr(args, "Uri", "") or "")
+                                if uri.startswith(
+                                    ("https://finaios.vercel.app", "https://finaios.onrender.com")
+                                ):
+                                    args.State = CoreWebView2PermissionState.Allow
+                                    args.Handled = True
+                            except Exception:
+                                pass
+
+                        def _on_script_dialog(sender, args):
+                            try:
+                                deferral = args.GetDeferral()
+                                kind = args.Kind
+                                msg = str(getattr(args, "Message", "") or "")
+                                if kind == CoreWebView2ScriptDialogKind.Confirm:
+                                    res = WinForms.MessageBox.Show(
+                                        msg,
+                                        "FinAIOS",
+                                        WinForms.MessageBoxButtons.OKCancel,
+                                        WinForms.MessageBoxIcon.Question,
+                                    )
+                                    if res == WinForms.DialogResult.OK:
+                                        args.Accept()
+                                else:
+                                    WinForms.MessageBox.Show(
+                                        msg,
+                                        "FinAIOS",
+                                        WinForms.MessageBoxButtons.OK,
+                                        WinForms.MessageBoxIcon.Information,
+                                    )
+                                    args.Accept()
+                                deferral.Complete()
+                            except Exception:
+                                pass
+
+                        try:
+                            core.PermissionRequested += _on_permission_requested
+                            core.ScriptDialogOpening += _on_script_dialog
+                        except Exception:
+                            pass
+
+                    if getattr(wv, "CoreWebView2", None) is not None:
+                        _attach_to_core(wv.CoreWebView2)
+                    else:
+                        def _on_init(sender, args):
+                            if getattr(args, "IsSuccess", False):
+                                _attach_to_core(sender.CoreWebView2)
+
+                        wv.CoreWebView2InitializationCompleted += _on_init
+
+                form.Invoke(Action(_bind_core_handlers))
+            except Exception as exc:
+                print(f"WebView2 permission/dialog hook skipped: {exc}")
+
+        webview.start(_configure_desktop_webview, window, **start_kwargs)
         launched_native = True
     except Exception as exc:
         print(f"Native desktop webview unavailable ({exc}); opening desktop fallback window.")

@@ -21,6 +21,8 @@ import {
   UserPlus,
   Crown,
   Download,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 export const Navbar = ({ onToggleMobile }) => {
@@ -75,10 +77,10 @@ export const Navbar = ({ onToggleMobile }) => {
 
   return (
     <>
-      <header className="sticky top-0 z-30 w-full glass-panel border-b border-slate-200/80 dark:border-white/10 px-4 sm:px-6 lg:px-8 py-3.5 backdrop-blur-md">
+      <header className="shrink-0 z-30 w-full glass-panel border-b border-slate-200/80 dark:border-white/10 px-4 sm:px-6 lg:px-8 py-3.5 backdrop-blur-md">
         <div className="flex items-center justify-between gap-3 sm:gap-4">
-          {/* Left: Mobile hamburger & Global Search Trigger */}
-          <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0 max-w-lg">
+          {/* Left: Mobile hamburger, Back/Forward navigation & Global Search Trigger */}
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-xl">
             <button
               onClick={onToggleMobile}
               className="lg:hidden p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors shrink-0"
@@ -86,6 +88,28 @@ export const Navbar = ({ onToggleMobile }) => {
             >
               <Menu className="w-5 h-5" />
             </button>
+
+            {/* Back / Forward Corner Navigation Buttons */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                title="Back"
+                aria-label="Go back"
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 border border-transparent hover:border-slate-200/70 dark:hover:border-white/10 transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(1)}
+                title="Forward"
+                aria-label="Go forward"
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 border border-transparent hover:border-slate-200/70 dark:hover:border-white/10 transition-colors"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
 
             {/* Omnisearch trigger button */}
             <button

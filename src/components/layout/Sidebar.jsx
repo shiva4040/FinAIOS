@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useFinance } from '../../context/FinanceContext';
+import { preloadRoute } from '../../utils/routePrefetch';
 import {
   LayoutDashboard,
   Receipt,
@@ -120,7 +121,7 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
       </div>
 
       {/* Navigation Links */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-1">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 py-4 space-y-1">
         <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
           {t('coreOS')}
         </div>
@@ -130,9 +131,12 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
             <NavLink
               key={item.path}
               to={item.path}
+              onMouseEnter={() => preloadRoute(item.path)}
+              onFocus={() => preloadRoute(item.path)}
+              onTouchStart={() => preloadRoute(item.path)}
               onClick={() => setMobileOpen && setMobileOpen(false)}
               className={({ isActive }) =>
-                `group relative flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 ${
+                `group relative flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors duration-150 ${
                   isActive
                     ? 'text-white bg-indigo-600/20 border border-indigo-500/40 shadow-sm shadow-indigo-500/10 font-semibold'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
@@ -220,7 +224,7 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
   return (
     <>
       {/* Desktop Persistent Sidebar */}
-      <aside className="hidden lg:flex flex-col w-64 shrink-0 glass-panel border-r border-white/10 z-30 h-screen sticky top-0">
+      <aside className="hidden lg:flex flex-col w-64 shrink-0 glass-panel border-r border-white/10 z-30 h-full">
         {sidebarContent}
       </aside>
 
