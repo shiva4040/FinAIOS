@@ -541,8 +541,13 @@ export const AIAssistantPage = () => {
       return;
     }
 
+    // Embedded Desktop WebView2 (PyWebView) does not support Google Web Speech backend reliably;
+    // use real MediaRecorder + Gemini/OpenAI transcription directly for dependable voice-to-text.
+    const isEmbeddedDesktop = typeof window !== 'undefined' && Boolean(window.pywebview);
     const SpeechRecognitionCtor =
-      typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+      !isEmbeddedDesktop &&
+      typeof window !== 'undefined' &&
+      (window.SpeechRecognition || window.webkitSpeechRecognition);
 
     if (!SpeechRecognitionCtor) {
       await startAudioRecorderFallback();
@@ -550,6 +555,7 @@ export const AIAssistantPage = () => {
     }
 
     let finalTranscript = '';
+    let latestTranscript = '';
     let handedOffToRecorder = false;
     try {
       const recognition = new SpeechRecognitionCtor();
@@ -573,17 +579,17 @@ export const AIAssistantPage = () => {
             interim += textPart;
           }
         }
-        const merged = `${finalTranscript}${interim}`.trim();
-        if (merged) setInputMessage(merged);
+        latestTranscript = `${finalTranscript}${interim}`.trim();
+        if (latestTranscript) setInputMessage(latestTranscript);
       };
       recognition.onerror = async (event) => {
         stopVoiceTimer();
         setIsRecording(false);
         setVoiceStatus('');
-        if (['network', 'service-not-allowed', 'language-not-supported', 'audio-capture'].includes(event.error)) {
+        if (['network', 'service-not-allowed', 'language-not-supported', 'audio-capture', 'no-speech'].includes(event.error)) {
           handedOffToRecorder = true;
           await startAudioRecorderFallback();
-        } else if (event.error !== 'aborted' && event.error !== 'no-speech') {
+        } else if (event.error !== 'aborted') {
           showToast({
             title: 'Voice Input Notice',
             message: `Speech error (${event.error}). Starting audio recorder instead...`,
@@ -593,14 +599,16 @@ export const AIAssistantPage = () => {
           await startAudioRecorderFallback();
         }
       };
-      recognition.onend = () => {
+      recognition.onend = async () => {
         if (handedOffToRecorder) return;
         stopVoiceTimer();
         setIsRecording(false);
         setVoiceStatus('');
-        const spoken = finalTranscript.trim();
+        const spoken = (finalTranscript || latestTranscript).trim();
         if (spoken) {
           handleSendMessage(spoken);
+        } else {
+          await startAudioRecorderFallback();
         }
       };
       recognition.start();
