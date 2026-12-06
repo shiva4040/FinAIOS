@@ -204,6 +204,19 @@ async def upgrade_plan(
     if tier not in PLAN_CATALOG:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid subscription tier.")
 
+    if tier in ("pro", "gold"):
+        admin_set = {e.strip().lower() for e in (settings.ADMIN_EMAILS or "").split(",") if e.strip()}
+        is_dev = (current_user.email or "").strip().lower() in admin_set
+        upi_ref = (req.upi_reference or "").strip()
+        lic_key = (req.license_key or "").strip().upper()
+        has_valid_upi = len(upi_ref) >= 10 and upi_ref.isalnum()
+        has_valid_license = len(lic_key) >= 14 and lic_key.startswith(("FINAI-SILVER-", "FINAI-GOLD-", "FINAI-PRO-"))
+        if not (is_dev or has_valid_upi or has_valid_license):
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail="Payment verification required: Complete the UPI payment and enter your 10+ character UTR / Transaction Reference or a valid License Key to unlock Silver or Gold.",
+            )
+
     pref_repo = PreferenceRepository(session)
     pref = await pref_repo.get_by_user_id(current_user.id)
 

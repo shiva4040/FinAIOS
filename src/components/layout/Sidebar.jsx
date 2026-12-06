@@ -18,6 +18,7 @@ import {
   Sparkles,
   ChevronRight,
   X,
+  ShieldCheck,
 } from 'lucide-react';
 
 export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) => {
@@ -70,6 +71,17 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
     },
     { label: t('navSettings'), path: '/settings', icon: Settings },
   ];
+
+  const isDevAdmin = (user?.email || '').trim().toLowerCase() === 'shiva19503@gmail.com';
+  if (isDevAdmin) {
+    navLinks.push({
+      label: 'Admin Panel',
+      path: '/dev-admin',
+      icon: ShieldCheck,
+      badge: 'DEV',
+      badgeType: 'ai',
+    });
+  }
 
   const sidebarContent = (
     <div className="flex flex-col h-full select-none">

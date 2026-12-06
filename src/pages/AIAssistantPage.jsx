@@ -566,7 +566,7 @@ export const AIAssistantPage = () => {
     try {
       const recognition = new SpeechRecognitionCtor();
       recognitionRef.current = recognition;
-      recognition.continuous = false;
+      recognition.continuous = true;
       recognition.interimResults = true;
       recognition.lang = language === 'hi' ? 'hi-IN' : (navigator.language || 'en-IN');
 
@@ -576,17 +576,19 @@ export const AIAssistantPage = () => {
         startVoiceTimer();
       };
       recognition.onresult = (event) => {
+        let fullFinal = '';
         let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        for (let i = 0; i < event.results.length; i += 1) {
           const textPart = event.results[i][0]?.transcript || '';
           if (event.results[i].isFinal) {
-            finalTranscript += `${textPart} `;
+            fullFinal += `${textPart} `;
           } else {
             interim += textPart;
           }
         }
-        latestTranscript = `${finalTranscript}${interim}`.trim();
-        if (latestTranscript) setInputMessage(latestTranscript);
+        finalTranscript = fullFinal;
+        latestTranscript = `${fullFinal}${interim}`.trim();
+        setInputMessage(latestTranscript);
       };
       recognition.onerror = async (event) => {
         stopVoiceTimer();

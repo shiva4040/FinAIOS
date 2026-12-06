@@ -351,7 +351,7 @@ async def test_subscription_tiers_basic_pro_gold_and_executive_pack(client: Asyn
     gold_res = await client.post(
         "/api/v1/billing/upgrade",
         headers=headers,
-        json={"tier": "gold"},
+        json={"tier": "gold", "upi_reference": "987654321098"},
     )
     assert gold_res.status_code == 200
     gold_data = gold_res.json()

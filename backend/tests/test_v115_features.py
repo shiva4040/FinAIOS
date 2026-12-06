@@ -37,6 +37,14 @@ async def test_auth_providers_and_login_tracking(client: AsyncClient):
     admin_denied = await client.get("/api/v1/admin/overview", headers={"Authorization": f"Bearer {token}"})
     assert admin_denied.status_code == 403
 
+    # Normal user cannot unlock Silver/Gold without UPI UTR or License Key
+    blocked_up = await client.post(
+        "/api/v1/billing/upgrade",
+        json={"tier": "gold"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert blocked_up.status_code == 402
+
 
 @pytest.mark.asyncio
 async def test_developer_admin_access_and_cloud_sync(client: AsyncClient):

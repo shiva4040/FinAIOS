@@ -291,14 +291,20 @@ class FinancialAssistant:
                         last_error = resp.text[:180]
                     lower_err = last_error.lower()
                     should_retry = (
-                        resp.status_code == 404
+                        resp.status_code in (404, 429)
                         or "no longer available" in lower_err
                         or "not found" in lower_err
                         or "deprecated" in lower_err
                         or "not supported" in lower_err
+                        or "quota" in lower_err
                     )
                     if not should_retry:
                         break
+            if "quota" in last_error.lower() or "rate-limit" in last_error.lower():
+                raise ValueError(
+                    "Your Gemini Free Tier daily quota is exhausted for this API key. "
+                    "Add a fresh Gemini or OpenAI key in Chatbot API to continue voice transcription."
+                )
             raise ValueError(last_error)
 
         if self.client is not None:
