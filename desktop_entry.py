@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = "1.1.10"
+APP_VERSION = "1.1.11"
 GITHUB_REPO = "shiva4040/finAI"
 CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://finaios.vercel.app/login?desktop=1")
 CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")
@@ -637,6 +637,13 @@ def main() -> None:
 
     launched_native = False
     try:
+        if sys.platform.startswith("win"):
+            # Auto-grant microphone inside FinAIOS desktop shell so the webpage URL popup doesn't appear
+            existing_args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "").strip()
+            if "--use-fake-ui-for-media-stream" not in existing_args:
+                os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+                    f"{existing_args} --use-fake-ui-for-media-stream".strip()
+                )
         import webview
 
         window = webview.create_window(

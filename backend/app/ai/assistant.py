@@ -114,6 +114,9 @@ class FinancialAssistant:
                 "gemini lite": "gemini-2.5-flash-lite",
                 "flash-lite": "gemini-2.5-flash-lite",
                 "gemini-3.5-flash-lite": "gemini-2.5-flash-lite",
+                "gemini-2.0-flash": "gemini-2.5-flash-lite",
+                "gemini-2.0-flash-lite": "gemini-2.5-flash-lite",
+                "gemini-1.5-flash": "gemini-2.5-flash-lite",
             }
             model = alias_map.get(raw_m.lower(), raw_m) or "gemini-2.5-flash-lite"
             ssl_ctx = ssl.create_default_context(cafile=certifi.where())
@@ -135,9 +138,18 @@ class FinancialAssistant:
     @staticmethod
     def gemini_candidate_models(preferred: Optional[str]) -> List[str]:
         raw = (preferred or "").strip()
-        if raw.lower() in {"", "gemini-lite", "gemini lite", "flash-lite", "gemini-3.5-flash-lite"}:
+        if raw.lower() in {
+            "",
+            "gemini-lite",
+            "gemini lite",
+            "flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-2.0-flash",
+            "gemini-2.0-flash-lite",
+            "gemini-1.5-flash",
+        }:
             raw = "gemini-2.5-flash-lite"
-        defaults = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-2.0-flash"]
+        defaults = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.8-flash"]
         ordered: List[str] = []
         for candidate in [raw, *defaults]:
             if candidate and candidate not in ordered:
@@ -277,7 +289,15 @@ class FinancialAssistant:
                         last_error = (err_json.get("error") or {}).get("message") or resp.text[:180]
                     except Exception:
                         last_error = resp.text[:180]
-                    if resp.status_code != 404:
+                    lower_err = last_error.lower()
+                    should_retry = (
+                        resp.status_code == 404
+                        or "no longer available" in lower_err
+                        or "not found" in lower_err
+                        or "deprecated" in lower_err
+                        or "not supported" in lower_err
+                    )
+                    if not should_retry:
                         break
             raise ValueError(last_error)
 

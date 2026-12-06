@@ -1460,10 +1460,24 @@ export const SettingsPage = () => {
                     <tr className="border-b border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400">
                       <th className="py-3 px-4 font-semibold">Feature / Capability</th>
                       <th className="py-3 px-3 text-center font-semibold">Free</th>
-                      <th className="py-3 px-4 text-center font-bold text-slate-800 dark:text-slate-200">
+                      <th
+                        onClick={() => setSelectedCompareTier('pro')}
+                        className={`py-3 px-4 text-center font-bold cursor-pointer transition-colors ${
+                          selectedCompareTier === 'pro'
+                            ? 'text-indigo-700 dark:text-indigo-200 bg-indigo-50/90 dark:bg-indigo-500/20'
+                            : 'text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
+                        }`}
+                      >
                         Silver
                       </th>
-                      <th className="py-3 px-4 text-center font-extrabold text-indigo-700 dark:text-amber-300 bg-indigo-50/90 dark:bg-indigo-500/15">
+                      <th
+                        onClick={() => setSelectedCompareTier('gold')}
+                        className={`py-3 px-4 text-center font-extrabold cursor-pointer transition-colors ${
+                          selectedCompareTier === 'gold'
+                            ? 'text-indigo-700 dark:text-amber-300 bg-indigo-50/90 dark:bg-indigo-500/20'
+                            : 'text-slate-800 dark:text-amber-200/80 hover:bg-slate-100 dark:hover:bg-white/5'
+                        }`}
+                      >
                         Gold
                       </th>
                     </tr>
@@ -1480,7 +1494,7 @@ export const SettingsPage = () => {
                               : idx === 6
                                 ? Cloud
                                 : Headphones;
-                      const renderCell = (val, isGoldCol = false) => {
+                      const renderCell = (val, isSelectedCol = false) => {
                         if (val === '—' || val === 'Not Included') {
                           return <span className="text-slate-400 dark:text-slate-500 font-semibold">—</span>;
                         }
@@ -1495,7 +1509,7 @@ export const SettingsPage = () => {
                         return (
                           <span
                             className={
-                              isGoldCol
+                              isSelectedCol
                                 ? 'font-bold text-indigo-800 dark:text-amber-200'
                                 : 'font-medium text-slate-700 dark:text-slate-300'
                             }
@@ -1516,9 +1530,21 @@ export const SettingsPage = () => {
                           <td className="py-3 px-3 text-center text-slate-500 dark:text-slate-400">
                             {row.basic}
                           </td>
-                          <td className="py-3 px-4 text-center">{renderCell(row.silver, false)}</td>
-                          <td className="py-3 px-4 text-center bg-indigo-50/80 dark:bg-indigo-500/15">
-                            {renderCell(row.gold, true)}
+                          <td
+                            onClick={() => setSelectedCompareTier('pro')}
+                            className={`py-3 px-4 text-center cursor-pointer transition-colors ${
+                              selectedCompareTier === 'pro' ? 'bg-indigo-50/80 dark:bg-indigo-500/15' : ''
+                            }`}
+                          >
+                            {renderCell(row.silver, selectedCompareTier === 'pro')}
+                          </td>
+                          <td
+                            onClick={() => setSelectedCompareTier('gold')}
+                            className={`py-3 px-4 text-center cursor-pointer transition-colors ${
+                              selectedCompareTier === 'gold' ? 'bg-indigo-50/80 dark:bg-indigo-500/15' : ''
+                            }`}
+                          >
+                            {renderCell(row.gold, selectedCompareTier === 'gold')}
                           </td>
                         </tr>
                       );
@@ -1721,7 +1747,7 @@ export const SettingsPage = () => {
             <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
               {updateInfo?.update_available
                 ? `v${updateInfo.latest_version} Available`
-                : `v${updateInfo?.current_version || '1.1.10'} Latest`}
+                : `v${updateInfo?.current_version || '1.1.11'} Latest`}
             </Badge>
           </div>
 
@@ -1729,13 +1755,13 @@ export const SettingsPage = () => {
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
               <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
-                v{updateInfo?.current_version || '1.1.10'}
+                v{updateInfo?.current_version || '1.1.11'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
               <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
-                v{updateInfo?.latest_version || '1.1.10'}
+                v{updateInfo?.latest_version || '1.1.11'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">

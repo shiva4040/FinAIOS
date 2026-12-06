@@ -17,7 +17,7 @@ def test_gemini_lite_model_alias_and_candidates():
     candidates = FinancialAssistant.gemini_candidate_models("gemini-3.5-flash-lite")
     assert candidates[0] == "gemini-2.5-flash-lite"
     assert "gemini-2.5-flash" in candidates
-    assert "gemini-2.0-flash-lite" in candidates
+    assert "gemini-3.8-flash" in candidates
 
 
 @pytest.mark.asyncio
