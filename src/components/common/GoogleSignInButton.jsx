@@ -167,15 +167,28 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
     document.head.appendChild(script);
   }, [providers.google_client_id, loginWithGoogle, rememberMe, navigate, showToast]);
 
+  const oauthPollRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (oauthPollRef.current) {
+        clearInterval(oauthPollRef.current);
+      }
+    };
+  }, []);
+
   const handleGoogleClick = async () => {
+    const desktopBridge = window.pywebview?.api;
+    const isDesktopApp = Boolean(desktopBridge?.start_google_oauth);
     const isMobileShell =
       typeof window !== 'undefined' &&
       (Boolean(window.FinaiosNative) ||
         Boolean(window.webkit?.messageHandlers?.finaiosDownload) ||
         window.location.search.includes('mobile='));
-    const redirectTarget = isMobileShell
-      ? 'finaios://login'
-      : `${window.location.origin}/login`;
+    const redirectTarget =
+      isMobileShell || isDesktopApp
+        ? 'finaios://login'
+        : `${window.location.origin}/login`;
 
     let activeProviders = providers;
     if (!activeProviders.google_oauth_redirect_enabled && !activeProviders.google_client_id) {
@@ -198,7 +211,55 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
     }
 
     if (activeProviders.google_oauth_redirect_enabled) {
-      window.location.href = `${apiClient.baseUrl}/auth/google/login?redirect_to=${encodeURIComponent(redirectTarget)}`;
+      const authUrl = `${apiClient.baseUrl}/auth/google/login?redirect_to=${encodeURIComponent(redirectTarget)}`;
+      if (isDesktopApp) {
+        setLoading(true);
+        await desktopBridge.start_google_oauth(authUrl);
+        showToast({
+          title: 'Opened Google Sign-In in Browser',
+          message: 'Complete Google sign-in in Chrome and allow FinAIOS to reopen automatically.',
+          type: 'info',
+        });
+        if (oauthPollRef.current) clearInterval(oauthPollRef.current);
+        let ticks = 0;
+        oauthPollRef.current = setInterval(async () => {
+          ticks += 1;
+          if (ticks > 200) {
+            clearInterval(oauthPollRef.current);
+            setLoading(false);
+            return;
+          }
+          try {
+            const payload = await desktopBridge.consume_oauth_tokens();
+            if (!payload) return;
+            clearInterval(oauthPollRef.current);
+            if (payload.access_token) {
+              await completeOAuthTokens({
+                accessToken: payload.access_token,
+                refreshToken: payload.refresh_token,
+                rememberMe,
+              });
+              showToast({
+                title: 'Signed in with Google',
+                message: 'Your Google account is now connected to FinAIOS.',
+                type: 'success',
+              });
+              navigate('/dashboard', { replace: true });
+            } else {
+              showToast({
+                title: 'Google Sign-In Cancelled',
+                message: `Google sign-in returned: ${payload.error || 'cancelled'}.`,
+                type: 'warning',
+              });
+            }
+            setLoading(false);
+          } catch {
+            // keep polling
+          }
+        }, 600);
+        return;
+      }
+      window.location.href = authUrl;
       return;
     }
     if (activeProviders.google_client_id && window.google?.accounts?.id) {

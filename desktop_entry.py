@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = "1.1.9"
+APP_VERSION = "1.1.10"
 GITHUB_REPO = "shiva4040/finAI"
 CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://finaios.vercel.app/login?desktop=1")
 CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")
@@ -293,7 +293,7 @@ def _open_fallback_window(url: str) -> None:
 
 
 DEFAULT_WINDOW_PREFS = {
-    "launch_mode": "fullscreen",
+    "launch_mode": "maximized",
     "frameless": False,
     "ui_skin": "auto",
     "density": "comfortable",
@@ -497,6 +497,28 @@ class DesktopBridge:
             pass
         return False
 
+    def start_google_oauth(self, auth_url: str) -> bool:
+        """Open Google OAuth in the user's normal default browser (e.g. Chrome)."""
+        try:
+            tok_file = self._data_dir / "oauth_tokens.json"
+            if tok_file.exists():
+                tok_file.unlink()
+        except Exception:
+            pass
+        return self.open_external_url(auth_url)
+
+    def consume_oauth_tokens(self) -> dict | None:
+        """Consume Google OAuth tokens delivered via finaios:// callback if present."""
+        tok_file = self._data_dir / "oauth_tokens.json"
+        if not tok_file.is_file():
+            return None
+        try:
+            payload = json.loads(tok_file.read_text(encoding="utf-8"))
+            tok_file.unlink(missing_ok=True)
+            return payload if isinstance(payload, dict) else None
+        except Exception:
+            return None
+
     def save_download_file(self, filename: str, base64_data: str) -> dict:
         """Persist exported CSV, PDF, or snapshots directly into OS Downloads."""
         safe_name = Path(str(filename or "finaios_download.dat")).name.strip() or "finaios_download.dat"
@@ -527,6 +549,53 @@ class DesktopBridge:
         return {"saved": True, "path": str(dest), "filename": dest.name}
 
 
+def _register_windows_uri_scheme() -> None:
+    if not sys.platform.startswith("win") or not getattr(sys, "frozen", False):
+        return
+    try:
+        import winreg
+
+        exe = str(Path(sys.executable).resolve())
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\finaios") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:FinAIOS Protocol")
+            winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\finaios\shell\open\command") as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{exe}" "%1"')
+    except Exception:
+        pass
+
+
+def _is_pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+            if handle:
+                ctypes.windll.kernel32.CloseHandle(handle)
+                return True
+            return False
+        os.kill(pid, 0)
+        return True
+    except Exception:
+        return False
+
+
+def _parse_oauth_deep_link(uri: str) -> dict:
+    from urllib.parse import parse_qs, urlparse
+
+    parsed = urlparse(uri)
+    q = parse_qs(parsed.query or "")
+    f = parse_qs(parsed.fragment or "")
+    merged = {**q, **f}
+    return {
+        "access_token": (merged.get("google_access_token") or [None])[0],
+        "refresh_token": (merged.get("google_refresh_token") or [None])[0],
+        "error": (merged.get("google_error") or [None])[0],
+    }
+
+
 def main() -> None:
     data_dir = Path.home() / ".finai"
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -537,6 +606,29 @@ def main() -> None:
         print(f"FinAIOS v{APP_VERSION} cloud shell ready -> {CLOUD_APP_URL} (API: {CLOUD_API_URL})")
         return
 
+    _register_windows_uri_scheme()
+    pid_file = data_dir / "running.pid"
+    launch_url = CLOUD_APP_URL
+
+    if len(sys.argv) > 1 and str(sys.argv[1]).startswith("finaios://"):
+        deep_uri = str(sys.argv[1])
+        tokens = _parse_oauth_deep_link(deep_uri)
+        if tokens.get("access_token") or tokens.get("error"):
+            (data_dir / "oauth_tokens.json").write_text(json.dumps(tokens), encoding="utf-8")
+            _harden_posix_permissions(data_dir / "oauth_tokens.json", 0o600)
+        if pid_file.is_file():
+            try:
+                active_pid = int(pid_file.read_text(encoding="utf-8").strip())
+                if active_pid != os.getpid() and _is_pid_alive(active_pid):
+                    return
+            except Exception:
+                pass
+        if "#" in deep_uri:
+            launch_url = f"{CLOUD_APP_URL.split('#')[0]}#{deep_uri.split('#', 1)[1]}"
+        elif "?" in deep_uri:
+            launch_url = f"https://finaios.vercel.app/login?{deep_uri.split('?', 1)[1]}"
+
+    pid_file.write_text(str(os.getpid()), encoding="utf-8")
     bundle_root = get_bundle_root()
     win_prefs = load_window_preferences(data_dir)
     win_prefs["frameless"] = False
@@ -549,14 +641,14 @@ def main() -> None:
 
         window = webview.create_window(
             "FinAIOS",
-            url=CLOUD_APP_URL,
+            url=launch_url,
             width=1366,
             height=860,
             min_size=(960, 640),
             frameless=False,
             easy_drag=False,
-            fullscreen=(launch_mode == "fullscreen"),
-            maximized=(launch_mode == "maximized"),
+            fullscreen=False,
+            maximized=(launch_mode != "windowed"),
             js_api=bridge,
             background_color="#0f172a",
         )
@@ -574,9 +666,14 @@ def main() -> None:
         launched_native = True
     except Exception as exc:
         print(f"Native desktop webview unavailable ({exc}); opening desktop fallback window.")
+    finally:
+        try:
+            pid_file.unlink(missing_ok=True)
+        except Exception:
+            pass
 
     if not launched_native:
-        _open_fallback_window(CLOUD_APP_URL)
+        _open_fallback_window(launch_url)
 
 
 if __name__ == "__main__":
