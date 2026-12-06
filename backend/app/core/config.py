@@ -61,9 +61,18 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             val = v.strip()
             if val.startswith("postgres://"):
-                return "postgresql+asyncpg://" + val[len("postgres://"):]
-            if val.startswith("postgresql://"):
-                return "postgresql+asyncpg://" + val[len("postgresql://"):]
+                val = "postgresql+asyncpg://" + val[len("postgres://"):]
+            elif val.startswith("postgresql://"):
+                val = "postgresql+asyncpg://" + val[len("postgresql://"):]
+            # asyncpg rejects psycopg-style ?sslmode=... query parameters
+            if "postgresql+asyncpg://" in val and "sslmode=" in val:
+                from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+                parsed = urlparse(val)
+                q = [(k, qv) for k, qv in parse_qsl(parsed.query, keep_blank_values=True) if k.lower() != "sslmode"]
+                ssl_vals = [qv.lower() for k, qv in parse_qsl(parsed.query, keep_blank_values=True) if k.lower() == "sslmode"]
+                if ssl_vals and ssl_vals[-1] in {"require", "verify-ca", "verify-full"} and not any(k.lower() == "ssl" for k, _ in q):
+                    q.append(("ssl", "require"))
+                val = urlunparse(parsed._replace(query=urlencode(q)))
             return val
         return v
 

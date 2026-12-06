@@ -122,7 +122,22 @@ class ApiClient {
       headers,
     };
 
-    let response = await fetch(url, config);
+    let response;
+    try {
+      response = await fetch(url, config);
+    } catch (networkErr) {
+      // Retry once after 1.5s if Render Free Tier is cold-starting
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      try {
+        response = await fetch(url, config);
+      } catch {
+        throw new Error(
+          networkErr?.message && networkErr.message !== 'Failed to fetch'
+            ? networkErr.message
+            : 'Unable to reach FinAIOS cloud server (https://finaios.onrender.com). Please verify Render service & database status.'
+        );
+      }
+    }
 
     // Auto token refresh if 401 and refresh token exists
     if (response.status === 401 && this.getRefreshToken() && !endpoint.includes('/auth/')) {

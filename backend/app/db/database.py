@@ -4,17 +4,24 @@ from app.core.config import settings
 from app.core.logging import logger
 
 # Async engine
-# SQLite needs connect_args={"check_same_thread": False}
+# SQLite needs check_same_thread=False; external Render PostgreSQL needs SSL
 connect_args = {}
-if settings.DATABASE_URL.startswith("sqlite"):
+_db_url = str(settings.DATABASE_URL or "")
+if _db_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
+elif "postgresql+asyncpg://" in _db_url and ".render.com" in _db_url and "ssl=" not in _db_url:
+    connect_args = {"ssl": "require"}
 
-async_engine = create_async_engine(
-    settings.DATABASE_URL,
-    echo=False,
-    future=True,
-    connect_args=connect_args
-)
+_engine_kwargs = {
+    "echo": False,
+    "future": True,
+    "connect_args": connect_args,
+    "pool_pre_ping": True,
+}
+if not _db_url.startswith("sqlite"):
+    _engine_kwargs["pool_recycle"] = 300
+
+async_engine = create_async_engine(_db_url, **_engine_kwargs)
 
 AsyncSessionLocal = async_sessionmaker(
     bind=async_engine,
@@ -54,15 +61,25 @@ async def ensure_schema_ready() -> None:
         logger.warning(f"Schema readiness check warning: {str(e)}")
 
 
+_LAST_DB_ERROR: str = ""
+
+
 async def check_db_connected() -> bool:
     """
     Checks if the database is reachable.
     Used for health / ready probes.
     """
+    global _LAST_DB_ERROR
     try:
         async with async_engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
+        _LAST_DB_ERROR = ""
         return True
     except Exception as e:
+        _LAST_DB_ERROR = f"{type(e).__name__}: {str(e)[:120]}"
         logger.error(f"Database connectivity check failed: {str(e)}")
         return False
+
+
+def get_last_db_error() -> str:
+    return _LAST_DB_ERROR

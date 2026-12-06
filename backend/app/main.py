@@ -16,7 +16,7 @@ from app.core.exceptions import (
     http_exception_handler,
     generic_exception_handler,
 )
-from app.db.database import check_db_connected, ensure_schema_ready
+from app.db.database import check_db_connected, ensure_schema_ready, get_last_db_error
 from app.api.v1.router import api_router
 
 
@@ -42,18 +42,6 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS Configuration
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$|^https://[a-zA-Z0-9-]+\.(vercel\.app|onrender\.com)$|^https://(www\.)?shiva404\.in$",
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-Admin-Key"],
-    expose_headers=["Content-Disposition"],
-)
-
-
 @app.middleware("http")
 async def security_headers_middleware(request, call_next):
     response = await call_next(request)
@@ -67,6 +55,18 @@ async def security_headers_middleware(request, call_next):
     if settings.APP_ENV == "production":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
+
+
+# CORS Configuration (registered after http middleware so it wraps outermost)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$|^https://[a-zA-Z0-9-]+\.(vercel\.app|onrender\.com)$|^https://(www\.)?shiva404\.in$",
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Admin-Key"],
+    expose_headers=["Content-Disposition"],
+)
 
 # Central Exception Handlers
 app.add_exception_handler(AppException, app_exception_handler)
@@ -114,7 +114,8 @@ async def readiness_check():
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={
                 "status": "unready",
-                "database": "disconnected"
+                "database": "disconnected",
+                "reason": get_last_db_error() or "database connection failed",
             }
         )
     return {
