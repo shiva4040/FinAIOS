@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 import certifi
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -121,6 +121,69 @@ def _google_callback_url(request: Request) -> str:
     return url
 
 
+def _render_app_handoff_page(deep_url: str, success: bool = True, error_msg: str = "") -> HTMLResponse:
+    import html, json as _json
+    safe_href = html.escape(deep_url, quote=True)
+    js_url = _json.dumps(deep_url)
+    title = "Signed in with Google" if success else "Google Sign-In Issue"
+    subtitle = (
+        "Your FinAIOS desktop session is active. Returning you to FinAIOS now..."
+        if success
+        else html.escape(error_msg or "Authentication did not complete.")
+    )
+    badge_color = "#10b981" if success else "#f43f5e"
+    icon_char = "✓" if success else "!"
+    body = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{title} — FinAIOS</title>
+  <style>
+    body {{ margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:#0b1120; color:#f1f5f9; display:flex; align-items:center; justify-content:center; min-height:100vh; }}
+    .card {{ background:rgba(15,23,42,.92); border:1px solid rgba(255,255,255,.12); border-radius:20px; padding:32px; max-width:420px; width:90%; text-align:center; box-shadow:0 24px 60px rgba(0,0,0,.45); }}
+    .badge {{ width:54px; height:54px; border-radius:16px; background:{badge_color}22; color:{badge_color}; font-size:26px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; margin-bottom:16px; border:1px solid {badge_color}55; }}
+    h1 {{ margin:0 0 8px; font-size:20px; }}
+    p {{ margin:0 0 22px; font-size:13px; color:#94a3b8; line-height:1.5; }}
+    a.btn {{ display:inline-block; background:#4f46e5; color:#fff; text-decoration:none; padding:11px 22px; border-radius:12px; font-weight:600; font-size:13px; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">{icon_char}</div>
+    <h1>{title}</h1>
+    <p id="status">{subtitle}</p>
+    <a class="btn" href="{safe_href}">Open FinAIOS</a>
+  </div>
+  <script>
+    (function () {{
+      var target = {js_url};
+      try {{ window.location.href = target; }} catch (e) {{}}
+      setTimeout(function () {{
+        var el = document.getElementById('status');
+        if (el) el.textContent = {('"Login complete! You can safely close this Chrome tab."' if success else '"You can close this tab and try again in FinAIOS."')};
+        try {{ window.close(); }} catch (e) {{}}
+      }}, 1400);
+    }})();
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(content=body)
+
+
+def _oauth_return(login_url: str, frag: str = "", error_code: str = ""):
+    if error_code:
+        sep = "&" if "?" in login_url else "?"
+        target = f"{login_url}{sep}google_error={error_code}"
+        if login_url.startswith("finaios://"):
+            return _render_app_handoff_page(target, success=False, error_msg=f"Google sign-in returned: {error_code}")
+        return RedirectResponse(url=target)
+    target = f"{login_url}#{frag}"
+    if login_url.startswith("finaios://"):
+        return _render_app_handoff_page(target, success=True)
+    return RedirectResponse(url=target)
+
+
 @router.get("/google/login")
 async def google_oauth_redirect_start(request: Request, redirect_to: Optional[str] = Query(None)):
     """Redirect browser directly to Google Accounts OAuth consent screen."""
@@ -158,8 +221,7 @@ async def google_oauth_callback(
         target_base = raw_target.rstrip("/")
         login_url = target_base if target_base.endswith("/login") else f"{target_base}/login"
     if error or not code:
-        sep = "&" if "?" in login_url else "?"
-        return RedirectResponse(url=f"{login_url}{sep}google_error={error or 'cancelled'}")
+        return _oauth_return(login_url, error_code=error or "cancelled")
 
     cid = (settings.GOOGLE_CLIENT_ID or "").strip()
     csec = (settings.GOOGLE_CLIENT_SECRET or "").strip()
@@ -179,7 +241,7 @@ async def google_oauth_callback(
             )
             tok_data = tok_resp.json()
             if tok_resp.status_code != 200 or (not tok_data.get("id_token") and not tok_data.get("access_token")):
-                return RedirectResponse(url=f"{login_url}?google_error=token_exchange_failed")
+                return _oauth_return(login_url, error_code="token_exchange_failed")
 
         client_ip = request.client.host if request.client else "unknown"
         service = AuthService(session)
@@ -196,9 +258,9 @@ async def google_oauth_callback(
                 "google_refresh_token": tokens["refresh_token"],
             }
         )
-        return RedirectResponse(url=f"{login_url}#{frag}")
+        return _oauth_return(login_url, frag=frag)
     except Exception:
-        return RedirectResponse(url=f"{login_url}?google_error=oauth_failed")
+        return _oauth_return(login_url, error_code="oauth_failed")
 
 
 @router.post("/refresh", response_model=TokenResponse)
