@@ -167,7 +167,7 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
     document.head.appendChild(script);
   }, [providers.google_client_id, loginWithGoogle, rememberMe, navigate, showToast]);
 
-  const handleGoogleClick = () => {
+  const handleGoogleClick = async () => {
     const isMobileShell =
       typeof window !== 'undefined' &&
       (Boolean(window.FinaiosNative) ||
@@ -177,11 +177,31 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
       ? 'finaios://login'
       : `${window.location.origin}/login`;
 
-    if (providers.google_oauth_redirect_enabled) {
+    let activeProviders = providers;
+    if (!activeProviders.google_oauth_redirect_enabled && !activeProviders.google_client_id) {
+      setLoading(true);
+      try {
+        const fresh = await authApi.getProviders();
+        if (fresh) {
+          activeProviders = {
+            google_enabled: Boolean(fresh.google_client_id || fresh.google_enabled),
+            google_client_id: fresh.google_client_id || null,
+            google_oauth_redirect_enabled: Boolean(fresh.google_oauth_redirect_enabled),
+          };
+          setProviders(activeProviders);
+        }
+      } catch {
+        // ignore transient network check error
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    if (activeProviders.google_oauth_redirect_enabled) {
       window.location.href = `${apiClient.baseUrl}/auth/google/login?redirect_to=${encodeURIComponent(redirectTarget)}`;
       return;
     }
-    if (providers.google_client_id && window.google?.accounts?.id) {
+    if (activeProviders.google_client_id && window.google?.accounts?.id) {
       window.google.accounts.id.prompt();
       return;
     }
