@@ -32,7 +32,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: FRONTEND_URL
-        value: "https://shiva404.in"
+        value: "https://finaios.vercel.app"
 
 databases:
   - name: finaios-postgres

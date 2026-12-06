@@ -138,7 +138,7 @@ async def google_oauth_redirect_start(request: Request, redirect_to: Optional[st
         "scope": "openid email profile",
         "access_type": "offline",
         "prompt": "select_account",
-        "state": (redirect_to or settings.FRONTEND_URL or "https://shiva404.in").strip(),
+        "state": (redirect_to or settings.FRONTEND_URL or "https://finaios.vercel.app").strip(),
     }
     return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}")
 
@@ -151,7 +151,7 @@ async def google_oauth_callback(
     error: Optional[str] = Query(None),
     session: AsyncSession = Depends(get_db),
 ):
-    raw_target = (state or settings.FRONTEND_URL or "https://shiva404.in").strip()
+    raw_target = (state or settings.FRONTEND_URL or "https://finaios.vercel.app").strip()
     if raw_target.startswith("finaios://"):
         login_url = raw_target
     else:

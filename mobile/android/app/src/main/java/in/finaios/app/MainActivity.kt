@@ -31,7 +31,7 @@ import java.io.File
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val CLOUD_LOGIN_URL = "https://shiva404.in/login?mobile=android"
+        private const val CLOUD_LOGIN_URL = "https://finaios.vercel.app/login?mobile=android"
     }
 
     private lateinit var webView: WebView
@@ -226,7 +226,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleDeepLink(uri: Uri) {
         val query = uri.encodedQuery?.let { "?$it" } ?: ""
         val frag = uri.encodedFragment?.let { "#$it" } ?: ""
-        webView.loadUrl("https://shiva404.in/login$query$frag")
+        webView.loadUrl("https://finaios.vercel.app/login$query$frag")
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

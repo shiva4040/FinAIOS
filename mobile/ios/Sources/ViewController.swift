@@ -7,7 +7,7 @@ extension Notification.Name {
 
 class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandler {
     private var webView: WKWebView!
-    private let cloudLoginURL = "https://shiva404.in/login?mobile=ios"
+    private let cloudLoginURL = "https://finaios.vercel.app/login?mobile=ios"
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -54,7 +54,7 @@ class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func handleDeepLink(url: URL) {
-        var components = URLComponents(string: "https://shiva404.in/login")
+        var components = URLComponents(string: "https://finaios.vercel.app/login")
         let incoming = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.percentEncodedQuery = incoming?.percentEncodedQuery
         components?.percentEncodedFragment = incoming?.percentEncodedFragment
