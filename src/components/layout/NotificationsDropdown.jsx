@@ -2,8 +2,8 @@ import React, { useRef, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFinance } from '../../context/FinanceContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
 import { formatRelativeTime } from '../../utils/formatters';
-import { ConfirmModal } from '../common/ConfirmModal';
 import {
   Bell,
   AlertTriangle,
@@ -18,6 +18,24 @@ import {
   Upload,
 } from 'lucide-react';
 
+function resolveNotificationRoute(notif) {
+  if (notif?.link) return notif.link;
+  switch (notif?.type) {
+    case 'income_created':
+      return '/income';
+    case 'expense_created':
+      return '/expenses';
+    case 'invoice_created':
+    case 'invoice_overdue':
+    case 'payment_received':
+      return '/invoices';
+    case 'csv_import':
+      return '/transactions';
+    default:
+      return '/dashboard';
+  }
+}
+
 export const NotificationsDropdown = ({ isOpen, onClose }) => {
   const {
     notifications,
@@ -28,40 +46,65 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
     clearAllNotifications,
   } = useFinance();
   const { t } = useTheme();
+  const { showToast } = useToast();
 
   const dropdownRef = useRef(null);
+  const wasOpenRef = useRef(false);
   const navigate = useNavigate();
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [filter, setFilter] = useState('all');
 
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setConfirmingClear(false);
         onClose();
       }
     };
     if (isOpen) {
-      fetchNotifications?.();
+      if (!wasOpenRef.current) {
+        wasOpenRef.current = true;
+        setConfirmingClear(false);
+        fetchNotifications?.();
+      }
       document.addEventListener('mousedown', handleClickOutside);
+    } else {
+      wasOpenRef.current = false;
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, fetchNotifications]);
 
   if (!isOpen) return null;
 
-  const handleNotificationClick = (notif) => {
-    markNotificationRead(notif.id);
-    if (notif.link) {
-      navigate(notif.link);
-      onClose();
+  const handleNotificationClick = async (notif) => {
+    if (!notif.is_read && !notif.read) {
+      await markNotificationRead?.(notif.id);
+    }
+    const targetRoute = resolveNotificationRoute(notif);
+    setConfirmingClear(false);
+    onClose();
+    if (targetRoute) {
+      navigate(targetRoute);
     }
   };
 
-  const handleDeleteItem = (e, notifId) => {
+  const handleDeleteItem = async (e, notifId) => {
     e.stopPropagation();
-    deleteNotification(notifId);
+    await deleteNotification?.(notifId);
+  };
+
+  const handleConfirmClearAll = async (e) => {
+    e.stopPropagation();
+    await clearAllNotifications?.();
+    setConfirmingClear(false);
+    showToast({
+      title: 'Notifications Cleared',
+      message: 'All alerts have been cleared cleanly.',
+      type: 'info',
+      duration: 2200,
+    });
   };
 
   const getIconMeta = (type) => {
@@ -153,9 +196,13 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
                   <span>{t('markRead')}</span>
                 </button>
               )}
-              {notifications.length > 0 && (
+              {notifications.length > 0 && !confirmingClear && (
                 <button
-                  onClick={() => setShowClearConfirm(true)}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmingClear(true);
+                  }}
                   className="px-2 py-1 rounded-lg text-[11px] font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 dark:hover:text-rose-400 transition-colors"
                   title={t('clear')}
                 >
@@ -164,6 +211,33 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
               )}
             </div>
           </div>
+
+          {confirmingClear && notifications.length > 0 && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-[11px]">
+              <span className="font-medium text-rose-700 dark:text-rose-300">
+                Clear all {notifications.length} alerts?
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmingClear(false);
+                  }}
+                  className="px-2 py-0.5 rounded-md text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-white/10 font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmClearAll}
+                  className="px-2.5 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-semibold shadow-sm"
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5">
             {[
@@ -226,9 +300,11 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
                       <div className="flex items-center gap-1.5 shrink-0">
                         {isUnread && <span className="w-2 h-2 rounded-full bg-indigo-600 dark:bg-indigo-400" />}
                         <button
+                          type="button"
                           onClick={(e) => handleDeleteItem(e, notif.id)}
-                          className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-0.5 transition-opacity"
+                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-1 rounded-md hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
                           title="Delete notification"
+                          aria-label="Delete notification"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -262,19 +338,6 @@ export const NotificationsDropdown = ({ isOpen, onClose }) => {
           <span className="text-slate-400 dark:text-slate-500">{t('realtimeLedgerFeed')}</span>
         </div>
       </div>
-
-      <ConfirmModal
-        isOpen={showClearConfirm}
-        onClose={() => setShowClearConfirm(false)}
-        onConfirm={() => {
-          clearAllNotifications();
-          setShowClearConfirm(false);
-        }}
-        title="Clear All Notifications"
-        message="Are you sure you want to permanently clear all alerts and notifications?"
-        confirmText="Clear All"
-        type="danger"
-      />
     </>
   );
 };

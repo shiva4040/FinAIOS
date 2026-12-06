@@ -471,15 +471,36 @@ final class FinaiosApiEngine {
             exec("UPDATE notifications SET is_read = 1 WHERE user_id = ?", [userId])
             return json(200, ["success": true])
         }
+        if sub == "/notifications/clear-all" && method == "DELETE" {
+            exec("DELETE FROM notifications WHERE user_id = ?", [userId])
+            return json(200, ["success": true, "message": "Notifications cleared"])
+        }
         if sub.hasPrefix("/notifications/") && sub.hasSuffix("/read") {
             let nid = String(sub.dropFirst("/notifications/".count).dropLast("/read".count))
             exec("UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?", [nid, userId])
             return json(200, ["success": true])
         }
+        if sub.hasPrefix("/notifications/") && method == "DELETE" {
+            let nid = String(sub.dropFirst("/notifications/".count))
+            exec("DELETE FROM notifications WHERE id = ? AND user_id = ?", [nid, userId])
+            return json(200, ["success": true, "message": "Notification deleted"])
+        }
+        if sub == "/auth/providers" && method == "GET" {
+            return json(200, ["google_enabled": false, "google_client_id": NSNull(), "google_oauth_redirect_enabled": false])
+        }
 
         if sub.hasPrefix("/reports/") && method == "GET" {
-            let rt = String(sub.dropFirst("/reports/".count))
-            return handleReport(userId: userId, reportType: rt, q: q)
+            let tail = String(sub.dropFirst("/reports/".count))
+            var reqQ = q
+            var rt = tail
+            if tail.hasSuffix("/export/csv") {
+                reqQ["format"] = "csv"
+                rt = String(tail.dropLast("/export/csv".count))
+            } else if tail.hasSuffix("/export/pdf") {
+                reqQ["format"] = "pdf"
+                rt = String(tail.dropLast("/export/pdf".count))
+            }
+            return handleReport(userId: userId, reportType: rt, q: reqQ)
         }
 
         if sub == "/assistant/config" {
@@ -837,6 +858,21 @@ final class FinaiosApiEngine {
         let outstanding = scalarDouble("SELECT coalesce(SUM(balance_due),0) FROM invoices WHERE user_id = ? AND status NOT IN ('Paid','Cancelled')", [userId])
         let recentTx = query("SELECT t.*, c.name as category_name, c.color as category_color FROM transactions t LEFT JOIN categories c ON t.category_id = c.id WHERE t.user_id = ? AND t.is_deleted = 0 ORDER BY t.transaction_date DESC LIMIT 8", [userId]).map { mapTx($0) }
         let recentInv = query("SELECT i.*, coalesce(c.name,'Customer') as customer_name FROM invoices i LEFT JOIN customers c ON i.customer_id = c.id WHERE i.user_id = ? ORDER BY i.created_at DESC LIMIT 6", [userId]).map { mapInvoice($0) }
+        let monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        let activeYear = String(todayIso().prefix(4))
+        var incBuckets = Array(repeating: 0.0, count: 12)
+        var expBuckets = Array(repeating: 0.0, count: 12)
+        for row in query("SELECT substr(transaction_date, 6, 2) as mm, type, amount FROM transactions WHERE user_id = ? AND is_deleted = 0 AND transaction_date LIKE ?", [userId, "\(activeYear)%"]) {
+            if let mm = row["mm"] as? String, let idx = Int(mm), idx >= 1 && idx <= 12 {
+                let amt = row["amount"] as? Double ?? Double(row["amount"] as? Int64 ?? 0)
+                if (row["type"] as? String) == "income" { incBuckets[idx - 1] += amt } else { expBuckets[idx - 1] += amt }
+            }
+        }
+        let cashFlow: [[String: Any]] = (0..<12).map { i in
+            let inc = incBuckets[i]
+            let exp = expBuckets[i]
+            return ["month": i + 1, "month_name": monthNames[i], "income": inc, "expense": exp, "net_cashflow": inc - exp]
+        }
         return json(200, [
             "total_balance": income - expense,
             "total_income": income,
@@ -845,7 +881,7 @@ final class FinaiosApiEngine {
             "outstanding_invoices_amount": outstanding,
             "recent_transactions": recentTx,
             "recent_invoices": recentInv,
-            "monthly_cash_flow": [],
+            "monthly_cash_flow": cashFlow,
             "expense_breakdown": categoryBreakdown(userId: userId, type: "expense"),
             "income_breakdown": categoryBreakdown(userId: userId, type: "income"),
         ])
@@ -922,13 +958,31 @@ final class FinaiosApiEngine {
         }
         let reqProv = body["provider"] as? String ?? p["ai_provider"] as? String ?? "auto"
         let resolved = (reqProv == "gemini" || (reqProv == "auto" && (key.hasPrefix("AIza") || key.hasPrefix("AQ.")))) ? "gemini" : "openai"
-        let model = (body["model"] as? String ?? "").isEmpty ? (resolved == "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini") : (body["model"] as? String ?? "gpt-4o-mini")
-        let res = callExternalLlm(provider: resolved, model: model, apiKey: key, system: "Reply with OK.", user: "Ping")
-        switch res {
+        let rawModel = (body["model"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedModel: String
+        switch rawModel.lowercased() {
+        case "", "gemini-lite", "gemini lite", "flash-lite", "gemini-3.5-flash-lite":
+            normalizedModel = resolved == "gemini" ? "gemini-2.5-flash-lite" : "gpt-4o-mini"
+        default:
+            normalizedModel = rawModel
+        }
+        let candidates = resolved == "gemini"
+            ? Array(NSOrderedSet(array: [normalizedModel, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-2.0-flash"])) as! [String]
+            : [normalizedModel]
+        var workingModel = normalizedModel
+        var finalRes: Result<String, Error> = .failure(NSError(domain: "FinAIOS", code: -1, userInfo: [NSLocalizedDescriptionKey: "Connection failed"]))
+        for cand in candidates {
+            finalRes = callExternalLlm(provider: resolved, model: cand, apiKey: key, system: "Reply with OK.", user: "Ping")
+            if case .success = finalRes {
+                workingModel = cand
+                break
+            }
+        }
+        switch finalRes {
         case .success:
-            return json(200, ["ok": true, "provider": resolved, "model": model, "detail": "Connected cleanly to \(resolved.uppercased()) (\(model))."])
+            return json(200, ["ok": true, "provider": resolved, "model": workingModel, "detail": "Connected cleanly to \(resolved.uppercased()) (\(workingModel))."])
         case .failure(let err):
-            return json(200, ["ok": false, "provider": resolved, "model": model, "detail": err.localizedDescription])
+            return json(200, ["ok": false, "provider": resolved, "model": normalizedModel, "detail": err.localizedDescription])
         }
     }
 

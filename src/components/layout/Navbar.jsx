@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -34,6 +34,10 @@ export const Navbar = ({ onToggleMobile }) => {
   const [isNewMenuOpen, setIsNewMenuOpen] = useState(false);
   const [planInfo, setPlanInfo] = useState(null);
   const [updateInfo, setUpdateInfo] = useState(null);
+
+  const closeNotifications = useCallback(() => {
+    setIsNotifOpen(false);
+  }, []);
 
   const unreadCount = notifications.filter((n) => !n.is_read && !n.read).length;
 
@@ -220,7 +224,7 @@ export const Navbar = ({ onToggleMobile }) => {
 
               <NotificationsDropdown
                 isOpen={isNotifOpen}
-                onClose={() => setIsNotifOpen(false)}
+                onClose={closeNotifications}
               />
             </div>
 

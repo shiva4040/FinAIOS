@@ -7,7 +7,6 @@ import { ToastProvider } from './context/ToastContext';
 
 // Layout
 import { AppLayout } from './components/layout/AppLayout';
-import { DesktopTitleBar } from './components/layout/DesktopTitleBar';
 
 // Route-level lazy code splitting for fast initial load across desktop & mobile
 const LandingPage = lazy(() =>
@@ -64,6 +63,9 @@ const SettingsPage = lazy(() =>
 const OwnerDownloadsPage = lazy(() =>
   import('./pages/OwnerDownloadsPage').then((m) => ({ default: m.OwnerDownloadsPage }))
 );
+const DevAdminPage = lazy(() =>
+  import('./pages/DevAdminPage').then((m) => ({ default: m.DevAdminPage }))
+);
 
 function RouteLoader() {
   return (
@@ -101,7 +103,6 @@ export function App() {
         <AuthProvider>
           <FinanceProvider>
             <BrowserRouter>
-              <DesktopTitleBar />
               <Suspense fallback={<RouteLoader />}>
                 <Routes>
                   {/* Public Project Info & Download Page (inside Desktop Software, jump straight into app) */}
@@ -111,8 +112,9 @@ export function App() {
                   />
                   <Route path="/download" element={<LandingPage />} />
 
-                  {/* Unlisted Private Owner Download Counter */}
+                  {/* Unlisted Private Developer & Owner Consoles (never linked in user UI) */}
                   <Route path="/owner" element={<OwnerDownloadsPage />} />
+                  <Route path="/dev-admin" element={<DevAdminPage />} />
 
                   {/* Public Authentication Routes */}
                   <Route path="/login" element={<LoginPage />} />

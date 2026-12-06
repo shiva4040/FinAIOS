@@ -7,6 +7,8 @@ import { useToast } from '../context/ToastContext';
 import { settingsApi } from '../api/settings';
 import { billingApi } from '../api/billing';
 import { systemApi } from '../api/system';
+import { apiClient } from '../api/client';
+import { saveFileDownload } from '../utils/download';
 import { AIConfigPanel } from '../components/ai/AIConfigPanel';
 import { GlassCard } from '../components/common/GlassCard';
 import { Button } from '../components/common/Button';
@@ -43,6 +45,11 @@ import {
   Building2,
   Database,
   UploadCloud,
+  Cloud,
+  Mic,
+  Calculator,
+  Headphones,
+  Globe,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
@@ -111,10 +118,15 @@ export const SettingsPage = () => {
   const [billingStatus, setBillingStatus] = useState(null);
   const [loadingBilling, setLoadingBilling] = useState(false);
   const [upgradingTier, setUpgradingTier] = useState(null);
-  const [selectedCompareTier, setSelectedCompareTier] = useState('pro');
+  const [selectedCompareTier, setSelectedCompareTier] = useState('gold');
+  const [billingCycle, setBillingCycle] = useState('monthly');
   const [licenseKeyInput, setLicenseKeyInput] = useState('');
   const [upiRefInput, setUpiRefInput] = useState('');
   const [execPack, setExecPack] = useState(null);
+
+  const [cloudServerUrl, setCloudServerUrl] = useState(() => apiClient.getServerOrigin());
+  const [exportingCloud, setExportingCloud] = useState(false);
+  const [importingCloud, setImportingCloud] = useState(false);
 
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -472,12 +484,12 @@ export const SettingsPage = () => {
   const handleDownloadBackup = async () => {
     setDownloadingBackup(true);
     try {
-      await systemApi.downloadBackup();
+      const saved = await systemApi.downloadBackup();
       const next = await systemApi.getBackupStatus().catch(() => null);
       if (next) setBackupStatus(next);
       showToast({
         title: 'Database Backup Saved',
-        message: 'Saved a copy of your FinAIOS SQLite database cleanly.',
+        message: `Saved ${saved?.filename || 'backup.db'} to ${saved?.path || 'Downloads'}.`,
         type: 'success',
       });
     } catch (err) {
@@ -489,6 +501,67 @@ export const SettingsPage = () => {
     } finally {
       setDownloadingBackup(false);
     }
+  };
+
+  const handleDownloadCloudJson = async () => {
+    setExportingCloud(true);
+    try {
+      const snapshot = await systemApi.exportCloudSnapshot();
+      const jsonText = JSON.stringify(snapshot, null, 2);
+      const filename = `FinAIOS-Cloud-Workspace-${new Date().toISOString().slice(0, 10)}.json`;
+      const saved = await saveFileDownload(jsonText, filename, 'application/json;charset=utf-8');
+      showToast({
+        title: 'Cloud Snapshot Saved',
+        message: `Exported account ledger to ${saved?.path || filename}. Upload this to Render anytime.`,
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Snapshot Export Failed',
+        message: err?.message || 'Unable to export portable cloud snapshot.',
+        type: 'error',
+      });
+    } finally {
+      setExportingCloud(false);
+    }
+  };
+
+  const handleUploadCloudJson = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingCloud(true);
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText);
+      const res = await systemApi.importCloudSnapshot(parsed);
+      showToast({
+        title: 'Cloud Workspace Restored',
+        message: res?.message || 'Workspace imported into active database.',
+        type: 'success',
+      });
+      setTimeout(() => window.location.reload(), 900);
+    } catch (err) {
+      showToast({
+        title: 'Cloud Restore Failed',
+        message: err?.message || 'Select a valid FinAIOS Cloud Snapshot (.json) file.',
+        type: 'error',
+      });
+    } finally {
+      setImportingCloud(false);
+    }
+  };
+
+  const handleSaveCloudServer = () => {
+    apiClient.setServerOrigin(cloudServerUrl);
+    showToast({
+      title: 'Cloud API Endpoint Updated',
+      message: cloudServerUrl.trim()
+        ? `App will connect to ${cloudServerUrl.trim()} after reload.`
+        : 'Reverted to built-in local/default backend.',
+      type: 'success',
+    });
+    setTimeout(() => window.location.reload(), 700);
   };
 
   const handleRestoreBackupFile = async (e) => {
@@ -801,6 +874,67 @@ export const SettingsPage = () => {
               </label>
             </div>
           </GlassCard>
+
+          <GlassCard className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/10 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                  <Cloud className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Online Render Cloud Database &amp; Email Portability
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Upload your ledger snapshot to your online Render backend or link desktop/mobile directly to Render so data stays synced by email.
+                  </p>
+                </div>
+              </div>
+              <Badge variant="purple" size="sm">Render Cloud</Badge>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+              <div className="flex-1">
+                <Input
+                  label="Online Render Backend URL (Optional)"
+                  placeholder="https://finaios-backend.onrender.com"
+                  icon={Globe}
+                  value={cloudServerUrl}
+                  onChange={(e) => setCloudServerUrl(e.target.value)}
+                />
+              </div>
+              <Button type="button" variant="secondary" onClick={handleSaveCloudServer}>
+                Connect Render Server
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                icon={DownloadCloud}
+                isLoading={exportingCloud}
+                onClick={handleDownloadCloudJson}
+              >
+                Export Account Snapshot (.json)
+              </Button>
+
+              <label
+                className={`cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-all ${
+                  importingCloud ? 'opacity-60 pointer-events-none' : ''
+                }`}
+              >
+                <UploadCloud className="w-4 h-4" />
+                <span>{importingCloud ? 'Uploading Snapshot...' : 'Upload to Render / Restore (.json)'}</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={handleUploadCloudJson}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </GlassCard>
         </div>
       )}
 
@@ -1032,30 +1166,16 @@ export const SettingsPage = () => {
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-2">
-                  Window Border Style
+                  Window Chrome Mode
                 </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !systemPrefs.frameless;
-                    updateSystemPrefs({ frameless: next });
-                    showToast({
-                      title: 'Frame Mode Saved',
-                      message: next
-                        ? 'Borderless software mode enabled (applies cleanly on next launch).'
-                        : 'Standard OS window titlebar selected (applies cleanly on next launch).',
-                      type: 'info',
-                    });
-                  }}
-                  className="w-full p-2.5 rounded-xl glass-subtle flex items-center justify-between text-xs border hover:border-indigo-500/40 transition-all"
-                >
+                <div className="w-full p-2.5 rounded-xl glass-subtle flex items-center justify-between text-xs border">
                   <span className="font-medium text-slate-800 dark:text-slate-200">
-                    {systemPrefs.frameless ? 'Borderless Software (No OS Bar)' : 'Standard OS Frame'}
+                    Unified Single Native System Bar
                   </span>
-                  <Badge variant={systemPrefs.frameless ? 'emerald' : 'neutral'} size="sm">
-                    {systemPrefs.frameless ? 'Borderless' : 'Framed'}
+                  <Badge variant="emerald" size="sm">
+                    Active
                   </Badge>
-                </button>
+                </div>
               </div>
             </div>
 
@@ -1210,23 +1330,46 @@ export const SettingsPage = () => {
         </GlassCard>
       )}
 
-      {/* Plans & Subscriptions (Starter / Silver / Gold) */}
+      {/* Plans & Subscriptions (Visual Silver vs Gold Comparison) */}
       {activeTab === 'plans' && (
         <div className="space-y-6">
-          <GlassCard className="p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/70 dark:border-white/10 pb-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                  <Crown className="w-5 h-5 text-amber-500" />
-                  <span>{t('plansHeading')}</span>
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {t('plansSubtitle')}
-                </p>
+          <GlassCard className="p-6 sm:p-8 space-y-7">
+            {/* Centered Header & Monthly / Yearly Toggle */}
+            <div className="text-center space-y-3 max-w-xl mx-auto">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-[11px] font-bold uppercase tracking-wider border border-indigo-500/20">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{t('plansHeading')}</span>
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                The Best of FinAIOS Copilot
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                Choose Silver for smart AI chat bookkeeping or Gold for hands-free Voice-to-Ledger automation—just speak what you earned or spent.
+              </p>
+
+              {/* Billing Cycle Switcher */}
+              <div className="inline-flex items-center p-1 rounded-full bg-indigo-50 dark:bg-slate-800/90 border border-indigo-200/80 dark:border-white/10 shadow-xs">
+                {[
+                  { id: 'monthly', label: 'Monthly' },
+                  { id: 'yearly', label: 'Yearly · Save 17%' },
+                ].map((cyc) => (
+                  <button
+                    key={cyc.id}
+                    type="button"
+                    onClick={() => setBillingCycle(cyc.id)}
+                    className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+                      billingCycle === cyc.id
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-indigo-700 dark:text-slate-300 hover:text-indigo-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {cyc.label}
+                  </button>
+                ))}
               </div>
 
               {billingStatus && (
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <Badge
                     variant={
                       billingStatus.current_tier === 'gold'
@@ -1237,7 +1380,7 @@ export const SettingsPage = () => {
                     }
                     size="sm"
                   >
-                    Active: {billingStatus.current_label}
+                    Current: {billingStatus.current_label}
                   </Badge>
                   <Badge variant="income" size="sm">
                     {billingStatus.free_tokens_remaining.toLocaleString()} /{' '}
@@ -1247,44 +1390,73 @@ export const SettingsPage = () => {
               )}
             </div>
 
-            {/* Interactive Silver vs Gold Switcher Tabs */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-100/80 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Click Silver or Gold to inspect what each tier includes:
-              </div>
-              <div className="flex items-center gap-2">
-                {[
-                  { id: 'pro', label: 'Silver (₹499/mo)' },
-                  { id: 'gold', label: 'Gold (₹1,299/mo)' },
-                ].map((tierBtn) => (
-                  <button
-                    key={tierBtn.id}
-                    type="button"
-                    onClick={() => setSelectedCompareTier(tierBtn.id)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all border ${
-                      selectedCompareTier === tierBtn.id
-                        ? tierBtn.id === 'gold'
-                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
-                          : 'bg-indigo-600 text-white border-indigo-500 shadow-sm'
-                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-indigo-400'
-                    }`}
-                  >
-                    {tierBtn.label}
-                  </button>
-                ))}
-              </div>
+            {/* Side-by-Side Interactive Silver vs Gold Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto">
+              {(billingStatus?.plans || [])
+                .filter((p) => p.id === 'pro' || p.id === 'gold')
+                .map((plan) => {
+                  const isGold = plan.id === 'gold';
+                  const isSelected = selectedCompareTier === plan.id;
+                  const isCurrent = billingStatus?.current_tier === plan.id;
+                  const shownPrice =
+                    billingCycle === 'yearly' && plan.price_yearly
+                      ? plan.price_yearly
+                      : plan.price_monthly;
+
+                  return (
+                    <button
+                      key={plan.id}
+                      type="button"
+                      onClick={() => setSelectedCompareTier(plan.id)}
+                      className={`relative rounded-3xl p-5 text-center transition-all border-2 flex flex-col items-center justify-between gap-3 ${
+                        isSelected
+                          ? isGold
+                            ? 'border-indigo-600 dark:border-amber-400 bg-white dark:bg-slate-900/90 shadow-xl shadow-indigo-500/15 scale-[1.01]'
+                            : 'border-indigo-600 dark:border-indigo-400 bg-white dark:bg-slate-900/90 shadow-xl shadow-indigo-500/15 scale-[1.01]'
+                          : 'border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] hover:border-indigo-300 dark:hover:border-white/25'
+                      }`}
+                    >
+                      <div
+                        className={`w-14 h-9 rounded-xl flex items-center justify-center text-white font-bold shadow-md ${
+                          isGold
+                            ? 'bg-gradient-to-br from-amber-400 via-orange-500 to-amber-600'
+                            : 'bg-gradient-to-br from-sky-400 via-indigo-500 to-violet-600'
+                        }`}
+                      >
+                        <Crown className="w-5 h-5" />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                            {plan.name}
+                          </h3>
+                          {isCurrent && (
+                            <Badge variant="income" size="sm">Active</Badge>
+                          )}
+                        </div>
+                        <p className="text-base font-bold font-mono text-indigo-700 dark:text-indigo-300 mt-0.5">
+                          {shownPrice}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                          {plan.description}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
             </div>
 
-            {/* Selected Tier Properties & Silver vs Gold Exclusion Breakdown */}
+            {/* Selected Tier Deep Benefit Spotlight */}
             {(() => {
               const spotlight = (billingStatus?.plans || []).find((p) => p.id === selectedCompareTier);
               if (!spotlight) return null;
               return (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/40 dark:bg-indigo-500/[0.04]">
+                <div className="max-w-3xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4 p-4 sm:p-5 rounded-2xl border border-indigo-200/80 dark:border-indigo-500/25 bg-indigo-50/50 dark:bg-indigo-500/[0.05]">
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider">
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>Provided in {spotlight.name}</span>
+                      <span>Unlocked with {spotlight.name}</span>
                     </div>
                     <ul className="space-y-1.5">
                       {spotlight.features.map((f) => (
@@ -1298,11 +1470,11 @@ export const SettingsPage = () => {
 
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider">
-                      <XCircle className="w-4 h-4" />
+                      <Sparkles className="w-4 h-4" />
                       <span>
                         {spotlight.id === 'gold'
-                          ? 'Zero Restrictions — Full Suite Unlocked'
-                          : 'Exclusive to Gold (Not in Silver)'}
+                          ? 'Zero Limits — Voice-to-Ledger Included'
+                          : 'Upgrade to Gold For'}
                       </span>
                     </div>
                     {spotlight.not_included?.length ? (
@@ -1315,8 +1487,8 @@ export const SettingsPage = () => {
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-xs text-emerald-700 dark:text-emerald-300">
-                        Gold includes 100% of Silver capabilities plus 1,000,000 AI tokens, automated Tax Reserve Advisories, and priority UPI/support SLA.
+                      <p className="text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                        Just tap the Microphone and say <em>&quot;Spent ₹450 on client lunch today&quot;</em> or <em>&quot;Maine aaj 12,000 consulting kamaya&quot;</em> — Gold automatically logs it into your live ledger &amp; updates graphs!
                       </p>
                     )}
                   </div>
@@ -1324,135 +1496,115 @@ export const SettingsPage = () => {
               );
             })()}
 
-            {/* 3 Tier Cards with Dual Pricing & Included/Excluded Summary */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {(billingStatus?.plans || []).map((plan) => {
-                const isActive = billingStatus?.current_tier === plan.id;
-                return (
-                  <div
-                    key={plan.id}
-                    onClick={() => plan.id !== 'basic' && setSelectedCompareTier(plan.id)}
-                    className={`rounded-2xl p-5 border flex flex-col justify-between transition-all cursor-pointer ${
-                      plan.id === 'gold'
-                        ? 'border-amber-500/45 bg-amber-500/5 hover:border-amber-400'
-                        : plan.highlighted
-                          ? 'border-indigo-500/45 bg-indigo-500/5 hover:border-indigo-400'
-                          : 'border-slate-200 dark:border-white/10 bg-white/40 dark:bg-white/[0.02]'
-                    }`}
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                          {plan.name}
-                        </span>
-                        <Badge
-                          variant={
-                            plan.id === 'gold'
-                              ? 'warning'
-                              : plan.id === 'pro'
-                                ? 'purple'
-                                : 'neutral'
-                          }
-                          size="sm"
-                        >
-                          {plan.badge}
-                        </Badge>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
-                          {plan.price_monthly}
-                        </div>
-                        {plan.price_secondary && (
-                          <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                            {plan.price_secondary}
-                          </p>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        {plan.description}
-                      </p>
-                      <ul className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
-                        {plan.features.map((feat) => (
-                          <li
-                            key={feat}
-                            className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                            <span>{feat}</span>
-                          </li>
-                        ))}
-                        {(plan.not_included || []).map((excl) => (
-                          <li
-                            key={excl}
-                            className="flex items-start gap-2 text-xs text-slate-400 dark:text-slate-500 line-through"
-                          >
-                            <XCircle className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                            <span>{excl}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="pt-5">
-                      <Button
-                        type="button"
-                        variant={isActive ? 'secondary' : 'primary'}
-                        className="w-full"
-                        disabled={isActive || upgradingTier !== null || loadingBilling}
-                        isLoading={upgradingTier === plan.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleUpgradePlan(plan.id);
-                        }}
-                      >
-                        {isActive ? 'Current Active Plan' : `Activate ${plan.name}`}
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Side-by-Side Comparison Table */}
+            {/* Feature Comparison Matrix Table (with Gold Column Highlighted) */}
             {(billingStatus?.comparison_rows || []).length > 0 && (
-              <div className="pt-4 border-t border-slate-200/70 dark:border-white/10 space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  {t('silverVsGoldCompare')}
-                </h3>
-                <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-slate-100 dark:bg-white/[0.04] text-slate-700 dark:text-slate-300">
-                      <tr>
-                        <th className="py-2.5 px-3 font-semibold">Feature / Capability</th>
-                        <th className="py-2.5 px-3 font-semibold">Starter Free</th>
-                        <th className="py-2.5 px-3 font-semibold text-indigo-600 dark:text-indigo-300">
-                          Silver (₹499/mo)
-                        </th>
-                        <th className="py-2.5 px-3 font-semibold text-amber-600 dark:text-amber-300">
-                          Gold (₹1,299/mo)
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200/70 dark:divide-white/10">
-                      {billingStatus.comparison_rows.map((row) => (
-                        <tr key={row.feature} className="hover:bg-slate-50 dark:hover:bg-white/[0.02]">
-                          <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-200">
-                            {row.feature}
+              <div className="max-w-3xl mx-auto overflow-x-auto rounded-2xl border border-slate-200 dark:border-white/10">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400">
+                      <th className="py-3 px-4 font-semibold">Feature / Capability</th>
+                      <th className="py-3 px-3 text-center font-semibold">Free</th>
+                      <th className="py-3 px-4 text-center font-bold text-slate-800 dark:text-slate-200">
+                        Silver
+                      </th>
+                      <th className="py-3 px-4 text-center font-extrabold text-indigo-700 dark:text-amber-300 bg-indigo-50/90 dark:bg-indigo-500/15">
+                        Gold
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/70 dark:divide-white/10">
+                    {billingStatus.comparison_rows.map((row, idx) => {
+                      const RowIcon =
+                        idx === 0
+                          ? Sparkles
+                          : idx <= 3
+                            ? Mic
+                            : idx === 5
+                              ? Calculator
+                              : idx === 6
+                                ? Cloud
+                                : Headphones;
+                      const renderCell = (val, isGoldCol = false) => {
+                        if (val === '—' || val === 'Not Included') {
+                          return <span className="text-slate-400 dark:text-slate-500 font-semibold">—</span>;
+                        }
+                        if (val === 'Included' || val === 'Full Auto-Add' || val === 'Unlimited') {
+                          return (
+                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-300">
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span className="hidden sm:inline">{val}</span>
+                            </span>
+                          );
+                        }
+                        return (
+                          <span
+                            className={
+                              isGoldCol
+                                ? 'font-bold text-indigo-800 dark:text-amber-200'
+                                : 'font-medium text-slate-700 dark:text-slate-300'
+                            }
+                          >
+                            {val}
+                          </span>
+                        );
+                      };
+
+                      return (
+                        <tr key={row.feature} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02]">
+                          <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-200">
+                            <div className="flex items-center gap-2.5">
+                              <RowIcon className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+                              <span>{row.feature}</span>
+                            </div>
                           </td>
-                          <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400">{row.basic}</td>
-                          <td className="py-2.5 px-3 text-indigo-700 dark:text-indigo-300 font-medium">
-                            {row.silver}
+                          <td className="py-3 px-3 text-center text-slate-500 dark:text-slate-400">
+                            {row.basic}
                           </td>
-                          <td className="py-2.5 px-3 text-amber-700 dark:text-amber-300 font-semibold">
-                            {row.gold}
+                          <td className="py-3 px-4 text-center">{renderCell(row.silver, false)}</td>
+                          <td className="py-3 px-4 text-center bg-indigo-50/80 dark:bg-indigo-500/15">
+                            {renderCell(row.gold, true)}
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
+
+            {/* Full-Width Primary Activation CTA Bar */}
+            <div className="max-w-xl mx-auto space-y-2 text-center">
+              <Button
+                type="button"
+                variant="primary"
+                size="lg"
+                className="w-full rounded-full py-3.5 text-sm font-bold bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 shadow-lg shadow-indigo-600/25"
+                disabled={billingStatus?.current_tier === selectedCompareTier || upgradingTier !== null || loadingBilling}
+                isLoading={upgradingTier === selectedCompareTier}
+                onClick={() => handleUpgradePlan(selectedCompareTier)}
+              >
+                {billingStatus?.current_tier === selectedCompareTier
+                  ? `${selectedCompareTier === 'gold' ? 'Gold' : 'Silver'} Plan Active`
+                  : `Activate ${selectedCompareTier === 'gold' ? 'Gold' : 'Silver'} (${
+                      billingCycle === 'yearly'
+                        ? selectedCompareTier === 'gold'
+                          ? '₹12,990/yr'
+                          : '₹4,990/yr'
+                        : selectedCompareTier === 'gold'
+                          ? '₹1,299/mo'
+                          : '₹499/mo'
+                    })`}
+              </Button>
+              {billingStatus?.current_tier !== 'basic' && (
+                <button
+                  type="button"
+                  onClick={() => handleUpgradePlan('basic')}
+                  className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
+                >
+                  Switch back to Starter Free
+                </button>
+              )}
+            </div>
 
             {/* Billing Contact List & UPI Transaction Section */}
             <div className="pt-4 border-t border-slate-200/70 dark:border-white/10 grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1488,10 +1640,10 @@ export const SettingsPage = () => {
                         <span>Copy</span>
                       </button>
                       <a
-                        href={`upi://pay?pa=${billingStatus?.payment_contact?.upi_id || 'finaios@upi'}&pn=FinAIOS&am=${selectedCompareTier === 'gold' ? '1299' : '499'}&cu=INR`}
+                        href={`upi://pay?pa=${billingStatus?.payment_contact?.upi_id || 'finaios@upi'}&pn=FinAIOS&am=${selectedCompareTier === 'gold' ? (billingCycle === 'yearly' ? '12990' : '1299') : (billingCycle === 'yearly' ? '4990' : '499')}&cu=INR`}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500"
                       >
-                        Pay ₹{selectedCompareTier === 'gold' ? '1,299' : '499'}
+                        Pay {selectedCompareTier === 'gold' ? (billingCycle === 'yearly' ? '₹12,990' : '₹1,299') : (billingCycle === 'yearly' ? '₹4,990' : '₹499')}
                       </a>
                     </div>
                   </div>
@@ -1613,7 +1765,7 @@ export const SettingsPage = () => {
             <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
               {updateInfo?.update_available
                 ? `v${updateInfo.latest_version} Available`
-                : `v${updateInfo?.current_version || '1.1.4'} Latest`}
+                : `v${updateInfo?.current_version || '1.1.5'} Latest`}
             </Badge>
           </div>
 
@@ -1621,13 +1773,13 @@ export const SettingsPage = () => {
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
               <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
-                v{updateInfo?.current_version || '1.1.4'}
+                v{updateInfo?.current_version || '1.1.5'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
               <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
-                v{updateInfo?.latest_version || '1.1.4'}
+                v{updateInfo?.latest_version || '1.1.5'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">

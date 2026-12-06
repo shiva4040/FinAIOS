@@ -36,14 +36,19 @@ import {
   Volume2,
   VolumeX,
   Lock,
+  Menu,
+  MoreVertical,
+  History,
+  Crown,
+  Search,
 } from 'lucide-react';
 
 export const AIAssistantPage = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { t } = useTheme();
-  const { currency } = useFinance();
+  const { t, language } = useTheme();
+  const { currency, userSettings, fetchTransactions, fetchFinancialSummary, fetchNotifications } = useFinance();
   const { showToast } = useToast();
 
   const isGuestAccount =
@@ -74,17 +79,25 @@ export const AIAssistantPage = () => {
   // Voice Input & Speech Playback
   const [isRecording, setIsRecording] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState(''); // '' | 'listening' | 'transcribing'
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
+
+  // History Drawer (3-line toggle) & 3-dot per-conversation action menu
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
+  const [openMenuConvId, setOpenMenuConvId] = useState(null);
 
   const chatContainerRef = useRef(null);
   const chatBottomRef = useRef(null);
   const isAtBottomRef = useRef(true);
+  const hasInitializedConvRef = useRef(false);
+  const voiceTimerRef = useRef(null);
   const recognitionRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const mediaStreamRef = useRef(null);
 
-  // Load conversations on mount (only for non-guest signed-in accounts)
+  // Load conversations on mount cleanly WITHOUT snapping back when New Chat resets activeConvId to null
   const loadConversations = useCallback(async () => {
     if (!apiClient.getToken() || isGuestAccount) {
       return;
@@ -92,13 +105,14 @@ export const AIAssistantPage = () => {
     try {
       const convList = await assistantApi.getConversations(30);
       setConversations(convList);
-      if (convList.length > 0 && !activeConvId) {
+      if (convList.length > 0 && !hasInitializedConvRef.current) {
+        hasInitializedConvRef.current = true;
         setActiveConvId(convList[0].id);
       }
     } catch (err) {
       console.error('Failed to load conversations:', err);
     }
-  }, [activeConvId, isGuestAccount]);
+  }, [isGuestAccount]);
 
   useEffect(() => {
     loadConversations();
@@ -209,7 +223,16 @@ export const AIAssistantPage = () => {
 
       // If this was a new conversation, update active ID and refresh conversation list
       if (!activeConvId || response.conversation_id !== activeConvId) {
+        hasInitializedConvRef.current = true;
         setActiveConvId(response.conversation_id);
+      }
+
+      if (response.tools_called?.some((tc) => tc.tool === 'record_transaction' && tc.result?.recorded)) {
+        Promise.allSettled([
+          fetchTransactions?.(),
+          fetchFinancialSummary?.(),
+          fetchNotifications?.(),
+        ]);
       }
 
       if (typeof response.free_tokens_remaining === 'number') {
@@ -259,10 +282,13 @@ export const AIAssistantPage = () => {
   };
 
   const handleCreateNewConversation = () => {
+    hasInitializedConvRef.current = true;
     setActiveConvId(null);
     setMessages([]);
     setErrorState(null);
     setInputMessage('');
+    setOpenMenuConvId(null);
+    setShowHistoryDrawer(false);
   };
 
   const handleStartRename = (conv) => {
@@ -312,6 +338,7 @@ export const AIAssistantPage = () => {
 
   useEffect(() => {
     return () => {
+      if (voiceTimerRef.current) clearInterval(voiceTimerRef.current);
       try {
         recognitionRef.current?.stop?.();
       } catch {}
@@ -326,6 +353,27 @@ export const AIAssistantPage = () => {
       } catch {}
     };
   }, []);
+
+  const stopVoiceTimer = () => {
+    if (voiceTimerRef.current) {
+      clearInterval(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    setVoiceSeconds(0);
+  };
+
+  const startVoiceTimer = () => {
+    stopVoiceTimer();
+    voiceTimerRef.current = setInterval(() => {
+      setVoiceSeconds((s) => s + 1);
+    }, 1000);
+  };
+
+  const formatTimer = (sec) => {
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  };
 
   const handleSpeakMessage = (msgId, content) => {
     if (typeof window === 'undefined' || !window.speechSynthesis) {
@@ -351,6 +399,7 @@ export const AIAssistantPage = () => {
   };
 
   const stopVoiceCapture = () => {
+    stopVoiceTimer();
     try {
       recognitionRef.current?.stop?.();
     } catch {}
@@ -362,6 +411,17 @@ export const AIAssistantPage = () => {
       setIsRecording(false);
       setVoiceStatus('');
     }
+  };
+
+  const pickAudioMimeType = () => {
+    if (typeof MediaRecorder === 'undefined') return '';
+    const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/ogg'];
+    for (const mime of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(mime)) return mime;
+      } catch {}
+    }
+    return '';
   };
 
   const startAudioRecorderFallback = async () => {
@@ -376,7 +436,7 @@ export const AIAssistantPage = () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      const mimeType = pickAudioMimeType();
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       mediaRecorderRef.current = recorder;
       audioChunksRef.current = [];
@@ -384,6 +444,7 @@ export const AIAssistantPage = () => {
         if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
       recorder.onstop = async () => {
+        stopVoiceTimer();
         stream.getTracks().forEach((t) => t.stop());
         mediaStreamRef.current = null;
         setIsRecording(false);
@@ -392,7 +453,17 @@ export const AIAssistantPage = () => {
           setVoiceStatus('');
           return;
         }
-        const audioBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+        const resolvedMime = recorder.mimeType || mimeType || 'audio/webm';
+        const audioBlob = new Blob(chunks, { type: resolvedMime });
+        if (audioBlob.size < 128) {
+          setVoiceStatus('');
+          showToast({
+            title: 'No Speech Captured',
+            message: 'Speak a little closer to your microphone and try again.',
+            type: 'info',
+          });
+          return;
+        }
         setVoiceStatus('transcribing');
         setIsSubmitting(true);
         try {
@@ -417,6 +488,7 @@ export const AIAssistantPage = () => {
             setLastTurnTokens(response.tokens_used_this_turn);
           }
           if (!activeConvId || response.conversation_id !== activeConvId) {
+            hasInitializedConvRef.current = true;
             setActiveConvId(response.conversation_id);
           }
           if (typeof response.free_tokens_remaining === 'number') {
@@ -427,6 +499,13 @@ export const AIAssistantPage = () => {
               free_tokens_remaining: response.free_tokens_remaining,
               trial_exhausted: Boolean(response.trial_exhausted),
             }));
+          }
+          if (response.tools_called?.some((tc) => tc.tool === 'record_transaction' && tc.result?.recorded)) {
+            Promise.allSettled([
+              fetchTransactions?.(),
+              fetchFinancialSummary?.(),
+              fetchNotifications?.(),
+            ]);
           }
           await loadConversations();
         } catch (err) {
@@ -440,10 +519,12 @@ export const AIAssistantPage = () => {
           setVoiceStatus('');
         }
       };
-      recorder.start();
+      recorder.start(250);
       setIsRecording(true);
       setVoiceStatus('listening');
+      startVoiceTimer();
     } catch (err) {
+      stopVoiceTimer();
       setIsRecording(false);
       setVoiceStatus('');
       showToast({
@@ -469,16 +550,18 @@ export const AIAssistantPage = () => {
     }
 
     let finalTranscript = '';
+    let handedOffToRecorder = false;
     try {
       const recognition = new SpeechRecognitionCtor();
       recognitionRef.current = recognition;
       recognition.continuous = false;
       recognition.interimResults = true;
-      recognition.lang = navigator.language || 'en-IN';
+      recognition.lang = language === 'hi' ? 'hi-IN' : (navigator.language || 'en-IN');
 
       recognition.onstart = () => {
         setIsRecording(true);
         setVoiceStatus('listening');
+        startVoiceTimer();
       };
       recognition.onresult = (event) => {
         let interim = '';
@@ -494,19 +577,25 @@ export const AIAssistantPage = () => {
         if (merged) setInputMessage(merged);
       };
       recognition.onerror = async (event) => {
+        stopVoiceTimer();
         setIsRecording(false);
         setVoiceStatus('');
-        if (event.error === 'network' || event.error === 'service-not-allowed') {
+        if (['network', 'service-not-allowed', 'language-not-supported', 'audio-capture'].includes(event.error)) {
+          handedOffToRecorder = true;
           await startAudioRecorderFallback();
         } else if (event.error !== 'aborted' && event.error !== 'no-speech') {
           showToast({
             title: 'Voice Input Notice',
-            message: `Speech error (${event.error}). Trying audio upload or type your question.`,
+            message: `Speech error (${event.error}). Starting audio recorder instead...`,
             type: 'info',
           });
+          handedOffToRecorder = true;
+          await startAudioRecorderFallback();
         }
       };
       recognition.onend = () => {
+        if (handedOffToRecorder) return;
+        stopVoiceTimer();
         setIsRecording(false);
         setVoiceStatus('');
         const spoken = finalTranscript.trim();
@@ -570,22 +659,173 @@ export const AIAssistantPage = () => {
     );
   }
 
+  const filteredConversations = conversations.filter((conv) => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return true;
+    return (conv.title || 'Untitled Chat').toLowerCase().includes(q);
+  });
+
+  const activeTier = (aiConfig?.plan_tier || userSettings?.plan_tier || 'basic').toLowerCase();
+  const tierVisual =
+    activeTier === 'gold'
+      ? {
+          label: 'Gold',
+          pillClass:
+            'bg-gradient-to-r from-amber-500/20 to-yellow-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40',
+          barClass: 'bg-gradient-to-r from-amber-500 to-yellow-400',
+          cap: 'Voice + Chat Auto-Ledger Active',
+        }
+      : activeTier === 'pro'
+        ? {
+            label: 'Silver',
+            pillClass:
+              'bg-gradient-to-r from-indigo-500/20 to-violet-500/20 text-indigo-800 dark:text-indigo-300 border-indigo-500/40',
+            barClass: 'bg-gradient-to-r from-indigo-500 to-violet-500',
+            cap: 'Chat Auto-Ledger Active',
+          }
+        : {
+            label: 'Starter Free',
+            pillClass:
+              'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-white/15',
+            barClass: 'bg-indigo-500',
+            cap: 'Read-Only Q&A Trial',
+          };
+
+  const renderConversationRow = (conv) => {
+    const isActive = conv.id === activeConvId;
+    const isEditing = conv.id === editingConvId;
+    const isMenuOpen = conv.id === openMenuConvId;
+
+    return (
+      <div
+        key={conv.id}
+        onClick={() => {
+          if (isEditing) return;
+          hasInitializedConvRef.current = true;
+          setActiveConvId(conv.id);
+          setOpenMenuConvId(null);
+          setShowHistoryDrawer(false);
+        }}
+        className={`group relative flex items-center justify-between p-2.5 rounded-xl text-xs transition-all cursor-pointer ${
+          isActive
+            ? 'bg-indigo-50 dark:bg-indigo-600/20 text-indigo-700 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-500/40 shadow-sm'
+            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/50 border border-transparent'
+        }`}
+      >
+        {isEditing ? (
+          <div className="flex items-center gap-1.5 w-full" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="text"
+              value={editTitleInput}
+              onChange={(e) => setEditTitleInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSaveRename(conv.id);
+                if (e.key === 'Escape') setEditingConvId(null);
+              }}
+              className="w-full bg-white dark:bg-slate-900 border border-indigo-500/60 rounded px-2 py-1 text-slate-900 dark:text-slate-100 text-xs focus:outline-none"
+              autoFocus
+            />
+            <button
+              type="button"
+              onClick={() => handleSaveRename(conv.id)}
+              className="p-1 hover:text-emerald-500 text-slate-500"
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingConvId(null)}
+              className="p-1 hover:text-rose-500 text-slate-500"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex-1 min-w-0 pr-2">
+              <p className="font-medium truncate">{conv.title || 'Untitled Chat'}</p>
+              <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                {new Date(conv.created_at).toLocaleDateString()}
+              </p>
+            </div>
+
+            <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setOpenMenuConvId((prev) => (prev === conv.id ? null : conv.id))}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors"
+                title="Chat options"
+                aria-label="Chat options"
+              >
+                <MoreVertical className="w-3.5 h-3.5" />
+              </button>
+
+              {isMenuOpen && (
+                <div className="absolute right-0 top-7 w-32 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 shadow-xl p-1 z-40 animate-fade-in">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleStartRename(conv);
+                      setOpenMenuConvId(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-white/10"
+                  >
+                    <Edit2 className="w-3 h-3 text-indigo-500" />
+                    <span>Rename</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeletingConvId(conv.id);
+                      setOpenMenuConvId(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="h-[calc(100dvh-7.5rem)] sm:h-[calc(100dvh-8.5rem)] lg:h-[calc(100dvh-9.5rem)] min-h-[520px] flex flex-col gap-3 animate-fade-in">
       {/* Top Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="p-2 sm:p-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400">
-            <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setShowHistoryDrawer((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 transition-colors shrink-0"
+            title="Toggle Chat History Drawer"
+            aria-label="Toggle Chat History"
+          >
+            <Menu className="w-4 h-4" />
+            <span className="hidden sm:inline text-xs font-semibold">History</span>
+            {conversations.length > 0 && (
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                {conversations.length}
+              </span>
+            )}
+          </button>
+
+          <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400">
+            <Sparkles className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans flex items-center gap-2">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans flex flex-wrap items-center gap-2">
               {t('copilotTitle')}
-              <Badge variant="purple" size="sm">
-                Live DB
-              </Badge>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Live User{user?.name ? ` • ${user.name.split(' ')[0]}` : ''}
+              </span>
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {t('copilotSubtitle')}
             </p>
           </div>
@@ -613,49 +853,65 @@ export const AIAssistantPage = () => {
         </div>
       </div>
 
-      {/* Clear Live Token Consumption Bar */}
-      {aiConfig && aiConfig.source !== 'user' && (
-        <div className="px-4 py-2.5 rounded-xl glass-panel border border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
-          <div className="flex items-center gap-3 flex-1 min-w-[200px]">
-            <span className="font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
-              {t('liveTokenMeter')} ({aiConfig.plan_label || 'Starter Free'})
-            </span>
-            <div className="flex-1 max-w-xs h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  aiConfig.trial_exhausted ? 'bg-rose-500' : 'bg-indigo-500'
-                }`}
-                style={{
-                  width: `${Math.min(
-                    100,
-                    Math.max(
-                      0,
-                      ((aiConfig.free_tokens_remaining ?? 0) /
-                        Math.max(1, aiConfig.free_tokens_limit ?? 10000)) *
-                        100
-                    )
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
-            {lastTurnTokens > 0 && (
-              <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/25">
-                Last reply: -{lastTurnTokens.toLocaleString()} {t('tokensUsedTurn')}
-              </span>
-            )}
-            <span className="text-slate-600 dark:text-slate-300 font-semibold">
-              {(aiConfig.free_tokens_used ?? 0).toLocaleString()} used •{' '}
-              {(aiConfig.free_tokens_remaining ?? 0).toLocaleString()} /{' '}
-              {(aiConfig.free_tokens_limit ?? 10000).toLocaleString()} {t('tokensRemaining')}
-            </span>
+      {/* Polished Workspace Plan Tier & Live Token Status Bar */}
+      {aiConfig && (
+        <div className="px-4 py-2.5 rounded-2xl glass-panel border border-slate-200/80 dark:border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[220px]">
             <Link
               to="/settings/plans"
-              className="text-indigo-600 dark:text-indigo-400 font-sans font-semibold hover:underline"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-transform hover:scale-[1.02] ${tierVisual.pillClass}`}
             >
-              Silver / Gold →
+              <Crown className="w-3.5 h-3.5" />
+              <span>{tierVisual.label}</span>
+            </Link>
+
+            <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              {aiConfig.source === 'user'
+                ? `BYOK Active (${aiConfig.provider?.toUpperCase()} • ${aiConfig.model || 'Auto'})`
+                : tierVisual.cap}
+            </span>
+
+            {aiConfig.source !== 'user' && (
+              <div className="flex items-center gap-2 flex-1 min-w-[140px] max-w-xs">
+                <div className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      aiConfig.trial_exhausted ? 'bg-rose-500' : tierVisual.barClass
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          ((aiConfig.free_tokens_remaining ?? 0) /
+                            Math.max(1, aiConfig.free_tokens_limit ?? 10000)) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px]">
+            {lastTurnTokens > 0 && (
+              <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/25">
+                -{lastTurnTokens.toLocaleString()} {t('tokensUsedTurn')}
+              </span>
+            )}
+            {aiConfig.source !== 'user' && (
+              <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                {(aiConfig.free_tokens_remaining ?? 0).toLocaleString()} /{' '}
+                {(aiConfig.free_tokens_limit ?? 10000).toLocaleString()} {t('tokensRemaining')}
+              </span>
+            )}
+            <Link
+              to="/settings/plans"
+              className="px-2.5 py-1 rounded-lg font-sans text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm transition-colors"
+            >
+              {activeTier === 'gold' ? 'Gold Unlocked ✓' : 'Silver / Gold Plans →'}
             </Link>
           </div>
         </div>
@@ -670,13 +926,55 @@ export const AIAssistantPage = () => {
         </GlassCard>
       )}
 
-      {/* Main Chat Layout: Sidebar + Chat Window */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 flex-1 min-h-0">
-        {/* Left Drawer: Conversations List (Hidden on small mobile when chatting) */}
-        <GlassCard className="hidden lg:flex flex-col p-3.5 space-y-3 overflow-hidden">
-          <div className="flex items-center justify-between px-2 pt-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <MessageSquare className="w-3.5 h-3.5" />
+      {/* Main Chat Layout: History Sidebar + Active Chat Window */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 flex-1 min-h-0 relative">
+        {/* Mobile / Toggled History Slide-over Drawer */}
+        {showHistoryDrawer && (
+          <div className="lg:hidden fixed inset-0 z-50 flex">
+            <div
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              onClick={() => setShowHistoryDrawer(false)}
+            />
+            <div className="relative w-72 max-w-[85vw] h-full bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-white/10 p-4 flex flex-col gap-3 z-10 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <History className="w-4 h-4 text-indigo-500" />
+                  Chat History ({conversations.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowHistoryDrawer(false)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search past chats..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg glass-input text-xs text-slate-800 dark:text-slate-100"
+                />
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+                {filteredConversations.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-500">No conversations found.</div>
+                ) : (
+                  filteredConversations.map(renderConversationRow)
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Desktop Left Drawer: Conversations List */}
+        <GlassCard className={`${showHistoryDrawer ? 'hidden' : 'hidden lg:flex'} flex-col p-3.5 space-y-3 overflow-hidden`}>
+          <div className="flex items-center justify-between px-1 pt-0.5">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+              <History className="w-3.5 h-3.5 text-indigo-500" />
               Chat History
             </h3>
             <span className="text-[11px] font-mono text-slate-500">
@@ -684,94 +982,30 @@ export const AIAssistantPage = () => {
             </span>
           </div>
 
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+            <input
+              type="text"
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+              placeholder="Search chats..."
+              className="w-full pl-8 pr-2.5 py-1.5 rounded-lg glass-input text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
+            />
+          </div>
+
           <div className="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
-            {conversations.length === 0 ? (
+            {filteredConversations.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500">
                 No past conversations.
               </div>
             ) : (
-              conversations.map((conv) => {
-                const isActive = conv.id === activeConvId;
-                const isEditing = conv.id === editingConvId;
-
-                return (
-                  <div
-                    key={conv.id}
-                    onClick={() => !isEditing && setActiveConvId(conv.id)}
-                    className={`group relative flex items-center justify-between p-2.5 rounded-xl text-xs transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border border-transparent'
-                    }`}
-                  >
-                    {isEditing ? (
-                      <div className="flex items-center gap-1.5 w-full" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="text"
-                          value={editTitleInput}
-                          onChange={(e) => setEditTitleInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleSaveRename(conv.id);
-                            if (e.key === 'Escape') setEditingConvId(null);
-                          }}
-                          className="w-full bg-slate-900 border border-indigo-500/50 rounded px-2 py-1 text-slate-100 text-xs focus:outline-none"
-                          autoFocus
-                        />
-                        <button
-                          onClick={() => handleSaveRename(conv.id)}
-                          className="p-1 hover:text-emerald-400 text-slate-400"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => setEditingConvId(null)}
-                          className="p-1 hover:text-rose-400 text-slate-400"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="flex-1 min-w-0 pr-2">
-                          <p className="font-medium truncate">{conv.title || 'Untitled Chat'}</p>
-                          <p className="text-[10px] text-slate-500 mt-0.5">
-                            {new Date(conv.created_at).toLocaleDateString()}
-                          </p>
-                        </div>
-
-                        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity shrink-0">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleStartRename(conv);
-                            }}
-                            className="p-1 hover:text-indigo-300 text-slate-500"
-                            title="Rename chat"
-                          >
-                            <Edit2 className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeletingConvId(conv.id);
-                            }}
-                            className="p-1 hover:text-rose-400 text-slate-500"
-                            title="Delete chat"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })
+              filteredConversations.map(renderConversationRow)
             )}
           </div>
         </GlassCard>
 
         {/* Right Pane: Active Chat Window */}
-        <GlassCard className="lg:col-span-3 flex flex-col p-0 overflow-hidden relative border border-slate-200/80 dark:border-white/10">
+        <GlassCard className={`${showHistoryDrawer ? 'lg:col-span-4' : 'lg:col-span-3'} flex flex-col p-0 overflow-hidden relative border border-slate-200/80 dark:border-white/10`}>
           {/* Messages Container */}
           <div
             ref={chatContainerRef}
@@ -964,8 +1198,8 @@ export const AIAssistantPage = () => {
                 <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
                 <span>
                   {voiceStatus === 'listening'
-                    ? 'Listening... speak naturally (click stop when done)'
-                    : 'Transcribing and analyzing your voice with Gemini...'}
+                    ? `Listening (${formatTimer(voiceSeconds)}) — speak naturally, tap stop to send`
+                    : 'Transcribing your voice and updating FinAIOS...'}
                 </span>
               </div>
             )}

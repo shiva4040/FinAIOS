@@ -1,11 +1,20 @@
 package `in`.finaios.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -14,8 +23,10 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -24,6 +35,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var httpServer: LocalHttpServer
     private lateinit var webView: WebView
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingPermissionRequest: PermissionRequest? = null
+
+    private val audioPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val req = pendingPermissionRequest
+        pendingPermissionRequest = null
+        if (req != null) {
+            if (granted) req.grant(req.resources) else req.deny()
+        }
+    }
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -37,6 +59,43 @@ class MainActivity : AppCompatActivity() {
             cb.onReceiveValue(if (uri != null) arrayOf(uri) else emptyArray())
         } else {
             cb.onReceiveValue(emptyArray())
+        }
+    }
+
+    inner class NativeDownloadBridge {
+        @JavascriptInterface
+        fun saveDownloadFile(base64Data: String, filename: String, mimeType: String): String {
+            return try {
+                val safeName = File(filename.ifBlank { "finaios_export.dat" }).name
+                    .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val rawBytes = Base64.decode(base64Data, Base64.DEFAULT)
+                val resolvedMime = mimeType.ifBlank { "application/octet-stream" }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, resolvedMime)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/FinAIOS")
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return ""
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(rawBytes)
+                    }
+                    "Downloads/FinAIOS/$safeName"
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dlDir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "FinAIOS"
+                    ).apply { mkdirs() }
+                    val target = File(dlDir, safeName)
+                    target.writeBytes(rawBytes)
+                    target.absolutePath
+                }
+            } catch (_: Exception) {
+                ""
+            }
         }
     }
 
@@ -56,13 +115,50 @@ class MainActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
+            mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             useWideViewPort = true
             loadWithOverviewMode = true
         }
+        webView.addJavascriptInterface(NativeDownloadBridge(), "FinaiosNative")
         syncSystemThemeWithWebView()
 
+        webView.setDownloadListener { url, _, _, mimeType, _ ->
+            if (url != null && url.startsWith("http://127.0.0.1")) {
+                Thread {
+                    try {
+                        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                        val data = conn.inputStream.readBytes()
+                        val b64 = Base64.encodeToString(data, Base64.NO_WRAP)
+                        NativeDownloadBridge().saveDownloadFile(
+                            b64,
+                            "finaios_export_${System.currentTimeMillis()}.dat",
+                            mimeType ?: "application/octet-stream",
+                        )
+                    } catch (_: Exception) {
+                    }
+                }.start()
+            }
+        }
+
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                runOnUiThread {
+                    val needsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                    if (needsAudio && ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.RECORD_AUDIO
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        pendingPermissionRequest = request
+                        audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    } else {
+                        request.grant(request.resources)
+                    }
+                }
+            }
+
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
@@ -104,7 +200,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        webView.loadUrl("http://127.0.0.1:$port/login?desktop=1")
+        webView.loadUrl("http://127.0.0.1:$port/login")
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

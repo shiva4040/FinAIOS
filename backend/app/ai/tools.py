@@ -15,6 +15,10 @@ from app.repositories.invoice_repo import InvoiceRepository
 from app.repositories.customer_repo import CustomerRepository
 from app.repositories.vendor_repo import VendorRepository
 from app.repositories.payment_repo import PaymentRepository
+from app.repositories.category_repo import CategoryRepository
+from app.repositories.preference_repo import PreferenceRepository
+from app.services.transaction_service import TransactionService
+from app.schemas.transaction import TransactionCreate
 from app.utils.money import (
     money_decimal,
     calculate_net_cashflow,
@@ -224,19 +228,42 @@ FINANCIAL_TOOLS_SCHEMA = [
                 }
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "record_transaction",
+            "description": "Records a new income or expense entry into the user's live ledger when requested via text or voice (requires Silver or Gold plan).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "type": {"type": "string", "enum": ["income", "expense"], "description": "Transaction direction"},
+                    "amount": {"type": "number", "description": "Positive numeric amount"},
+                    "description": {"type": "string", "description": "Short clear description of the income or expense"},
+                    "category_name": {"type": "string", "description": "Best matching category name (e.g. Food, Travel, Consulting, Sales)"},
+                    "transaction_date": {"type": "string", "description": "YYYY-MM-DD, defaults to today"},
+                    "payment_method": {"type": "string", "default": "upi"},
+                    "currency": {"type": "string", "default": "INR"}
+                },
+                "required": ["type", "amount", "description"]
+            }
+        }
     }
 ]
 
 
 class FinancialToolExecutor:
-    def __init__(self, session: AsyncSession, user_id: str):
+    def __init__(self, session: AsyncSession, user_id: str, input_channel: str = "text"):
         self.session = session
         self.user_id = user_id
+        self.input_channel = input_channel
         self.tx_repo = TransactionRepository(session)
         self.inv_repo = InvoiceRepository(session)
         self.cust_repo = CustomerRepository(session)
         self.vend_repo = VendorRepository(session)
         self.pay_repo = PaymentRepository(session)
+        self.cat_repo = CategoryRepository(session)
+        self.pref_repo = PreferenceRepository(session)
 
     async def execute_tool(self, tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -521,6 +548,84 @@ class FinancialToolExecutor:
                 "previous_amount": str(prev_tot),
                 "formatted_previous": format_currency_inr(prev_tot),
                 "percentage_change": str(pct) + "%"
+            }
+
+        elif tool_name == "record_transaction":
+            pref = await self.pref_repo.get_by_user_id(self.user_id)
+            tier = (getattr(pref, "plan_tier", None) or "basic").lower()
+            if tier == "basic":
+                return {
+                    "recorded": False,
+                    "requires_upgrade": True,
+                    "required_tier": "Silver or Gold",
+                    "error": (
+                        "AI Auto-Bookkeeping is locked on Starter Free. "
+                        "Upgrade to Silver (text auto-entry) or Gold (full hands-free voice-to-ledger) in Settings -> Plans."
+                    ),
+                }
+            if self.input_channel == "voice" and tier != "gold":
+                return {
+                    "recorded": False,
+                    "requires_upgrade": True,
+                    "required_tier": "Gold",
+                    "error": (
+                        "Hands-free Voice-to-Ledger booking is a Gold exclusive feature. "
+                        "Silver supports typed AI ledger booking, or upgrade to Gold for speak-to-add automation."
+                    ),
+                }
+
+            tx_type = "income" if str(args.get("type", "expense")).lower() == "income" else "expense"
+            try:
+                amt = money_decimal(args.get("amount", 0))
+            except Exception:
+                amt = Decimal("0.00")
+            if amt <= Decimal("0.00"):
+                return {"recorded": False, "error": "Amount must be greater than zero."}
+
+            desc_text = str(args.get("description") or f"AI {tx_type.capitalize()} Entry").strip()[:240]
+            tx_date = parse_d(args.get("transaction_date")) or date.today()
+            method_raw = str(args.get("payment_method") or "upi").strip().lower()
+            if method_raw not in {"bank_transfer", "card", "corporate_card", "upi", "cash", "stripe", "wire_transfer", "cheque", "other"}:
+                method_raw = "upi"
+
+            cats = await self.cat_repo.list_for_user(self.user_id, category_type=tx_type)
+            wanted_cat = str(args.get("category_name") or "").strip().lower()
+            chosen_cat = None
+            if wanted_cat and cats:
+                for c in cats:
+                    if wanted_cat in c.name.lower() or c.name.lower() in wanted_cat:
+                        chosen_cat = c
+                        break
+            if not chosen_cat and cats:
+                chosen_cat = cats[0]
+
+            tx_service = TransactionService(self.session)
+            created = await tx_service.create_transaction(
+                user_id=self.user_id,
+                data=TransactionCreate(
+                    type=tx_type,
+                    amount=amt,
+                    currency=currency,
+                    description=desc_text,
+                    transaction_date=tx_date,
+                    payment_method=method_raw,
+                    category_id=chosen_cat.id if chosen_cat else None,
+                    notes=f"Recorded automatically via FinAIOS Copilot ({self.input_channel})",
+                ),
+            )
+            inc = await self.tx_repo.get_total_sum(self.user_id, "income", None, None, currency)
+            exp = await self.tx_repo.get_total_sum(self.user_id, "expense", None, None, currency)
+            bal = inc - exp
+            return {
+                "recorded": True,
+                "transaction_id": created.id,
+                "type": tx_type,
+                "amount": str(created.amount),
+                "formatted_amount": format_currency_inr(created.amount),
+                "description": created.description,
+                "category": chosen_cat.name if chosen_cat else "General",
+                "date": str(created.transaction_date),
+                "formatted_new_balance": format_currency_inr(bal),
             }
 
         return {"error": f"Unknown tool: {tool_name}"}

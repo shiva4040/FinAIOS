@@ -9,7 +9,7 @@ import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { AIInsightCard } from '../components/common/AIInsightCard';
 import { AddTransactionModal } from '../components/modals/AddTransactionModal';
-import { formatCurrency, formatDate, formatPercentage } from '../utils/formatters';
+import { formatCurrency, formatDate, formatPercentage, formatCompactAxis } from '../utils/formatters';
 import {
   Wallet,
   TrendingUp,
@@ -91,16 +91,16 @@ export const DashboardPage = () => {
   const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
       return (
-        <div className="glass-panel p-3 rounded-xl border border-white/10 shadow-xl text-xs">
-          <p className="font-semibold text-slate-200 mb-1">{label}</p>
+        <div className="bg-white/95 dark:bg-slate-900/95 p-3 rounded-xl border border-slate-200 dark:border-white/15 shadow-xl text-xs">
+          <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">{label}</p>
           {payload.map((entry, index) => (
             <div key={`item-${index}`} className="flex items-center gap-2 py-0.5">
               <span
                 className="w-2.5 h-2.5 rounded-full"
                 style={{ backgroundColor: entry.color }}
               />
-              <span className="text-slate-400 capitalize">{entry.name}:</span>
-              <span className="font-mono font-medium text-slate-100">
+              <span className="text-slate-600 dark:text-slate-400 capitalize">{entry.name}:</span>
+              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                 {formatCurrency(entry.value, currency)}
               </span>
             </div>
@@ -247,7 +247,7 @@ export const DashboardPage = () => {
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
+                  tickFormatter={(val) => formatCompactAxis(val, currencySym)}
                 />
                 <Tooltip content={<CustomTooltip />} />
                 <Area
@@ -255,7 +255,9 @@ export const DashboardPage = () => {
                   dataKey="income"
                   name="Income"
                   stroke="#10B981"
-                  strokeWidth={2}
+                  strokeWidth={2.5}
+                  dot={{ r: 3, fill: '#10B981', strokeWidth: 0 }}
+                  activeDot={{ r: 5 }}
                   fillOpacity={1}
                   fill="url(#incomeGrad)"
                 />
@@ -264,7 +266,9 @@ export const DashboardPage = () => {
                   dataKey="expenses"
                   name="Expenses"
                   stroke="#F43F5E"
-                  strokeWidth={2}
+                  strokeWidth={2.5}
+                  dot={{ r: 3, fill: '#F43F5E', strokeWidth: 0 }}
+                  activeDot={{ r: 5 }}
                   fillOpacity={1}
                   fill="url(#expenseGrad)"
                 />
@@ -431,7 +435,7 @@ export const DashboardPage = () => {
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
+                  tickFormatter={(val) => formatCompactAxis(val, currencySym)}
                 />
                 <Tooltip content={<CustomTooltip />} />
                 <Bar

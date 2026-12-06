@@ -14,6 +14,8 @@ class UserResponse(UserBase):
     id: str
     is_active: bool
     is_verified: bool
+    auth_provider: str = "email"
+    last_login_at: Optional[datetime] = None
     avatar_url: Optional[str] = None
     upi_id: Optional[str] = None
     phone: Optional[str] = None

@@ -5,6 +5,7 @@ Bundles FastAPI backend + Alembic migrations + built React frontend (dist/),
 stores encrypted workspace data cleanly in ~/.finai/, and launches a zero-terminal
 native desktop application window powered by the OS webview runtime.
 """
+import base64
 import json
 import os
 import platform
@@ -238,7 +239,7 @@ def _open_fallback_window(url: str) -> None:
 
 DEFAULT_WINDOW_PREFS = {
     "launch_mode": "fullscreen",
-    "frameless": True,
+    "frameless": False,
     "ui_skin": "auto",
     "density": "comfortable",
 }
@@ -397,8 +398,8 @@ class DesktopBridge:
             return fetch_latest_release(force=bool(force))
         except Exception as exc:
             return {
-                "current_version": "1.1.4",
-                "latest_version": "1.1.4",
+                "current_version": "1.1.5",
+                "latest_version": "1.1.5",
                 "update_available": False,
                 "checked_offline": True,
                 "error": str(exc),
@@ -413,7 +414,7 @@ class DesktopBridge:
             if not info.get("update_available") or not info.get("download_url"):
                 return {
                     "started": False,
-                    "target_version": info.get("latest_version", "1.1.4"),
+                    "target_version": info.get("latest_version", "1.1.5"),
                     "message": "FinAIOS is already up to date.",
                 }
             threading.Thread(
@@ -427,7 +428,37 @@ class DesktopBridge:
                 "message": f"Installing FinAIOS v{info['latest_version']} automatically...",
             }
         except Exception as exc:
-            return {"started": False, "target_version": "1.1.4", "message": str(exc)}
+            return {"started": False, "target_version": "1.1.5", "message": str(exc)}
+
+    def save_download_file(self, filename: str, base64_data: str) -> dict:
+        """Persist exported CSV, PDF, or DB backups directly into the user's OS Downloads folder."""
+        safe_name = Path(str(filename or "finaios_download.dat")).name.strip() or "finaios_download.dat"
+        downloads_dir = Path.home() / "Downloads"
+        if sys.platform.startswith("win"):
+            try:
+                import winreg
+
+                with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+                ) as key:
+                    raw_dl, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
+                    expanded = os.path.expandvars(str(raw_dl))
+                    if expanded:
+                        downloads_dir = Path(expanded)
+            except Exception:
+                pass
+        downloads_dir.mkdir(parents=True, exist_ok=True)
+        dest = downloads_dir / safe_name
+        counter = 1
+        stem = Path(safe_name).stem
+        suffix = Path(safe_name).suffix
+        while dest.exists():
+            dest = downloads_dir / f"{stem} ({counter}){suffix}"
+            counter += 1
+        raw_bytes = base64.b64decode(base64_data)
+        dest.write_bytes(raw_bytes)
+        return {"saved": True, "path": str(dest), "filename": dest.name}
 
 
 def main() -> None:
@@ -473,9 +504,10 @@ def main() -> None:
     _wait_until_server_ready(base_url, timeout=20.0)
 
     win_prefs = load_window_preferences(data_dir)
+    win_prefs["frameless"] = False
     bridge = DesktopBridge(data_dir, win_prefs)
     launch_mode = win_prefs.get("launch_mode", "fullscreen")
-    use_frameless = bool(win_prefs.get("frameless", True))
+    use_frameless = False
 
     launched_native = False
     try:

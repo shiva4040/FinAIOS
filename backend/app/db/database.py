@@ -25,6 +25,35 @@ AsyncSessionLocal = async_sessionmaker(
 )
 
 
+async def ensure_schema_ready() -> None:
+    """Create missing tables and backfill additive user tracking columns safely across SQLite and PostgreSQL."""
+    try:
+        from app.db.base import Base
+        import app.models  # noqa: F401
+
+        async with async_engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            dialect = conn.dialect.name
+            if dialect == "sqlite":
+                res = await conn.execute(text("PRAGMA table_info(users)"))
+                existing_cols = {row[1] for row in res.fetchall()}
+                statements = []
+                if "auth_provider" not in existing_cols:
+                    statements.append("ALTER TABLE users ADD COLUMN auth_provider VARCHAR(30) NOT NULL DEFAULT 'email'")
+                if "last_login_at" not in existing_cols:
+                    statements.append("ALTER TABLE users ADD COLUMN last_login_at DATETIME")
+                if "last_login_ip" not in existing_cols:
+                    statements.append("ALTER TABLE users ADD COLUMN last_login_ip VARCHAR(64)")
+                for stmt in statements:
+                    await conn.execute(text(stmt))
+            else:
+                await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(30) NOT NULL DEFAULT 'email'"))
+                await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ"))
+                await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_ip VARCHAR(64)"))
+    except Exception as e:
+        logger.warning(f"Schema readiness check warning: {str(e)}")
+
+
 async def check_db_connected() -> bool:
     """
     Checks if the database is reachable.

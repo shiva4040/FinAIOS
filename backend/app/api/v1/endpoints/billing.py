@@ -21,6 +21,7 @@ class PlanInfo(BaseModel):
     name: str
     badge: str
     price_monthly: str
+    price_yearly: str = ""
     price_secondary: str = ""
     tokens_limit: int
     description: str
@@ -84,70 +85,77 @@ def _build_plans_list() -> List[PlanInfo]:
             name="Starter Free",
             badge="Free Plan",
             price_monthly="₹0 / Free",
+            price_yearly="₹0 / year",
             price_secondary="$0 forever",
             tokens_limit=settings.FREE_TRIAL_TOKENS,
-            description="Logged-in core ledger, invoicing, and starter AI tokens.",
+            description="Core accounting ledger, invoicing, and read-only Copilot Q&A.",
             features=[
                 f"{settings.FREE_TRIAL_TOKENS:,} starter AI tokens (logged-in accounts)",
-                "Unlimited local transactions, customers & vendors",
-                "Standard invoices, CSV & PDF reports",
+                "Unlimited manual transactions, customers & vendors",
+                "Standard invoices, CSV & Audit PDF downloads",
                 "Bring Your Own Gemini / OpenAI API key anytime",
             ],
             not_included=[
-                "100,000+ Silver/Gold high-capacity AI token quota",
-                "Executive Intelligence & Margin Alerts Pack",
-                "Gold Tax Reserve Advisory Engine & Priority UPI Desk",
+                "AI Smart Auto-Bookkeeping (add entries via chat)",
+                "Hands-Free Voice-to-Ledger ('Speak to Add Income & Expenses')",
+                "Automated Tax Reserve Advisory & Multi-Device Cloud Sync",
             ],
         ),
         PlanInfo(
             id="pro",
             name="Silver",
-            badge="Popular",
+            badge="Smart Saver",
             price_monthly="₹499 / mo",
+            price_yearly="₹4,990 / yr",
             price_secondary="$6 / mo USD",
             tokens_limit=settings.PRO_TRIAL_TOKENS,
-            description="10x AI token capacity, voice dictation, and executive margin alerts.",
+            description="10x AI tokens, typed Chat-to-Ledger booking & Executive Margin Pack.",
             features=[
                 f"{settings.PRO_TRIAL_TOKENS:,} AI tokens per cycle (10x Starter)",
-                "Dual-Engine Voice Copilot & real-time token metering",
-                "Silver Executive Intelligence Pack (cashflow & unpaid summary)",
-                "Multi-period comparison charts & priority email/UPI support",
+                "AI Chat Auto-Bookkeeping (type expenses & income into chat)",
+                "Smart auto-category matching & real-time token metering",
+                "Executive Intelligence Pack (cashflow margin & unpaid alerts)",
+                "Portable Render Cloud backup export & email/UPI support",
             ],
             not_included=[
-                "1,000,000 AI tokens per cycle (exclusive to Gold)",
-                "Gold Tax Reserve Recommendation Engine",
-                "Dedicated direct account contact & early OS release previews",
+                "1,000,000 AI tokens per cycle (Gold Exclusive)",
+                "Hands-Free Voice-to-Ledger ('Talk in Hindi/English to Add Expenses')",
+                "Automated 25% Tax Reserve Advisory & Priority Multi-Device Sync",
             ],
-            highlighted=True,
+            highlighted=False,
         ),
         PlanInfo(
             id="gold",
             name="Gold",
-            badge="Best Value",
+            badge="Most Popular",
             price_monthly="₹1,299 / mo",
+            price_yearly="₹12,990 / yr",
             price_secondary="$15 / mo USD",
             tokens_limit=settings.GOLD_TRIAL_TOKENS,
-            description="Maximum 100x AI token power, Gold Tax Advisories, and priority SLA.",
+            description="Full Autonomous Voice-to-Ledger AI: speak naturally to add income & expenses.",
             features=[
                 f"{settings.GOLD_TRIAL_TOKENS:,} AI tokens per cycle (100x Starter)",
-                "Everything in Silver + Gold Priority Advisory Engine",
-                "Automated Recommended Tax Reserve % calculation",
-                "Dedicated direct billing contact, UPI fast-track & early OS releases",
+                "Hands-Free Voice-to-Ledger ('Speak in English/Hindi to auto-add entries')",
+                "Unlimited AI Chat & Voice Auto-Bookkeeping with auto-categorization",
+                "Automated 25% Tax Reserve Advisory & Quarterly Margin Forecast",
+                "Priority Render Cloud Sync across phone/desktop + Dedicated Contact SLA",
             ],
             not_included=[],
+            highlighted=True,
         ),
     ]
 
 
 def _build_comparison_rows() -> List[ComparisonRow]:
     return [
-        ComparisonRow(feature="AI Chatbot Token Allowance", basic="10,000 tokens", silver="100,000 tokens (10x)", gold="1,000,000 tokens (100x)"),
-        ComparisonRow(feature="Requires Logged-In Account (No Guest AI)", basic="Included", silver="Included", gold="Included"),
-        ComparisonRow(feature="Live Token Usage Per Chat Reply", basic="Included", silver="Included", gold="Included"),
-        ComparisonRow(feature="Voice Input & Read-Aloud Copilot", basic="Standard", silver="Priority Voice Engine", gold="Priority Voice + Max Context"),
-        ComparisonRow(feature="Executive Intelligence Pack", basic="Not Included", silver="Included (Cashflow Summary)", gold="Included + Priority Advisory"),
-        ComparisonRow(feature="Automated Tax Reserve % Engine", basic="Not Included", silver="Not Included (Gold Only)", gold="Included"),
-        ComparisonRow(feature="Direct Billing Contact & UPI Fast-Track", basic="Self-Service Docs", silver="Email & UPI Support", gold="Dedicated Priority Contact & Early OS Releases"),
+        ComparisonRow(feature="Monthly AI Copilot Token Allowance", basic="10,000", silver="100,000 (10x)", gold="1,000,000 (100x)"),
+        ComparisonRow(feature="Hands-Free Voice-to-Ledger (Speak to Add)", basic="—", silver="Dictate Q&A Only", gold="Full Auto-Add"),
+        ComparisonRow(feature="AI Text Chat Auto-Bookkeeping", basic="—", silver="Included (50/mo)", gold="Unlimited"),
+        ComparisonRow(feature="Hindi + English Natural Speech Understanding", basic="Standard", silver="Enhanced", gold="Priority Live Sync"),
+        ComparisonRow(feature="Executive Margin & Unpaid Watch Pack", basic="—", silver="Included", gold="Included + Forecast"),
+        ComparisonRow(feature="Automated Tax Reserve % Engine", basic="—", silver="—", gold="25% Live Advisory"),
+        ComparisonRow(feature="Cross-Device Render Cloud Restore", basic="Local Backup", silver="JSON Cloud Export", gold="Priority Live Cloud Sync"),
+        ComparisonRow(feature="Direct UPI Fast-Track & Priority Support", basic="Self-Service", silver="Email Support", gold="Priority 24/7 Desk"),
     ]
 
 

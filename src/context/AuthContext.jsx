@@ -72,6 +72,26 @@ export const AuthProvider = ({ children }) => {
     return res.user;
   };
 
+  const loginWithGoogle = async ({ idToken = null, accessToken = null, rememberMe = true }) => {
+    const res = await authApi.googleLogin({ idToken, accessToken, rememberMe });
+    if (!res?.tokens?.access_token) {
+      throw new Error('Google authentication failed: no access token returned');
+    }
+    apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token, rememberMe);
+    setUser(res.user);
+    setIsAuthenticated(true);
+    return res.user;
+  };
+
+  const completeOAuthTokens = async ({ accessToken, refreshToken, rememberMe = true }) => {
+    if (!accessToken) return null;
+    apiClient.setTokens(accessToken, refreshToken || null, rememberMe);
+    const me = await authApi.getMe();
+    setUser(me);
+    setIsAuthenticated(true);
+    return me;
+  };
+
   const signup = async ({ name, email, password }) => {
     if (!name || !email || !password) {
       throw new Error('All fields are required');
@@ -127,6 +147,8 @@ export const AuthProvider = ({ children }) => {
         isAuthenticated,
         isLoading,
         login,
+        loginWithGoogle,
+        completeOAuthTokens,
         signup,
         updateProfile,
         logout,

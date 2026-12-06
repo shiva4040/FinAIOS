@@ -75,7 +75,7 @@ async def voice_chat(
     if len(audio_bytes) > 10 * 1024 * 1024:
         raise BadRequestException("Voice clip exceeds 10 MB limit.")
 
-    assistant = FinancialAssistant(session=session, user_id=current_user.id)
+    assistant = FinancialAssistant(session=session, user_id=current_user.id, input_channel="voice")
     try:
         transcript = await assistant.transcribe_voice_audio(
             audio_bytes=audio_bytes,
@@ -229,13 +229,13 @@ async def test_ai_config(
         )
 
     candidate_key = pasted_key or decrypt_secret(pref.ai_api_key_encrypted)
-    client, provider, model, _, _ = FinancialAssistant.resolve_runtime_from_values(
+    client, provider, model, _, resolved_key = FinancialAssistant.resolve_runtime_from_values(
         raw_api_key=candidate_key,
         preferred_provider=req.provider or pref.ai_provider or "auto",
         custom_model=req.model or pref.ai_model,
         fallback_to_env=bool(pasted_key) or has_personal_key or (remaining > 0),
     )
-    if not client:
+    if not client or not resolved_key:
         return AIConfigTestResponse(
             ok=False,
             provider="local",
@@ -243,8 +243,54 @@ async def test_ai_config(
             detail="No API key provided or saved. Paste your Gemini or OpenAI key first.",
         )
 
+    if provider == "gemini":
+        import certifi
+        import httpx
+
+        candidates = FinancialAssistant.gemini_candidate_models(req.model or model)
+        last_err = "Unable to connect to Gemini API"
+        try:
+            async with httpx.AsyncClient(timeout=18.0, verify=certifi.where()) as http_client:
+                for cand in candidates:
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand}:generateContent"
+                    resp = await http_client.post(
+                        url,
+                        headers={"x-goog-api-key": resolved_key},
+                        json={
+                            "contents": [{"parts": [{"text": "Reply with OK"}]}],
+                            "generationConfig": {"temperature": 0.0, "maxOutputTokens": 8},
+                        },
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        parts = (
+                            ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+                        )
+                        reply = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip() or "OK"
+                        return AIConfigTestResponse(
+                            ok=True,
+                            provider="gemini",
+                            model=cand,
+                            detail=f"Connected cleanly to GEMINI ({cand}). Probe response: {reply[:40]}",
+                        )
+                    try:
+                        err_json = resp.json()
+                        last_err = (err_json.get("error") or {}).get("message") or resp.text[:180]
+                    except Exception:
+                        last_err = resp.text[:180]
+                    if resp.status_code != 404:
+                        break
+        except Exception as exc:
+            last_err = str(exc)[:180]
+        return AIConfigTestResponse(
+            ok=False,
+            provider="gemini",
+            model=candidates[0] if candidates else model,
+            detail=f"Verification failed for GEMINI: {last_err}",
+        )
+
     try:
-        # Lightweight verification ping using chat completions or model lookup
+        # Lightweight verification ping using chat completions for OpenAI
         resp = await client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": "Reply with OK"}],

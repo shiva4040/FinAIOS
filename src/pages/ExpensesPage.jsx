@@ -11,7 +11,7 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { AddExpenseModal } from '../components/modals/AddExpenseModal';
 import { ImportCSVModal } from '../components/modals/ImportCSVModal';
 import { AIInsightCard } from '../components/common/AIInsightCard';
-import { formatCurrency, formatDate, formatPercentage } from '../utils/formatters';
+import { formatCurrency, formatDate, formatPercentage, formatCompactAxis } from '../utils/formatters';
 import {
   TrendingDown,
   Plus,
@@ -217,15 +217,15 @@ export const ExpensesPage = () => {
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
+                  tickFormatter={(val) => formatCompactAxis(val, currencySym)}
                 />
                 <Tooltip
                   content={({ active, payload, label }) => {
                     if (active && payload && payload.length) {
                       return (
-                        <div className="glass-panel p-3 rounded-xl border border-white/10 shadow-xl text-xs">
-                          <p className="font-semibold text-slate-200 mb-1">{label}</p>
-                          <p className="text-rose-400 font-mono font-bold">
+                        <div className="bg-white/95 dark:bg-slate-900/95 p-3 rounded-xl border border-slate-200 dark:border-white/15 shadow-xl text-xs">
+                          <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">{label}</p>
+                          <p className="text-rose-600 dark:text-rose-400 font-mono font-bold">
                             {formatCurrency(payload[0].value, currency)}
                           </p>
                         </div>
@@ -239,6 +239,8 @@ export const ExpensesPage = () => {
                   dataKey="expenses"
                   stroke="#F43F5E"
                   strokeWidth={2.5}
+                  dot={{ r: 3, fill: '#F43F5E', strokeWidth: 0 }}
+                  activeDot={{ r: 5 }}
                   fillOpacity={1}
                   fill="url(#expenseOnlyGrad)"
                 />

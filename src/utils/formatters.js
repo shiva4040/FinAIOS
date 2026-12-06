@@ -32,6 +32,17 @@ export const formatCompactNumber = (number) => {
   return `₹${num.toFixed(0)}`;
 };
 
+export const formatCompactAxis = (value, sym = '₹') => {
+  const num = Number(value) || 0;
+  const abs = Math.abs(num);
+  const sign = num < 0 ? '-' : '';
+  if (abs === 0) return `${sym}0`;
+  if (abs >= 10000000) return `${sign}${sym}${(abs / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
+  if (abs >= 100000) return `${sign}${sym}${(abs / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+  if (abs >= 1000) return `${sign}${sym}${(abs / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return `${sign}${sym}${Math.round(abs)}`;
+};
+
 export const formatPercentage = (percent) => {
   const num = Number(percent) || 0;
   const sign = num > 0 ? '+' : '';

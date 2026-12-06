@@ -1,8 +1,48 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+import { saveFileDownload } from '../utils/download';
+
+const DEFAULT_API_BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const SERVER_URL_STORAGE_KEY = 'finaios_cloud_server_url';
+
+function resolveApiBaseUrl() {
+  try {
+    const custom = (localStorage.getItem(SERVER_URL_STORAGE_KEY) || '').trim().replace(/\/+$/, '');
+    if (custom && /^https?:\/\//i.test(custom)) {
+      return custom.endsWith('/api/v1') ? custom : `${custom}/api/v1`;
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return DEFAULT_API_BASE_URL;
+}
 
 class ApiClient {
-  constructor(baseUrl = API_BASE_URL) {
-    this.baseUrl = baseUrl;
+  constructor() {
+    this.defaultBaseUrl = DEFAULT_API_BASE_URL;
+  }
+
+  get baseUrl() {
+    return resolveApiBaseUrl();
+  }
+
+  getServerOrigin() {
+    try {
+      return (localStorage.getItem(SERVER_URL_STORAGE_KEY) || '').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  setServerOrigin(url) {
+    try {
+      const cleaned = (url || '').trim().replace(/\/+$/, '');
+      if (cleaned) {
+        localStorage.setItem(SERVER_URL_STORAGE_KEY, cleaned);
+      } else {
+        localStorage.removeItem(SERVER_URL_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
   }
 
   getToken() {
@@ -104,7 +144,7 @@ class ApiClient {
       throw error;
     }
 
-    // Return blob if response is PDF, CSV, or SQLite backup
+    // Return blob + metadata when downloading PDF, CSV, or SQLite backup
     const contentType = response.headers.get('content-type');
     if (
       contentType &&
@@ -172,14 +212,7 @@ class ApiClient {
 
   async download(endpoint, defaultFilename = 'download') {
     const blob = await this.get(endpoint);
-    const downloadUrl = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = downloadUrl;
-    link.download = defaultFilename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(downloadUrl);
+    return await saveFileDownload(blob, defaultFilename, blob?.type || 'application/octet-stream');
   }
 }
 

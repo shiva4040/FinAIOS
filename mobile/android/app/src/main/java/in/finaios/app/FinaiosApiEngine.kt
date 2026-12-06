@@ -219,17 +219,48 @@ class FinaiosApiEngine(
                 db.update("notifications", cv, "user_id = ?", arrayOf(userId))
                 return jsonResponse(200, JSONObject().put("success", true))
             }
+            if (sub == "/notifications/clear-all" && method == "DELETE") {
+                val deleted = db.delete("notifications", "user_id = ?", arrayOf(userId))
+                return jsonResponse(200, JSONObject().put("success", true).put("message", "Cleared $deleted notifications"))
+            }
             if (sub.startsWith("/notifications/") && sub.endsWith("/read") && (method == "PATCH" || method == "POST")) {
                 val id = sub.removePrefix("/notifications/").removeSuffix("/read")
                 val cv = ContentValues().apply { put("is_read", 1) }
                 db.update("notifications", cv, "id = ? AND user_id = ?", arrayOf(id, userId))
                 return jsonResponse(200, JSONObject().put("success", true))
             }
+            if (sub.startsWith("/notifications/") && method == "DELETE") {
+                val id = sub.removePrefix("/notifications/")
+                db.delete("notifications", "id = ? AND user_id = ?", arrayOf(id, userId))
+                return jsonResponse(200, JSONObject().put("success", true).put("message", "Notification deleted"))
+            }
 
-            // Reports
+            if (sub == "/auth/providers" && method == "GET") {
+                return jsonResponse(
+                    200,
+                    JSONObject()
+                        .put("google_enabled", false)
+                        .put("google_client_id", JSONObject.NULL)
+                        .put("google_oauth_redirect_enabled", false),
+                )
+            }
+
+            // Reports (both /reports/{type}?format=csv and /reports/{type}/export/csv)
             if (sub.startsWith("/reports/") && method == "GET") {
-                val reportType = sub.removePrefix("/reports/")
-                return handleReport(db, userId, reportType, q)
+                val tail = sub.removePrefix("/reports/")
+                val reqMap = q.toMutableMap()
+                val cleanType = when {
+                    tail.endsWith("/export/csv") -> {
+                        reqMap["format"] = "csv"
+                        tail.removeSuffix("/export/csv")
+                    }
+                    tail.endsWith("/export/pdf") -> {
+                        reqMap["format"] = "pdf"
+                        tail.removeSuffix("/export/pdf")
+                    }
+                    else -> tail
+                }
+                return handleReport(db, userId, cleanType, reqMap)
             }
 
             // Assistant
@@ -910,34 +941,82 @@ class FinaiosApiEngine(
         val lines = csvText.lines().filter { it.isNotBlank() }
         if (lines.isEmpty()) return errorJson(400, "Empty CSV file.")
         val headerCols = lines.first().split(",").map { it.trim().trim('"') }
-        val rows = JSONArray()
-        for (line in lines.drop(1).take(10)) {
+        val sampleRows = JSONArray()
+        for (line in lines.drop(1).take(15)) {
             val vals = line.split(",").map { it.trim().trim('"') }
-            val obj = JSONObject()
-            headerCols.forEachIndexed { idx, col -> obj.put(col, vals.getOrElse(idx) { "" }) }
-            rows.put(obj)
+            val arr = JSONArray()
+            headerCols.indices.forEach { idx -> arr.put(vals.getOrElse(idx) { "" }) }
+            sampleRows.put(arr)
         }
-        return jsonResponse(200, JSONObject().put("columns", JSONArray(headerCols)).put("preview", rows))
+        return jsonResponse(
+            200,
+            JSONObject()
+                .put("delimiter", ",")
+                .put("encoding", "utf-8")
+                .put("headers", JSONArray(headerCols))
+                .put("sample_rows", sampleRows)
+                .put("total_rows", max(0, lines.size - 1)),
+        )
     }
 
     private fun handleCsvImport(db: SQLiteDatabase, userId: String, bodyBytes: ByteArray, headers: Map<String, String>): HttpResponseData {
         val csvText = extractCsvText(bodyBytes, headers)
+        val rawBody = String(bodyBytes, StandardCharsets.UTF_8)
+        var mappedDate = ""
+        var mappedDesc = ""
+        var mappedAmt = ""
+        var mappedType = ""
+        var defaultType = "expense"
+        val mapMatch = Regex("name=\"mapping\"[\\r\\n]+\\s*(\\{.*?\\})", RegexOption.DOT_MATCHES_ALL).find(rawBody)
+        if (mapMatch != null) {
+            try {
+                val mJson = JSONObject(mapMatch.groupValues[1])
+                mappedDate = mJson.optString("date", "")
+                mappedDesc = mJson.optString("description", "")
+                mappedAmt = mJson.optString("amount", "")
+                mappedType = mJson.optString("type", "")
+                defaultType = mJson.optString("default_type", "expense").ifBlank { "expense" }
+            } catch (_: Exception) {
+            }
+        }
+
         val lines = csvText.lines().filter { it.isNotBlank() }
         if (lines.size < 2) return errorJson(400, "CSV needs a header row and at least one data row.")
-        val cols = lines.first().split(",").map { it.trim().trim('"').lowercase(Locale.US) }
+        val rawCols = lines.first().split(",").map { it.trim().trim('"') }
+        val colsLower = rawCols.map { it.lowercase(Locale.US) }
         val currency = userCurrency(db, userId)
         var imported = 0
-        for (line in lines.drop(1)) {
+        var rejected = 0
+        val errors = JSONArray()
+
+        for ((rowIdx, line) in lines.drop(1).withIndex()) {
             val vals = line.split(",").map { it.trim().trim('"') }
-            fun col(name: String): String {
-                val i = cols.indexOf(name)
-                return if (i >= 0) vals.getOrElse(i) { "" } else ""
+            fun col(preferred: String, fallbacks: List<String>): String {
+                if (preferred.isNotBlank()) {
+                    val exact = rawCols.indexOf(preferred)
+                    if (exact >= 0) return vals.getOrElse(exact) { "" }
+                }
+                for (fb in fallbacks) {
+                    val i = colsLower.indexOf(fb)
+                    if (i >= 0) return vals.getOrElse(i) { "" }
+                }
+                return ""
             }
-            val amt = col("amount").toDoubleOrNull() ?: continue
-            if (amt <= 0) continue
-            val desc = col("description").ifBlank { "Imported transaction" }
-            val type = col("type").lowercase(Locale.US).let { if (it == "income") "income" else "expense" }
-            val date = col("transaction_date").ifBlank { col("date").ifBlank { todayIso() } }
+            val amtRaw = col(mappedAmt, listOf("amount", "amt", "total", "value")).replace(Regex("[₹$,\\s]"), "")
+            val amt = amtRaw.toDoubleOrNull()
+            if (amt == null || amt <= 0.0) {
+                rejected++
+                errors.put(JSONObject().put("row_number", rowIdx + 2).put("reason", "Invalid amount"))
+                continue
+            }
+            val desc = col(mappedDesc, listOf("description", "desc", "narration", "memo")).ifBlank { "Imported transaction" }
+            val rawTypeVal = col(mappedType, listOf("type", "dr_cr")).lowercase(Locale.US)
+            val type = when {
+                rawTypeVal == "income" || rawTypeVal == "credit" -> "income"
+                rawTypeVal == "expense" || rawTypeVal == "debit" -> "expense"
+                else -> if (defaultType == "income") "income" else "expense"
+            }
+            val date = col(mappedDate, listOf("transaction_date", "date")).ifBlank { todayIso() }
             db.insert(
                 "transactions",
                 null,
@@ -957,7 +1036,15 @@ class FinaiosApiEngine(
             )
             imported++
         }
-        return jsonResponse(200, JSONObject().put("imported", imported))
+        return jsonResponse(
+            200,
+            JSONObject()
+                .put("imported_count", imported)
+                .put("duplicates_skipped", 0)
+                .put("rejected_count", rejected)
+                .put("total_rows", lines.size - 1)
+                .put("errors", errors),
+        )
     }
 
     // ---- Customers & Vendors ----
@@ -1364,28 +1451,40 @@ class FinaiosApiEngine(
             arrayOf(userId),
         ).use { c -> while (c.moveToNext()) recentInv.put(cursorToInvoice(c, JSONArray())) }
 
-        val cashFlow = JSONArray()
+        val monthNames = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        val incMap = DoubleArray(12)
+        val expMap = DoubleArray(12)
+        val activeYear = todayIso().take(4)
         db.rawQuery(
             """
-            SELECT substr(transaction_date, 1, 7) as ym,
+            SELECT substr(transaction_date, 6, 2) as mm,
                    SUM(CASE WHEN type='income' THEN amount ELSE 0 END) as inc,
                    SUM(CASE WHEN type='expense' THEN amount ELSE 0 END) as exp
-            FROM transactions WHERE user_id = ? AND is_deleted = 0
-            GROUP BY ym ORDER BY ym ASC LIMIT 12
+            FROM transactions WHERE user_id = ? AND is_deleted = 0 AND transaction_date LIKE ?
+            GROUP BY mm
             """.trimIndent(),
-            arrayOf(userId),
+            arrayOf(userId, "$activeYear%"),
         ).use { c ->
             while (c.moveToNext()) {
-                val inc = c.getDouble(1)
-                val exp = c.getDouble(2)
-                cashFlow.put(
-                    JSONObject()
-                        .put("month", c.getString(0))
-                        .put("income", inc)
-                        .put("expenses", exp)
-                        .put("net", inc - exp),
-                )
+                val mIdx = (c.getString(0)?.toIntOrNull() ?: 0) - 1
+                if (mIdx in 0..11) {
+                    incMap[mIdx] = c.getDouble(1)
+                    expMap[mIdx] = c.getDouble(2)
+                }
             }
+        }
+        val cashFlow = JSONArray()
+        for (i in 0..11) {
+            val inc = incMap[i]
+            val exp = expMap[i]
+            cashFlow.put(
+                JSONObject()
+                    .put("month", i + 1)
+                    .put("month_name", monthNames[i])
+                    .put("income", inc)
+                    .put("expense", exp)
+                    .put("net_cashflow", inc - exp),
+            )
         }
 
         return jsonResponse(
@@ -1574,21 +1673,38 @@ class FinaiosApiEngine(
                     .put("detail", "Offline FinAIOS Assistant active (paste a Gemini or OpenAI API key anytime)."),
             )
         }
-        val model = body.optString("model", saved.model).ifBlank {
-            if (resolved == "gemini") "gemini-2.5-flash" else "gpt-4o-mini"
+        val rawModel = body.optString("model", saved.model).trim()
+        val normalizedModel = when (rawModel.lowercase(Locale.US)) {
+            "", "gemini-lite", "gemini lite", "flash-lite", "gemini-3.5-flash-lite" ->
+                if (resolved == "gemini") "gemini-2.5-flash-lite" else "gpt-4o-mini"
+            else -> rawModel
+        }
+        val candidates = if (resolved == "gemini") {
+            listOf(normalizedModel, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-2.0-flash").distinct()
+        } else {
+            listOf(normalizedModel)
         }
         val start = System.currentTimeMillis()
-        val res = callExternalLlm(resolved, model, key, "Reply with OK.", "Ping")
+        var workingModel = normalizedModel
+        var lastResult: Result<String> = Result.failure(IllegalStateException("Connection failed"))
+        for (cand in candidates) {
+            lastResult = callExternalLlm(resolved, cand, key, "Reply with OK.", "Ping")
+            if (lastResult.isSuccess) {
+                workingModel = cand
+                break
+            }
+            if (!lastResult.exceptionOrNull()?.message.orEmpty().contains("404")) break
+        }
         val ms = System.currentTimeMillis() - start
-        return if (res.isSuccess) {
+        return if (lastResult.isSuccess) {
             jsonResponse(
                 200,
                 JSONObject()
                     .put("ok", true)
                     .put("provider", resolved)
-                    .put("model", model)
+                    .put("model", workingModel)
                     .put("latency_ms", ms)
-                    .put("detail", "Connected cleanly to ${resolved.uppercase(Locale.US)} ($model) in ${ms}ms."),
+                    .put("detail", "Connected cleanly to ${resolved.uppercase(Locale.US)} ($workingModel) in ${ms}ms."),
             )
         } else {
             jsonResponse(
@@ -1596,8 +1712,8 @@ class FinaiosApiEngine(
                 JSONObject()
                     .put("ok", false)
                     .put("provider", resolved)
-                    .put("model", model)
-                    .put("detail", res.exceptionOrNull()?.message ?: "Connection failed"),
+                    .put("model", normalizedModel)
+                    .put("detail", lastResult.exceptionOrNull()?.message ?: "Connection failed"),
             )
         }
     }

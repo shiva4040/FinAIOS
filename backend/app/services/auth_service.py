@@ -3,6 +3,8 @@ from typing import Dict, Any, Optional
 from collections import defaultdict
 import time
 
+import certifi
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -50,6 +52,7 @@ class AuthService:
         email: str,
         password: str,
         client_id: str = "reg_default",
+        ip_address: Optional[str] = None,
     ) -> Dict[str, Any]:
         check_rate_limit(client_id)
         validate_password_strength(password)
@@ -60,7 +63,14 @@ class AuthService:
             raise ConflictException("An account with this email address already exists")
 
         pwd_hash = hash_password(password)
-        user = await self.user_repo.create(name=name, email=normalized_email, password_hash=pwd_hash)
+        user = await self.user_repo.create(
+            name=name,
+            email=normalized_email,
+            password_hash=pwd_hash,
+            auth_provider="email",
+            last_login_at=datetime.now(timezone.utc),
+            last_login_ip=ip_address,
+        )
         await self.session.commit()
         await self.session.refresh(user)
 
@@ -70,7 +80,13 @@ class AuthService:
             "tokens": tokens
         }
 
-    async def login(self, email: str, password: str, client_id: str = "default") -> Dict[str, Any]:
+    async def login(
+        self,
+        email: str,
+        password: str,
+        client_id: str = "default",
+        ip_address: Optional[str] = None,
+    ) -> Dict[str, Any]:
         check_rate_limit(client_id)
         normalized_email = email.strip().lower()
         user = await self.user_repo.get_by_email(normalized_email)
@@ -81,12 +97,93 @@ class AuthService:
         if not user.is_active:
             raise UnauthorizedException("Account is currently deactivated")
 
+        user.last_login_at = datetime.now(timezone.utc)
+        if ip_address:
+            user.last_login_ip = ip_address
         tokens = await self._issue_tokens(user)
         await self.session.commit()
+        await self.session.refresh(user)
         return {
             "user": user,
             "tokens": tokens
         }
+
+    async def google_login(
+        self,
+        id_token: Optional[str] = None,
+        access_token: Optional[str] = None,
+        client_id: str = "google_default",
+        ip_address: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        check_rate_limit(client_id)
+        if not id_token and not access_token:
+            raise BadRequestException("Google credential (id_token or access_token) is required")
+
+        profile: Dict[str, Any] = {}
+        try:
+            async with httpx.AsyncClient(timeout=12.0, verify=certifi.where()) as http_client:
+                if id_token:
+                    resp = await http_client.get(
+                        "https://oauth2.googleapis.com/tokeninfo",
+                        params={"id_token": id_token},
+                    )
+                    if resp.status_code != 200:
+                        raise UnauthorizedException("Invalid or expired Google ID token")
+                    profile = resp.json()
+                    expected_cid = (settings.GOOGLE_CLIENT_ID or "").strip()
+                    if expected_cid and profile.get("aud") not in {expected_cid, profile.get("azp")}:
+                        raise UnauthorizedException("Google token audience mismatch")
+                else:
+                    resp = await http_client.get(
+                        "https://www.googleapis.com/oauth2/v3/userinfo",
+                        headers={"Authorization": f"Bearer {access_token}"},
+                    )
+                    if resp.status_code != 200:
+                        raise UnauthorizedException("Invalid or expired Google access token")
+                    profile = resp.json()
+        except UnauthorizedException:
+            raise
+        except Exception as exc:
+            raise BadRequestException(f"Unable to verify Google account: {str(exc)[:140]}")
+
+        email = str(profile.get("email") or "").strip().lower()
+        email_verified = str(profile.get("email_verified", "true")).lower() in {"true", "1"}
+        if not email or not email_verified:
+            raise UnauthorizedException("Google account does not have a verified email address")
+
+        display_name = str(profile.get("name") or email.split("@")[0]).strip()[:100]
+        picture = str(profile.get("picture") or "").strip() or None
+        now = datetime.now(timezone.utc)
+
+        user = await self.user_repo.get_by_email(email)
+        if not user:
+            random_secret = generate_secure_token()
+            user = await self.user_repo.create(
+                name=display_name,
+                email=email,
+                password_hash=hash_password(random_secret),
+                avatar_url=picture,
+                is_verified=True,
+                auth_provider="google",
+                last_login_at=now,
+                last_login_ip=ip_address,
+            )
+        else:
+            if not user.is_active:
+                raise UnauthorizedException("Account is currently deactivated")
+            user.is_verified = True
+            user.auth_provider = "google"
+            if picture and not user.avatar_url:
+                user.avatar_url = picture
+            user.last_login_at = now
+            if ip_address:
+                user.last_login_ip = ip_address
+
+        await self.session.commit()
+        await self.session.refresh(user)
+        tokens = await self._issue_tokens(user)
+        await self.session.commit()
+        return {"user": user, "tokens": tokens}
 
     async def refresh_token(self, raw_refresh_token: str) -> Dict[str, Any]:
         if not raw_refresh_token:

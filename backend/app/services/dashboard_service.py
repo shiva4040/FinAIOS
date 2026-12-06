@@ -90,23 +90,43 @@ class DashboardService:
         overdue_res = await self.session.execute(overdue_stmt)
         overdue_row = overdue_res.one()
 
-        # 3. Monthly Cash Flow (12 months of current year)
+        # 3. Monthly Cash Flow (12 months of active year)
         year = today.year
-        cash_flow_list = []
-        for m in range(1, 13):
-            m_name = calendar.month_abbr[m]
-            _, last_d = calendar.monthrange(year, m)
-            m_s = date(year, m, 1)
-            m_e = date(year, m, last_d)
-            m_inc = await self.tx_repo.get_total_sum(user_id, "income", m_s, m_e, currency)
-            m_exp = await self.tx_repo.get_total_sum(user_id, "expense", m_s, m_e, currency)
-            cash_flow_list.append(CashFlowMonthItem(
-                month=m,
-                month_name=m_name,
-                income=m_inc,
-                expense=m_exp,
-                net_cashflow=m_inc - m_exp
-            ))
+        from sqlalchemy import func as sa_func
+        from app.models.transaction import Transaction
+        latest_tx_res = await self.session.execute(
+            select(sa_func.max(Transaction.transaction_date)).where(
+                Transaction.user_id == user_id,
+                Transaction.currency == currency.upper(),
+                Transaction.is_deleted == False,
+            )
+        )
+        latest_tx_date = latest_tx_res.scalar()
+
+        async def _build_year_cashflow(target_year: int):
+            rows = []
+            has_any = False
+            for m in range(1, 13):
+                m_name = calendar.month_abbr[m]
+                _, last_d = calendar.monthrange(target_year, m)
+                m_s = date(target_year, m, 1)
+                m_e = date(target_year, m, last_d)
+                m_inc = await self.tx_repo.get_total_sum(user_id, "income", m_s, m_e, currency)
+                m_exp = await self.tx_repo.get_total_sum(user_id, "expense", m_s, m_e, currency)
+                if m_inc > 0 or m_exp > 0:
+                    has_any = True
+                rows.append(CashFlowMonthItem(
+                    month=m,
+                    month_name=m_name,
+                    income=m_inc,
+                    expense=m_exp,
+                    net_cashflow=m_inc - m_exp,
+                ))
+            return rows, has_any
+
+        cash_flow_list, has_current_year_data = await _build_year_cashflow(year)
+        if not has_current_year_data and latest_tx_date and latest_tx_date.year != year:
+            cash_flow_list, _ = await _build_year_cashflow(latest_tx_date.year)
 
         # 4. Breakdowns
         exp_breakdown = await self.tx_repo.get_breakdown_by_category(user_id, "expense", calc_start, calc_end, currency)

@@ -3,6 +3,8 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime, timezone, date
 from decimal import Decimal
 import json
+import ssl
+import certifi
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 from openai import AsyncOpenAI
@@ -42,12 +44,13 @@ PLAN_CATALOG = {
 class FinancialAssistant:
     GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
-    def __init__(self, session: AsyncSession, user_id: str):
+    def __init__(self, session: AsyncSession, user_id: str, input_channel: str = "text"):
         self.session = session
         self.user_id = user_id
+        self.input_channel = input_channel
         self.repo = ConversationRepository(session)
         self.pref_repo = PreferenceRepository(session)
-        self.executor = FinancialToolExecutor(session, user_id)
+        self.executor = FinancialToolExecutor(session, user_id, input_channel=input_channel)
         self.client: Optional[AsyncOpenAI] = None
         self.model_name: Optional[str] = None
         self.active_provider: str = "local"
@@ -104,17 +107,42 @@ class FinancialAssistant:
             or (preferred_provider == "auto" and (key.startswith("AIza") or key.startswith("AQ.")))
         )
         if use_gemini:
-            model = (custom_model or "").strip() or settings.GEMINI_MODEL
+            raw_m = (custom_model or "").strip()
+            alias_map = {
+                "": settings.GEMINI_MODEL,
+                "gemini-lite": "gemini-2.5-flash-lite",
+                "gemini lite": "gemini-2.5-flash-lite",
+                "flash-lite": "gemini-2.5-flash-lite",
+                "gemini-3.5-flash-lite": "gemini-2.5-flash-lite",
+            }
+            model = alias_map.get(raw_m.lower(), raw_m) or "gemini-2.5-flash-lite"
+            ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+            http_client = httpx.AsyncClient(timeout=20.0, verify=ssl_ctx)
             client = AsyncOpenAI(
                 api_key=key,
                 base_url=cls.GEMINI_OPENAI_BASE_URL,
+                http_client=http_client,
                 timeout=20.0,
             )
             return client, "gemini", model, source, key
 
         model = (custom_model or "").strip() or settings.OPENAI_MODEL
-        client = AsyncOpenAI(api_key=key, timeout=20.0)
+        ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+        http_client = httpx.AsyncClient(timeout=20.0, verify=ssl_ctx)
+        client = AsyncOpenAI(api_key=key, http_client=http_client, timeout=20.0)
         return client, "openai", model, source, key
+
+    @staticmethod
+    def gemini_candidate_models(preferred: Optional[str]) -> List[str]:
+        raw = (preferred or "").strip()
+        if raw.lower() in {"", "gemini-lite", "gemini lite", "flash-lite", "gemini-3.5-flash-lite"}:
+            raw = "gemini-2.5-flash-lite"
+        defaults = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-2.0-flash"]
+        ordered: List[str] = []
+        for candidate in [raw, *defaults]:
+            if candidate and candidate not in ordered:
+                ordered.append(candidate)
+        return ordered
 
     @staticmethod
     def limit_for_tier(tier: Optional[str]) -> int:
@@ -212,9 +240,7 @@ class FinancialAssistant:
         clean_mime = (mime_type or "audio/webm").split(";")[0].strip() or "audio/webm"
 
         if self.active_provider == "gemini":
-            model = self.model_name or settings.GEMINI_MODEL
             b64 = base64.b64encode(audio_bytes).decode("ascii")
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={self._active_api_key}"
             payload = {
                 "contents": [
                     {
@@ -231,14 +257,29 @@ class FinancialAssistant:
                 ],
                 "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
             }
-            async with httpx.AsyncClient(timeout=25.0) as http_client:
-                resp = await http_client.post(url, json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-            candidates = data.get("candidates") or []
-            parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
-            transcript = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
-            return transcript
+            last_error = "Voice transcription request failed"
+            async with httpx.AsyncClient(timeout=25.0, verify=certifi.where()) as http_client:
+                for candidate_model in self.gemini_candidate_models(self.model_name):
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent"
+                    resp = await http_client.post(
+                        url,
+                        headers={"x-goog-api-key": self._active_api_key},
+                        json=payload,
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        candidates = data.get("candidates") or []
+                        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+                        transcript = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+                        return transcript
+                    try:
+                        err_json = resp.json()
+                        last_error = (err_json.get("error") or {}).get("message") or resp.text[:180]
+                    except Exception:
+                        last_error = resp.text[:180]
+                    if resp.status_code != 404:
+                        break
+            raise ValueError(last_error)
 
         if self.client is not None:
             ext = "webm" if "webm" in clean_mime else ("wav" if "wav" in clean_mime else "mp3")
@@ -336,14 +377,32 @@ class FinancialAssistant:
         for m in messages_history:
             msgs.append({"role": m.role, "content": m.content})
 
-        response = await self.client.chat.completions.create(
-            model=self.model_name,
-            messages=msgs,
-            tools=FINANCIAL_TOOLS_SCHEMA,
-            tool_choice="auto",
-            temperature=0.35,
-            max_tokens=1024,
+        response = None
+        last_exc = None
+        models_to_try = (
+            self.gemini_candidate_models(self.model_name)
+            if self.active_provider == "gemini"
+            else [self.model_name]
         )
+        for cand_model in models_to_try:
+            try:
+                response = await self.client.chat.completions.create(
+                    model=cand_model,
+                    messages=msgs,
+                    tools=FINANCIAL_TOOLS_SCHEMA,
+                    tool_choice="auto",
+                    temperature=0.35,
+                    max_tokens=1024,
+                )
+                self.model_name = cand_model
+                break
+            except Exception as exc:
+                last_exc = exc
+                if "404" in str(exc) or "not found" in str(exc).lower():
+                    continue
+                raise
+        if response is None and last_exc is not None:
+            raise last_exc
         tokens_spent = int(getattr(getattr(response, "usage", None), "total_tokens", 0) or 0)
         msg_choice = response.choices[0].message
         tools_called = []
@@ -422,6 +481,57 @@ class FinancialAssistant:
                 "Ask me anything about your income, spending, transactions, or overdue invoices—or tap the microphone icon to talk!"
             )
             return reply, tools_called
+
+        # 0C. Natural-Language Ledger Booking (Silver Text / Gold Voice + Text)
+        import re as _re
+        amt_match = _re.search(r"(?:₹|\$|rs\.?|inr|usd)?\s*(\d[\d,]*(?:\.\d{1,2})?)", q)
+        has_write_intent = any(
+            kw in q
+            for kw in (
+                "add ", "record ", "log ", "spent ", "spend ", "paid ", "bought ",
+                "earned ", "received ", "income ", "kharch", "kharcha", "mila", "mile", "dala", "kamai",
+            )
+        )
+        is_question_query = any(w in q for w in ("how much", "total", "what is", "show", "kitna", "kitne", "?"))
+        if amt_match and has_write_intent and not is_question_query:
+            raw_num = amt_match.group(1).replace(",", "")
+            try:
+                parsed_amt = float(raw_num)
+            except ValueError:
+                parsed_amt = 0.0
+            if parsed_amt > 0:
+                is_income_entry = any(
+                    kw in q
+                    for kw in ("income", "earn", "earned", "salary", "received", "client", "retainer", "mila", "mile", "kamai", "revenue")
+                )
+                tx_type = "income" if is_income_entry else "expense"
+                clean_desc = _re.sub(
+                    r"\b(please|add|record|log|today|aaj|maine|i|spent|paid|bought|earned|received|an|a|the|for|on|of|rupees|rs|inr|usd)\b",
+                    " ",
+                    q,
+                )
+                clean_desc = _re.sub(r"[₹$,]", " ", clean_desc)
+                clean_desc = _re.sub(r"\s+", " ", clean_desc).strip() or f"Copilot {tx_type.capitalize()}"
+                res = await self.executor.execute_tool(
+                    "record_transaction",
+                    {
+                        "type": tx_type,
+                        "amount": parsed_amt,
+                        "description": clean_desc[:120].title(),
+                        "category_name": clean_desc,
+                        "currency": currency,
+                    },
+                )
+                tools_called.append({"tool": "record_transaction", "result": res})
+                if res.get("recorded"):
+                    reply = (
+                        f"Added **{res['type'].capitalize()}** of **{res['formatted_amount']}** "
+                        f"under **{res['category']}** (*{res['description']}*, {res['date']}).\n\n"
+                        f"Your updated net balance is **{res['formatted_new_balance']}**."
+                    )
+                else:
+                    reply = res.get("error") or "Unable to record transaction right now."
+                return reply, tools_called
 
         # 1. Transactions List (e.g. "Show my five latest transactions")
         if fuzzy_contains(tokens, {"transaction", "transactions", "entries", "ledger", "recent", "history"}):

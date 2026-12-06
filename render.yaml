@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: finaios-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: finaios-postgres
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ADMIN_SECRET_KEY
+        generateValue: true
+      - key: ADMIN_EMAILS
+        value: "shiva19503@gmail.com"
+      - key: GEMINI_MODEL
+        value: "gemini-2.5-flash-lite"
+      - key: OPENAI_MODEL
+        value: "gpt-4o-mini"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FRONTEND_URL
+        value: "https://shiva404.in"
+
+databases:
+  - name: finaios-postgres
+    plan: free
+    databaseName: finaios_db
+    user: finaios_user

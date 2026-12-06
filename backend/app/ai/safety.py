@@ -36,9 +36,11 @@ FINAI_DOMAIN_KEYWORDS = {
     "token", "tokens", "api", "key", "gemini", "openai", "voice", "mic",
     "update", "updater", "version", "notification", "notifications",
     "feature", "features", "help", "currency", "inr", "usd", "shiva",
+    "add", "added", "record", "recorded", "log", "logged", "book", "save",
+    "receive", "received", "bought", "buy", "purchase", "purchased", "pay",
     # Hinglish / conversational financial terms often spoken via voice
-    "kharcha", "karch", "paisa", "paise", "kamai", "udhar", "hisab", "baki",
-    "rupay", "rupee", "rupees", "kitna", "kitne",
+    "kharcha", "karch", "kharch", "paisa", "paise", "kamai", "udhar", "hisab", "baki",
+    "rupay", "rupee", "rupees", "kitna", "kitne", "aaj", "maine", "mila", "mile", "dala", "dal",
 }
 
 GREETING_WORDS = {

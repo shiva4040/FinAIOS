@@ -255,10 +255,31 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
         />
         <Input
           label="Model Override (Optional)"
-          placeholder={provider === 'openai' ? 'gpt-4o-mini' : 'gemini-3.5-flash-lite'}
+          placeholder={provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash-lite'}
           value={modelInput}
           onChange={(e) => setModelInput(e.target.value)}
         />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className="text-slate-500 dark:text-slate-400 mr-1">Quick model presets:</span>
+        {(provider === 'openai'
+          ? ['gpt-4o-mini', 'gpt-4.1-mini']
+          : ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']
+        ).map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            onClick={() => setModelInput(preset)}
+            className={`px-2 py-0.5 rounded-lg font-mono border transition-colors ${
+              modelInput === preset
+                ? 'bg-indigo-600 text-white border-indigo-500'
+                : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-indigo-400'
+            }`}
+          >
+            {preset}
+          </button>
+        ))}
       </div>
 
       <div className="relative">

@@ -43,6 +43,12 @@ class ResetPasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=8, max_length=128)
 
 
+class GoogleAuthRequest(BaseModel):
+    id_token: Optional[str] = None
+    access_token: Optional[str] = None
+    remember_me: bool = True
+
+
 class GenericMessageResponse(BaseModel):
     success: bool = True
     message: str

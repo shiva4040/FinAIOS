@@ -1,0 +1,207 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { authApi } from '../../api/auth';
+import { apiClient } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+
+function GoogleLogo() {
+  return (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
+export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with Google' }) => {
+  const { loginWithGoogle, completeOAuthTokens } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const [providers, setProviders] = useState({ google_enabled: false, google_client_id: null, google_oauth_redirect_enabled: false });
+  const [loading, setLoading] = useState(false);
+  const gsiContainerRef = useRef(null);
+
+  useEffect(() => {
+    let mounted = true;
+
+    // 1. Complete Google OAuth redirect callback tokens if returned in URL hash
+    const hash = (window.location.hash || '').replace(/^#/, '');
+    if (hash) {
+      const params = new URLSearchParams(hash);
+      const access = params.get('google_access_token');
+      const refresh = params.get('google_refresh_token');
+      if (access) {
+        setLoading(true);
+        completeOAuthTokens({ accessToken: access, refreshToken: refresh, rememberMe })
+          .then(() => {
+            window.history.replaceState({}, document.title, window.location.pathname);
+            showToast({
+              title: 'Signed in with Google',
+              message: 'Your Google account is now linked to FinAIOS.',
+              type: 'success',
+            });
+            navigate('/dashboard', { replace: true });
+          })
+          .catch((err) => {
+            showToast({
+              title: 'Google Sign-In Failed',
+              message: err?.message || 'Unable to complete Google login.',
+              type: 'error',
+            });
+          })
+          .finally(() => {
+            if (mounted) setLoading(false);
+          });
+      }
+    }
+
+    const searchParams = new URLSearchParams(window.location.search || '');
+    const oauthErr = searchParams.get('google_error');
+    if (oauthErr) {
+      showToast({
+        title: 'Google Authentication Notice',
+        message: `Google sign-in returned: ${oauthErr}.`,
+        type: 'warning',
+      });
+    }
+
+    // 2. Discover configured Google OAuth Client ID from backend / env
+    const envClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+    authApi
+      .getProviders()
+      .then((res) => {
+        if (!mounted) return;
+        const cid = res?.google_client_id || envClientId || null;
+        setProviders({
+          google_enabled: Boolean(cid),
+          google_client_id: cid,
+          google_oauth_redirect_enabled: Boolean(res?.google_oauth_redirect_enabled),
+        });
+      })
+      .catch(() => {
+        if (!mounted) return;
+        if (envClientId) {
+          setProviders({ google_enabled: true, google_client_id: envClientId, google_oauth_redirect_enabled: false });
+        }
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [completeOAuthTokens, navigate, rememberMe, showToast]);
+
+  // Load official Google Identity Services One-Tap / Credential SDK when client_id is configured
+  useEffect(() => {
+    const cid = providers.google_client_id;
+    if (!cid || typeof window === 'undefined') return;
+
+    const initGsi = () => {
+      if (!window.google?.accounts?.id) return;
+      window.google.accounts.id.initialize({
+        client_id: cid,
+        callback: async (response) => {
+          if (!response?.credential) return;
+          setLoading(true);
+          try {
+            await loginWithGoogle({ idToken: response.credential, rememberMe });
+            showToast({
+              title: 'Google Account Connected',
+              message: 'Signed in cleanly with your Google Account.',
+              type: 'success',
+            });
+            navigate('/dashboard');
+          } catch (err) {
+            showToast({
+              title: 'Google Login Failed',
+              message: err?.message || 'Google verification failed.',
+              type: 'error',
+            });
+          } finally {
+            setLoading(false);
+          }
+        },
+      });
+      if (gsiContainerRef.current) {
+        try {
+          gsiContainerRef.current.innerHTML = '';
+          window.google.accounts.id.renderButton(gsiContainerRef.current, {
+            theme: 'outline',
+            size: 'large',
+            shape: 'pill',
+            width: 320,
+          });
+        } catch {}
+      }
+    };
+
+    if (window.google?.accounts?.id) {
+      initGsi();
+      return;
+    }
+
+    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (existing) {
+      existing.addEventListener('load', initGsi, { once: true });
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = initGsi;
+    document.head.appendChild(script);
+  }, [providers.google_client_id, loginWithGoogle, rememberMe, navigate, showToast]);
+
+  const handleGoogleClick = () => {
+    if (providers.google_oauth_redirect_enabled) {
+      const origin = window.location.origin;
+      window.location.href = `${apiClient.baseUrl}/auth/google/login?redirect_to=${encodeURIComponent(origin)}`;
+      return;
+    }
+    if (providers.google_client_id && window.google?.accounts?.id) {
+      window.google.accounts.id.prompt();
+      return;
+    }
+    showToast({
+      title: 'Connect Google OAuth Client ID',
+      message: 'Set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in your Render backend environment to activate Google redirect sign-in.',
+      type: 'info',
+      duration: 5000,
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      {providers.google_client_id && !providers.google_oauth_redirect_enabled ? (
+        <div ref={gsiContainerRef} className="w-full flex justify-center min-h-[42px]" />
+      ) : (
+        <button
+          type="button"
+          disabled={loading}
+          onClick={handleGoogleClick}
+          className="w-full h-[42px] px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 dark:border-white/15 font-semibold text-xs flex items-center justify-center gap-2.5 shadow-sm transition-all disabled:opacity-50"
+        >
+          <GoogleLogo />
+          <span>{loading ? 'Connecting Google Account...' : label}</span>
+        </button>
+      )}
+    </div>
+  );
+};

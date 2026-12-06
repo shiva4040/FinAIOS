@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
+import { GoogleSignInButton } from '../components/common/GoogleSignInButton';
 import { Lock, Mail, User, ShieldCheck } from 'lucide-react';
 
 export const SignupPage = () => {
@@ -197,6 +198,17 @@ export const SignupPage = () => {
             >
               Initialize Workspace
             </Button>
+
+            <div className="relative py-1">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-white/10" />
+              </div>
+              <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
+                <span className="px-2 bg-slate-900/90 text-slate-400">or</span>
+              </div>
+            </div>
+
+            <GoogleSignInButton rememberMe label="Sign up with Google Account" />
           </form>
 
           <div className="mt-5 pt-4 border-t border-white/10 text-center space-y-2">

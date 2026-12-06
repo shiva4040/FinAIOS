@@ -12,7 +12,7 @@ import { ConfirmModal } from '../components/common/ConfirmModal';
 import { AddIncomeModal } from '../components/modals/AddIncomeModal';
 import { ImportCSVModal } from '../components/modals/ImportCSVModal';
 import { AIInsightCard } from '../components/common/AIInsightCard';
-import { formatCurrency, formatDate, formatPercentage } from '../utils/formatters';
+import { formatCurrency, formatDate, formatPercentage, formatCompactAxis } from '../utils/formatters';
 import {
   TrendingUp,
   Plus,
@@ -21,7 +21,6 @@ import {
   Trash2,
   Layers,
   ArrowUpRight,
-  PieChart as PieIcon,
   Search,
 } from 'lucide-react';
 import {
@@ -32,6 +31,9 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
 } from 'recharts';
 
 export const IncomePage = () => {
@@ -41,6 +43,14 @@ export const IncomePage = () => {
   const gridStroke = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(148,163,184,0.28)';
   const axisStroke = isDark ? '#94a3b8' : '#64748b';
   const currencySym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
+  const hasIncomeSlices = (incomeCategoryBreakdown || []).some((c) => c.value > 0);
+  const incomePieData = hasIncomeSlices
+    ? incomeCategoryBreakdown
+    : [{ name: 'No Income Yet', value: 1, color: isDark ? 'rgba(148,163,184,0.22)' : '#e2e8f0', isEmpty: true }];
+  const totalIncomeBreakdown = (incomeCategoryBreakdown || []).reduce(
+    (sum, item) => sum + Number(item.value || 0),
+    0
+  );
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -166,72 +176,152 @@ export const IncomePage = () => {
         />
       </div>
 
-      {/* Income Trend Area Chart */}
-      <GlassCard>
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="text-base font-semibold text-slate-100">Income Velocity & Trend</h3>
-            <p className="text-xs text-slate-400 mt-0.5">Monthly recognized inflow</p>
+      {/* Income Charts Row: Velocity Area + Revenue Breakdown Donut */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <GlassCard className="lg:col-span-2">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">Income Velocity &amp; Trend</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Monthly recognized inflow</p>
+            </div>
+            <span className="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
+              {financialSummary.incomeMomPct
+                ? `${formatPercentage(financialSummary.incomeMomPct)} MoM`
+                : 'Live Ledger'}
+            </span>
           </div>
-          <span className="text-xs font-mono font-semibold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
-            {financialSummary.incomeMomPct
-              ? `${formatPercentage(financialSummary.incomeMomPct)} MoM`
-              : 'Live Ledger'}
-          </span>
-        </div>
 
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-              <defs>
-                <linearGradient id="incomeOnlyGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
-                  <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
-              <XAxis dataKey="month" stroke={axisStroke} fontSize={11} tickLine={false} />
-              <YAxis
-                stroke={axisStroke}
-                fontSize={11}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
-              />
-              <Tooltip
-                content={({ active, payload, label }) => {
-                  if (active && payload && payload.length) {
-                    return (
-                      <div className="glass-panel p-3 rounded-xl border border-white/10 shadow-xl text-xs">
-                        <p className="font-semibold text-slate-200 mb-1">{label}</p>
-                        <p className="text-emerald-400 font-mono font-bold">
-                          {formatCurrency(payload[0].value, currency)}
-                        </p>
-                      </div>
-                    );
-                  }
-                  return null;
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey="income"
-                stroke="#10B981"
-                strokeWidth={2.5}
-                fillOpacity={1}
-                fill="url(#incomeOnlyGrad)"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </GlassCard>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="incomeOnlyGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
+                <XAxis dataKey="month" stroke={axisStroke} fontSize={11} tickLine={false} />
+                <YAxis
+                  stroke={axisStroke}
+                  fontSize={11}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(val) => formatCompactAxis(val, currencySym)}
+                />
+                <Tooltip
+                  content={({ active, payload, label }) => {
+                    if (active && payload && payload.length) {
+                      return (
+                        <div className="bg-white/95 dark:bg-slate-900/95 p-3 rounded-xl border border-slate-200 dark:border-white/15 shadow-xl text-xs">
+                          <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">{label}</p>
+                          <p className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">
+                            {formatCurrency(payload[0].value, currency)}
+                          </p>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="income"
+                  stroke="#10B981"
+                  strokeWidth={2.5}
+                  dot={{ r: 3.5, fill: '#10B981', strokeWidth: 0 }}
+                  activeDot={{ r: 6 }}
+                  fillOpacity={1}
+                  fill="url(#incomeOnlyGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </GlassCard>
+
+        {/* Revenue Category Breakdown Donut */}
+        <GlassCard>
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">Revenue Mix</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Income by source category</p>
+            </div>
+          </div>
+
+          <div className="h-44 w-full relative flex items-center justify-center">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={incomePieData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={45}
+                  outerRadius={68}
+                  paddingAngle={hasIncomeSlices ? 3 : 0}
+                  dataKey="value"
+                >
+                  {incomePieData.map((entry, index) => (
+                    <Cell key={`inc-cell-${index}`} fill={entry.color} stroke="none" />
+                  ))}
+                </Pie>
+                {hasIncomeSlices && (
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        return (
+                          <div className="bg-white/95 dark:bg-slate-900/95 p-2.5 rounded-xl border border-slate-200 dark:border-white/15 shadow-xl text-xs">
+                            <p className="font-medium text-slate-900 dark:text-slate-100">{payload[0].name}</p>
+                            <p className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              {formatCurrency(payload[0].value, currency)}
+                            </p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }}
+                  />
+                )}
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Total</span>
+              <span className="text-xs font-bold font-mono text-slate-900 dark:text-slate-100">
+                {formatCurrency(totalIncomeBreakdown || financialSummary.totalIncome, currency)}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-2 mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 max-h-32 overflow-y-auto">
+            {!incomeCategoryBreakdown || incomeCategoryBreakdown.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-2">
+                Add an income entry to see category share.
+              </p>
+            ) : (
+              incomeCategoryBreakdown.slice(0, 4).map((cat) => (
+                <div key={cat.name} className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
+                    <span className="text-slate-700 dark:text-slate-300 truncate">{cat.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2 font-mono">
+                    <span className="text-slate-500 dark:text-slate-400">{cat.percentage}%</span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-200">
+                      {formatCurrency(cat.value, currency)}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </GlassCard>
+      </div>
 
       {/* Income Table */}
       <GlassCard className="p-0 overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 sm:p-5 border-b border-slate-200/70 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-slate-100">Income Ledger</h3>
-            <p className="text-xs text-slate-400 mt-0.5">Individual revenue transactions</p>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">Income Ledger</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Individual revenue transactions</p>
           </div>
           <div className="w-full sm:w-64">
             <Input

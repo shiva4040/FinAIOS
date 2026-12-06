@@ -177,11 +177,10 @@ class TransactionRepository:
         # Month-over-month percentage change
         mom_change = calculate_percentage_change(this_month_sum, prev_month_sum)
 
-        # Average monthly spending (for expenses)
-        avg_monthly = None
-        if tx_type == "expense":
-            months_passed = max(1, today.month)
-            avg_monthly = money_decimal(this_year_sum / Decimal(months_passed))
+        # Average monthly run-rate (computed for both income & expenses)
+        months_passed = max(1, today.month)
+        baseline_sum = this_year_sum if this_year_sum > Decimal("0.00") else total
+        avg_monthly = money_decimal(baseline_sum / Decimal(months_passed))
 
         return {
             "currency": currency.upper(),

@@ -36,10 +36,16 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: Optional[str] = None
     OPENAI_MODEL: str = "gpt-4o-mini"
     GEMINI_API_KEY: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-2.5-flash-lite"
     FREE_TRIAL_TOKENS: int = 10000
     PRO_TRIAL_TOKENS: int = 100000
     GOLD_TRIAL_TOKENS: int = 1000000
+
+    # OAuth & Developer Admin
+    GOOGLE_CLIENT_ID: Optional[str] = None
+    GOOGLE_CLIENT_SECRET: Optional[str] = None
+    ADMIN_EMAILS: str = "shiva19503@gmail.com"
+    ADMIN_SECRET_KEY: Optional[str] = None
 
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
@@ -48,6 +54,40 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
         "http://127.0.0.1:3000",
     ]
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_async_db_url(cls, v):
+        if isinstance(v, str):
+            val = v.strip()
+            if val.startswith("postgres://"):
+                return "postgresql+asyncpg://" + val[len("postgres://"):]
+            if val.startswith("postgresql://"):
+                return "postgresql+asyncpg://" + val[len("postgresql://"):]
+            return val
+        return v
+
+    @field_validator("DATABASE_SYNC_URL", mode="before")
+    @classmethod
+    def normalize_sync_db_url(cls, v):
+        if isinstance(v, str):
+            val = v.strip()
+            if val.startswith("postgres://"):
+                return "postgresql+psycopg://" + val[len("postgres://"):]
+            if val.startswith("postgresql://"):
+                return "postgresql+psycopg://" + val[len("postgresql://"):]
+            if val.startswith("postgresql+asyncpg://"):
+                return "postgresql+psycopg://" + val[len("postgresql+asyncpg://"):]
+            return val
+        return v
+
+    @field_validator("GEMINI_MODEL", mode="before")
+    @classmethod
+    def normalize_gemini_model(cls, v):
+        val = (v or "").strip()
+        if not val or val.lower() in {"gemini-3.5-flash-lite", "gemini-lite", "gemini lite", "flash-lite"}:
+            return "gemini-2.5-flash-lite"
+        return val
 
     @field_validator("DEBUG", mode="before")
     @classmethod

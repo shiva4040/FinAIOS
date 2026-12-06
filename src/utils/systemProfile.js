@@ -2,7 +2,7 @@ const PREFS_KEY = 'finaios_system_prefs';
 
 export const DEFAULT_SYSTEM_PREFS = {
   launch_mode: 'fullscreen',
-  frameless: true,
+  frameless: false,
   ui_skin: 'auto',
   density: 'comfortable',
 };

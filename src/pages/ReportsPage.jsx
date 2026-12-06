@@ -8,7 +8,7 @@ import { StatCard } from '../components/common/StatCard';
 import { Button } from '../components/common/Button';
 import { Select } from '../components/common/Input';
 import { AIInsightCard } from '../components/common/AIInsightCard';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, formatCompactAxis } from '../utils/formatters';
 import {
   BarChart3,
   Download,
@@ -162,10 +162,10 @@ export const ReportsPage = () => {
   const handleExportCSV = async () => {
     setIsExporting(true);
     try {
-      await reportsApi.downloadCsv('transactions', queryParams);
+      const saved = await reportsApi.downloadCsv('transactions', queryParams);
       showToast({
-        title: 'Report Generated',
-        message: 'Financial transactions report downloaded as CSV.',
+        title: 'CSV Saved to Downloads',
+        message: `Report saved as ${saved?.filename || 'CSV'} in ${saved?.path || 'Downloads'}.`,
         type: 'success',
       });
     } catch (err) {
@@ -182,10 +182,10 @@ export const ReportsPage = () => {
   const handleExportPDF = async () => {
     setIsExporting(true);
     try {
-      await reportsApi.downloadPdf('transactions', queryParams);
+      const saved = await reportsApi.downloadPdf('transactions', queryParams);
       showToast({
-        title: 'PDF Downloaded',
-        message: 'Audit PDF report generated from live database records.',
+        title: 'PDF Saved to Downloads',
+        message: `Audit PDF saved as ${saved?.filename || 'PDF'} in ${saved?.path || 'Downloads'}.`,
         type: 'success',
       });
     } catch (err) {
@@ -349,18 +349,18 @@ export const ReportsPage = () => {
                 fontSize={11}
                 tickLine={false}
                 axisLine={false}
-                tickFormatter={(val) => `${currencySym}${Math.round(val / 1000)}k`}
+                tickFormatter={(val) => formatCompactAxis(val, currencySym)}
               />
               <Tooltip
                 content={({ active, payload, label }) => {
                   if (active && payload && payload.length) {
                     return (
-                      <div className="glass-panel p-3 rounded-xl border border-white/10 shadow-xl text-xs">
-                        <p className="font-semibold text-slate-200 mb-1">{label}</p>
+                      <div className="bg-white/95 dark:bg-slate-900/95 p-3 rounded-xl border border-slate-200 dark:border-white/15 shadow-xl text-xs">
+                        <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">{label}</p>
                         {payload.map((entry, index) => (
                           <div key={index} className="flex justify-between gap-4 py-0.5">
-                            <span className="text-slate-400 capitalize">{entry.name}:</span>
-                            <span className="font-mono font-bold text-slate-100">
+                            <span className="text-slate-600 dark:text-slate-400 capitalize">{entry.name}:</span>
+                            <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                               {formatCurrency(entry.value, currency)}
                             </span>
                           </div>

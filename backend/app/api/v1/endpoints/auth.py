@@ -1,7 +1,12 @@
-from typing import Any, Dict
-from fastapi import APIRouter, Depends, status, Request
+from typing import Any, Dict, Optional
+from urllib.parse import urlencode
+import certifi
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
+from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.db.session import get_db
 from app.schemas.auth import (
     RegisterRequest,
@@ -12,6 +17,7 @@ from app.schemas.auth import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
     ResetPasswordRequest,
+    GoogleAuthRequest,
     GenericMessageResponse,
 )
 from app.schemas.user import UserResponse
@@ -36,6 +42,7 @@ async def register(
         email=req.email,
         password=req.password,
         client_id=f"reg_{client_ip}_{req.email.strip().lower()}",
+        ip_address=client_ip,
     )
     user = result["user"]
     tokens = result["tokens"]
@@ -57,7 +64,12 @@ async def login(
     client_id = f"{client_ip}_{req.email}"
 
     service = AuthService(session)
-    result = await service.login(email=req.email, password=req.password, client_id=client_id)
+    result = await service.login(
+        email=req.email,
+        password=req.password,
+        client_id=client_id,
+        ip_address=client_ip,
+    )
     user = result["user"]
     tokens = result["tokens"]
     return {
@@ -65,6 +77,115 @@ async def login(
         "user": UserResponse.model_validate(user),
         "tokens": TokenResponse(**tokens)
     }
+
+
+@router.get("/providers")
+async def get_auth_providers():
+    """Returns configured third-party OAuth capabilities (Google Sign-In)."""
+    cid = (settings.GOOGLE_CLIENT_ID or "").strip() or None
+    csec = (settings.GOOGLE_CLIENT_SECRET or "").strip() or None
+    return {
+        "google_enabled": bool(cid),
+        "google_client_id": cid,
+        "google_oauth_redirect_enabled": bool(cid and csec),
+    }
+
+
+@router.post("/google", response_model=Dict[str, Any])
+async def google_auth_login(
+    req: GoogleAuthRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_db),
+):
+    """Sign in or auto-provision a FinAIOS workspace using a verified Google Account token."""
+    client_ip = request.client.host if request.client else "unknown"
+    service = AuthService(session)
+    result = await service.google_login(
+        id_token=req.id_token,
+        access_token=req.access_token,
+        client_id=f"google_{client_ip}",
+        ip_address=client_ip,
+    )
+    return {
+        "success": True,
+        "user": UserResponse.model_validate(result["user"]),
+        "tokens": TokenResponse(**result["tokens"]),
+    }
+
+
+@router.get("/google/login")
+async def google_oauth_redirect_start(request: Request, redirect_to: Optional[str] = Query(None)):
+    """Redirect browser directly to Google Accounts OAuth consent screen."""
+    cid = (settings.GOOGLE_CLIENT_ID or "").strip()
+    if not cid or not (settings.GOOGLE_CLIENT_SECRET or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="Google OAuth redirect requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET environment variables.",
+        )
+    callback_url = str(request.url_for("google_oauth_callback"))
+    params = {
+        "client_id": cid,
+        "redirect_uri": callback_url,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "access_type": "offline",
+        "prompt": "select_account",
+        "state": redirect_to or settings.FRONTEND_URL or "/",
+    }
+    return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}")
+
+
+@router.get("/google/callback", name="google_oauth_callback")
+async def google_oauth_callback(
+    request: Request,
+    code: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    error: Optional[str] = Query(None),
+    session: AsyncSession = Depends(get_db),
+):
+    target_base = (state or settings.FRONTEND_URL or "/").rstrip("/")
+    login_url = f"{target_base}/login" if not target_base.endswith("/login") else target_base
+    if error or not code:
+        return RedirectResponse(url=f"{login_url}?google_error={error or 'cancelled'}")
+
+    cid = (settings.GOOGLE_CLIENT_ID or "").strip()
+    csec = (settings.GOOGLE_CLIENT_SECRET or "").strip()
+    callback_url = str(request.url_for("google_oauth_callback"))
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0, verify=certifi.where()) as http_client:
+            tok_resp = await http_client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": cid,
+                    "client_secret": csec,
+                    "redirect_uri": callback_url,
+                    "grant_type": "authorization_code",
+                },
+            )
+            tok_data = tok_resp.json()
+            if tok_resp.status_code != 200 or (not tok_data.get("id_token") and not tok_data.get("access_token")):
+                return RedirectResponse(url=f"{login_url}?google_error=token_exchange_failed")
+
+        client_ip = request.client.host if request.client else "unknown"
+        service = AuthService(session)
+        result = await service.google_login(
+            id_token=tok_data.get("id_token"),
+            access_token=tok_data.get("access_token"),
+            client_id=f"google_{client_ip}",
+            ip_address=client_ip,
+        )
+        tokens = result["tokens"]
+        frag = urlencode(
+            {
+                "google_access_token": tokens["access_token"],
+                "google_refresh_token": tokens["refresh_token"],
+            }
+        )
+        return RedirectResponse(url=f"{login_url}#{frag}")
+    except Exception:
+        return RedirectResponse(url=f"{login_url}?google_error=oauth_failed")
 
 
 @router.post("/refresh", response_model=TokenResponse)

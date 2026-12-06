@@ -9,7 +9,9 @@ export const assistantApi = {
     }),
   voiceChat: (audioBlob, conversationId = null, currency = 'INR') => {
     const formData = new FormData();
-    formData.append('audio', audioBlob, 'voice.webm');
+    const mime = String(audioBlob?.type || '').toLowerCase();
+    const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : 'webm';
+    formData.append('audio', audioBlob, `voice.${ext}`);
     if (conversationId) formData.append('conversation_id', conversationId);
     formData.append('currency', currency || 'INR');
     return apiClient.post('/assistant/voice', formData);

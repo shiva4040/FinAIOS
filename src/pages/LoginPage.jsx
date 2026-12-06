@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { authApi } from '../api/auth';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
+import { GoogleSignInButton } from '../components/common/GoogleSignInButton';
 import { Lock, Mail, ArrowRight } from 'lucide-react';
 
 export const LoginPage = () => {
@@ -184,6 +185,17 @@ export const LoginPage = () => {
             >
               Sign In to Command Center
             </Button>
+
+            <div className="relative py-1">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-white/10" />
+              </div>
+              <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
+                <span className="px-2 bg-slate-900/90 text-slate-400">or</span>
+              </div>
+            </div>
+
+            <GoogleSignInButton rememberMe={rememberMe} label="Continue with Google Account" />
 
             <Button
               type="button"

@@ -65,7 +65,12 @@ export const InvoiceDetailPage = () => {
 
   const handleDownloadPdf = async () => {
     try {
-      await financeApi.downloadInvoicePdf(invoice.id, invoice.invoiceNumber || invoice.id);
+      const saved = await financeApi.downloadInvoicePdf(invoice.id, invoice.invoiceNumber || invoice.id);
+      showToast({
+        title: 'Invoice PDF Saved',
+        message: `Saved ${saved?.filename || 'invoice.pdf'} to ${saved?.path || 'Downloads'}.`,
+        type: 'success',
+      });
     } catch (err) {
       showToast({
         title: 'PDF Download Failed',

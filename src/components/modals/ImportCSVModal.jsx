@@ -5,6 +5,7 @@ import { Badge } from '../common/Badge';
 import { useFinance } from '../../context/FinanceContext';
 import { useToast } from '../../context/ToastContext';
 import { financeApi } from '../../api/finance';
+import { saveFileDownload } from '../../utils/download';
 import {
   Upload,
   FileText,
@@ -215,7 +216,7 @@ export const ImportCSVModal = ({ isOpen, onClose, onImportSuccess }) => {
     }
   };
 
-  const handleDownloadErrorCSV = () => {
+  const handleDownloadErrorCSV = async () => {
     if (!importResult || !importResult.errors || importResult.errors.length === 0) return;
 
     const headers = ['Row Number', 'Failure Reason', 'Raw Data'];
@@ -225,14 +226,14 @@ export const ImportCSVModal = ({ isOpen, onClose, onImportSuccess }) => {
       `"${JSON.stringify(e.raw_data || {}).replace(/"/g, '""')}"`,
     ]);
 
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `finai_import_errors_${Date.now()}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const filename = `finai_import_errors_${Date.now()}.csv`;
+    const saved = await saveFileDownload(csvContent, filename, 'text/csv;charset=utf-8');
+    showToast({
+      title: 'Error Report Saved',
+      message: `Saved ${filename} to ${saved?.path || 'Downloads'}.`,
+      type: 'info',
+    });
   };
 
   // Render Footer based on current Step

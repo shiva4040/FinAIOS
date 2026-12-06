@@ -23,13 +23,27 @@ class UserRepository:
         result = await self.session.execute(stmt)
         return result.scalars().first()
 
-    async def create(self, name: str, email: str, password_hash: str) -> User:
+    async def create(
+        self,
+        name: str,
+        email: str,
+        password_hash: str,
+        avatar_url: Optional[str] = None,
+        is_verified: bool = False,
+        auth_provider: str = "email",
+        last_login_at: Optional[datetime] = None,
+        last_login_ip: Optional[str] = None,
+    ) -> User:
         user = User(
             name=name.strip(),
             email=email.strip().lower(),
             password_hash=password_hash,
+            avatar_url=avatar_url,
             is_active=True,
-            is_verified=False
+            is_verified=is_verified,
+            auth_provider=auth_provider or "email",
+            last_login_at=last_login_at,
+            last_login_ip=last_login_ip,
         )
         self.session.add(user)
         await self.session.flush()

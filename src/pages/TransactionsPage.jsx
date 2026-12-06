@@ -13,6 +13,7 @@ import { AddTransactionModal } from '../components/modals/AddTransactionModal';
 import { AddCategoryModal } from '../components/modals/AddCategoryModal';
 import { ImportCSVModal } from '../components/modals/ImportCSVModal';
 import { formatCurrency, formatDate } from '../utils/formatters';
+import { saveFileDownload } from '../utils/download';
 import {
   Plus,
   Download,
@@ -110,33 +111,35 @@ export const TransactionsPage = () => {
     }
   };
 
-  const handleExportCSV = () => {
-    const headers = ['ID', 'Date', 'Type', 'Description', 'Category', 'Payment Method', 'Amount', 'Status', 'Reference'];
-    const rows = filteredTransactions.map((t) => [
-      t.id,
-      t.date,
-      t.type,
-      `"${t.description.replace(/"/g, '""')}"`,
-      t.category,
-      t.paymentMethod,
-      t.amount,
-      t.status,
-      t.reference || '',
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `FinAI_Transactions_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    showToast({
-      title: 'Export Generated',
-      message: `Exported ${filteredTransactions.length} transactions as CSV`,
-      type: 'success',
-    });
+  const handleExportCSV = async () => {
+    try {
+      const headers = ['ID', 'Date', 'Type', 'Description', 'Category', 'Payment Method', 'Amount', 'Status', 'Reference'];
+      const rows = filteredTransactions.map((t) => [
+        t.id,
+        t.date,
+        t.type,
+        `"${String(t.description || '').replace(/"/g, '""')}"`,
+        `"${String(t.category || '').replace(/"/g, '""')}"`,
+        `"${String(t.paymentMethod || '').replace(/"/g, '""')}"`,
+        t.amount,
+        t.status,
+        `"${String(t.reference || '').replace(/"/g, '""')}"`,
+      ]);
+      const csvText = '\uFEFF' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+      const filename = `FinAI_Transactions_${new Date().toISOString().split('T')[0]}.csv`;
+      const saved = await saveFileDownload(csvText, filename, 'text/csv;charset=utf-8');
+      showToast({
+        title: 'Export Saved to Downloads',
+        message: `Exported ${filteredTransactions.length} transaction(s) to ${saved?.path || filename}.`,
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Export Failed',
+        message: err?.message || 'Unable to export transactions CSV.',
+        type: 'error',
+      });
+    }
   };
 
   return (

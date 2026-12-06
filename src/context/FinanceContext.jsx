@@ -492,15 +492,25 @@ export const FinanceProvider = ({ children }) => {
   }, [invoices]);
 
   const monthlyCashFlowData = useMemo(() => {
-    if (dashboardSummary?.monthly_cash_flow?.length) {
-      return dashboardSummary.monthly_cash_flow.map((m) => ({
-        month: m.month_name,
-        income: Number(m.income || 0),
-        expenses: Number(m.expense || 0),
-        netFlow: Number(m.net_cashflow || 0),
-      }));
-    }
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const apiMonths = dashboardSummary?.monthly_cash_flow;
+    if (Array.isArray(apiMonths) && apiMonths.length > 0) {
+      const normalized = apiMonths.map((m, idx) => {
+        const inc = Number(m.income || 0);
+        const exp = Number(m.expense ?? m.expenses ?? 0);
+        const label = m.month_name || (typeof m.month === 'string' ? m.month : months[idx] || String(m.month || idx + 1));
+        return {
+          month: label,
+          income: inc,
+          expenses: exp,
+          netFlow: Number(m.net_cashflow ?? m.netFlow ?? inc - exp),
+        };
+      });
+      const hasAnyValue = normalized.some((r) => r.income > 0 || r.expenses > 0);
+      if (hasAnyValue || transactions.length === 0) {
+        return normalized;
+      }
+    }
     const buckets = months.map((month) => ({ month, income: 0, expenses: 0, netFlow: 0 }));
     for (const t of transactions) {
       if (!t.date) continue;
@@ -840,10 +850,11 @@ export const FinanceProvider = ({ children }) => {
 
   // Notifications Actions
   const markNotificationRead = async (id) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, is_read: true, read: true } : n))
-    );
-    setUnreadCount((prev) => Math.max(0, prev - 1));
+    setNotifications((prev) => {
+      const next = prev.map((n) => (n.id === id ? { ...n, is_read: true, read: true } : n));
+      setUnreadCount(next.filter((n) => !n.is_read && !n.read).length);
+      return next;
+    });
     try {
       await notificationsApi.markRead(id);
     } catch (e) {
@@ -862,10 +873,13 @@ export const FinanceProvider = ({ children }) => {
   };
 
   const deleteNotification = async (id) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    setNotifications((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      setUnreadCount(next.filter((n) => !n.is_read && !n.read).length);
+      return next;
+    });
     try {
       await notificationsApi.deleteNotification(id);
-      fetchNotifications();
     } catch (e) {
       console.error('Failed to delete notification on backend', e);
     }
