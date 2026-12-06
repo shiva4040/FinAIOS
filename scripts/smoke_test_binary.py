@@ -29,10 +29,17 @@ def main() -> None:
         raise SystemExit(f"Unexpected launcher output: {res.stdout}")
     print(f"Launcher verified: {res.stdout.strip()}")
 
-    with urllib.request.urlopen(CLOUD_HEALTH_URL, timeout=15) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        assert resp.status == 200 and data.get("status") == "healthy", f"Unhealthy cloud API: {data}"
-        print(f"Cloud Render backend verified: {data}")
+    last_err = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(CLOUD_HEALTH_URL, timeout=45) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                assert resp.status == 200 and data.get("status") == "healthy", f"Unhealthy cloud API: {data}"
+                print(f"Cloud Render backend verified: {data}")
+                return
+        except Exception as exc:
+            last_err = exc
+    raise SystemExit(f"Cloud Render health check failed after retries: {last_err}")
 
 
 if __name__ == "__main__":
