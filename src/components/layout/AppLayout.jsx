@@ -5,6 +5,7 @@ import { Navbar } from './Navbar';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { preloadAllAppRoutes } from '../../utils/routePrefetch';
+import { ErrorBoundary } from '../common/ErrorBoundary';
 
 function ContentFallback() {
   return (
@@ -80,9 +81,11 @@ export const AppLayout = () => {
                   : 'p-4 sm:p-6 lg:p-8'
             }`}
           >
-            <Suspense fallback={<ContentFallback />}>
-              <Outlet />
-            </Suspense>
+            <ErrorBoundary resetKey={location.pathname}>
+              <Suspense fallback={<ContentFallback />}>
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
           </main>
         </div>
       </div>

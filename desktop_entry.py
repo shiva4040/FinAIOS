@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = "1.1.14"
+APP_VERSION = "1.1.15"
 GITHUB_REPO = "shiva4040/finAI"
 CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://finaios.vercel.app/login?desktop=1")
 CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")
@@ -224,15 +224,24 @@ def _run_background_installer(download_url: str, asset_name: str, target_version
         )
 
         if sys.platform.startswith("win") and asset_name.endswith(".exe"):
-            bat_path = tmp_dir / "finaios_apply_update.bat"
-            bat_path.write_text(
-                f'@echo off\r\n'
-                f'timeout /t 2 /nobreak >nul\r\n'
-                f'start "" "{target}" /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /NORESTART\r\n',
-                encoding="utf-8",
+            # Launch the Inno Setup installer directly without cmd.exe / start "" quoting
+            flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200
             )
-            subprocess.Popen(["cmd", "/c", str(bat_path)], creationflags=0x08000000)
-            time.sleep(1.5)
+            try:
+                subprocess.Popen(
+                    [
+                        str(target),
+                        "/CLOSEAPPLICATIONS",
+                        "/FORCECLOSEAPPLICATIONS",
+                        "/NORESTART",
+                    ],
+                    creationflags=flags,
+                    close_fds=True,
+                )
+            except Exception:
+                os.startfile(str(target))
+            time.sleep(1.0)
             os._exit(0)
         elif sys.platform.startswith("linux") and asset_name.endswith(".deb"):
             subprocess.Popen(["pkexec", "dpkg", "-i", str(target)])

@@ -4,6 +4,7 @@ import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { FinanceProvider } from './context/FinanceContext';
 import { ToastProvider } from './context/ToastContext';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { routeImporters } from './utils/routePrefetch';
 
 // Layout
@@ -74,8 +75,9 @@ export function App() {
         <AuthProvider>
           <FinanceProvider>
             <BrowserRouter>
-              <Suspense fallback={<RouteLoader />}>
-                <Routes>
+              <ErrorBoundary>
+                <Suspense fallback={<RouteLoader />}>
+                  <Routes>
                   {/* Public Project Info & Download Page (inside Desktop Software, jump straight into app) */}
                   <Route
                     path="/"
@@ -114,6 +116,7 @@ export function App() {
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </Suspense>
+              </ErrorBoundary>
             </BrowserRouter>
           </FinanceProvider>
         </AuthProvider>
