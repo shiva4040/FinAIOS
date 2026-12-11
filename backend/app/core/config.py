@@ -54,6 +54,13 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: Optional[str] = None
     SMTP_FROM: Optional[str] = None
 
+    # Merchant Payment & Billing Integration (UPI / QR / Razorpay)
+    MERCHANT_UPI_ID: str = "finaios@upi"
+    MERCHANT_PAYEE_NAME: str = "FinAIOS"
+    MERCHANT_SUPPORT_EMAIL: str = "billing@finaios.in"
+    RAZORPAY_KEY_ID: Optional[str] = None
+    RAZORPAY_KEY_SECRET: Optional[str] = None
+
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:5173",

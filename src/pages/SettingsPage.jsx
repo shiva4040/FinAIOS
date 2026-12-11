@@ -106,6 +106,7 @@ export const SettingsPage = () => {
     newPassword: '',
   });
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [paymentTab, setPaymentTab] = useState('upi');
 
   const [dateFormat, setDateFormat] = useState(userSettings?.date_format || 'DD MMM YYYY');
   const [language, setLanguage] = useState(userSettings?.language || 'en');
@@ -635,8 +636,8 @@ export const SettingsPage = () => {
   ];
 
   return (
-    <div className="space-y-6 sm:space-y-8 animate-fade-in max-w-5xl mx-auto">
-      <div>
+    <div className="space-y-6 sm:space-y-8 animate-fade-in max-w-5xl mx-auto w-full">
+      <div className="text-center">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-sans">
           {t('settingsTitle')}
         </h1>
@@ -645,7 +646,7 @@ export const SettingsPage = () => {
         </p>
       </div>
 
-      <div className="flex items-center gap-1.5 border-b border-slate-200 dark:border-white/10 pb-2 overflow-x-auto no-scrollbar">
+      <div className="flex items-center justify-start sm:justify-center gap-1.5 border-b border-slate-200 dark:border-white/10 pb-2 overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -1616,131 +1617,181 @@ export const SettingsPage = () => {
               </div>
             )}
 
-            {/* Full-Width Primary Activation CTA Bar */}
-            <div className="max-w-xl mx-auto space-y-2 text-center">
-              <Button
-                type="button"
-                variant="primary"
-                size="lg"
-                className="w-full rounded-full py-3.5 text-sm font-bold bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 shadow-lg shadow-indigo-600/25"
-                disabled={billingStatus?.current_tier === selectedCompareTier || upgradingTier !== null || loadingBilling}
-                isLoading={upgradingTier === selectedCompareTier}
-                onClick={() => handleUpgradePlan(selectedCompareTier)}
-              >
-                {billingStatus?.current_tier === selectedCompareTier
-                  ? `${selectedCompareTier === 'gold' ? 'Gold' : 'Silver'} Plan Active`
-                  : `Activate ${selectedCompareTier === 'gold' ? 'Gold' : 'Silver'} (${
-                      billingCycle === 'yearly'
-                        ? selectedCompareTier === 'gold'
-                          ? '₹12,990/yr'
-                          : '₹4,990/yr'
-                        : selectedCompareTier === 'gold'
-                          ? '₹1,299/mo'
-                          : '₹499/mo'
-                    })`}
-              </Button>
-              {billingStatus?.current_tier !== 'basic' && (
-                <button
-                  type="button"
-                  onClick={() => handleUpgradePlan('basic')}
-                  className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
-                >
-                  Switch back to Starter Free
-                </button>
-              )}
-            </div>
-
-            {/* Billing Contact List & UPI Transaction Section */}
-            <div className="pt-4 border-t border-slate-200/70 dark:border-white/10 grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl glass-subtle border border-slate-200/80 dark:border-white/10 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <QrCode className="w-4 h-4 text-indigo-500" />
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider">
-                      {t('upiContactHeading')}
-                    </h4>
-                  </div>
-                  <Badge variant="purple" size="sm">UPI Instant</Badge>
+            {/* Clean SaaS Checkout Panel (UPI QR / Cards & Net Banking / License Key) */}
+            {billingStatus?.current_tier === selectedCompareTier ? (
+              <div className="max-w-xl mx-auto p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-center space-y-2">
+                <div className="inline-flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{selectedCompareTier === 'gold' ? 'Gold' : 'Silver'} Plan is Active</span>
                 </div>
-
-                <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
-                  <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/60 dark:border-white/10">
-                    <div>
-                      <span className="text-[10px] text-slate-500 block">Official FinAIOS UPI Handle</span>
-                      <code className="font-mono font-bold text-indigo-600 dark:text-indigo-300">
-                        {billingStatus?.payment_contact?.upi_id || 'finaios@upi'}
-                      </code>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(billingStatus?.payment_contact?.upi_id || 'finaios@upi');
-                          showToast({ title: 'UPI ID Copied', message: 'finaios@upi copied to clipboard.', type: 'success' });
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold hover:bg-indigo-100"
-                      >
-                        <Copy className="w-3 h-3" />
-                        <span>Copy</span>
-                      </button>
-                      <a
-                        href={`upi://pay?pa=${billingStatus?.payment_contact?.upi_id || 'finaios@upi'}&pn=FinAIOS&am=${selectedCompareTier === 'gold' ? (billingCycle === 'yearly' ? '12990' : '1299') : (billingCycle === 'yearly' ? '4990' : '499')}&cu=INR`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500"
-                      >
-                        Pay {selectedCompareTier === 'gold' ? (billingCycle === 'yearly' ? '₹12,990' : '₹1,299') : (billingCycle === 'yearly' ? '₹4,990' : '₹499')}
-                      </a>
-                    </div>
+                {billingStatus?.current_tier !== 'basic' && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => handleUpgradePlan('basic')}
+                      className="text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
+                    >
+                      Switch back to Starter Free
+                    </button>
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px]">
-                    <div className="flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                      <span>{billingStatus?.payment_contact?.support_email || 'billing@finaios.in'}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span>{billingStatus?.payment_contact?.helpline || '+91 8000-404-404'}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 sm:col-span-2 text-slate-500 dark:text-slate-400">
-                      <Building2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        Supported UPI Apps:{' '}
-                        {(billingStatus?.payment_contact?.supported_apps || ['GPay', 'PhonePe', 'Paytm', 'BHIM']).join(' · ')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                )}
               </div>
+            ) : (
+              (() => {
+                const planAmount =
+                  billingCycle === 'yearly'
+                    ? selectedCompareTier === 'gold'
+                      ? '12990'
+                      : '4990'
+                    : selectedCompareTier === 'gold'
+                      ? '1299'
+                      : '499';
+                const planAmountDisplay =
+                  billingCycle === 'yearly'
+                    ? selectedCompareTier === 'gold'
+                      ? '₹12,990/yr'
+                      : '₹4,990/yr'
+                    : selectedCompareTier === 'gold'
+                      ? '₹1,299/mo'
+                      : '₹499/mo';
+                const upiId = billingStatus?.payment_contact?.upi_id || 'finaios@upi';
+                const payeeName = billingStatus?.payment_contact?.payee_name || 'FinAIOS';
+                const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${planAmount}&cu=INR&tn=${encodeURIComponent(`FinAIOS ${selectedCompareTier.toUpperCase()} Plan`)}`;
+                const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiUri)}`;
 
-              <div className="p-4 rounded-2xl glass-subtle border border-slate-200/80 dark:border-white/10 space-y-3 flex flex-col justify-between">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Input
-                    label="UPI Transaction ID / UTR Ref"
-                    placeholder="e.g. 432198765432"
-                    value={upiRefInput}
-                    onChange={(e) => setUpiRefInput(e.target.value)}
-                  />
-                  <Input
-                    label="Or Commercial License Key"
-                    placeholder="FAI-GOLD-... (optional)"
-                    value={licenseKeyInput}
-                    onChange={(e) => setLicenseKeyInput(e.target.value)}
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                  {billingStatus?.license_key_masked ? (
-                    <span>
-                      Saved Ref / Key:{' '}
-                      <code className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
-                        {billingStatus.license_key_masked}
-                      </code>
-                    </span>
-                  ) : (
-                    <span>Enter your UPI UTR after paying to activate Silver or Gold immediately.</span>
-                  )}
-                </div>
-              </div>
-            </div>
+                return (
+                  <div className="max-w-2xl mx-auto rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-zinc-900/70 p-5 space-y-4 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-white/10 pb-3">
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                          Checkout · {selectedCompareTier === 'gold' ? 'Gold' : 'Silver'} ({planAmountDisplay})
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Complete payment to unlock {selectedCompareTier === 'gold' ? 'Gold' : 'Silver'} features.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 bg-slate-100 dark:bg-white/5 p-1 rounded-xl text-[11px] font-semibold">
+                        {[
+                          { id: 'upi', label: 'UPI / QR Code' },
+                          { id: 'card', label: 'Cards & NetBanking' },
+                          { id: 'license', label: 'License Key' },
+                        ].map((tabItem) => (
+                          <button
+                            key={tabItem.id}
+                            type="button"
+                            onClick={() => setPaymentTab(tabItem.id)}
+                            className={`px-3 py-1.5 rounded-lg transition-colors ${
+                              paymentTab === tabItem.id
+                                ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-sm'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {tabItem.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {paymentTab === 'upi' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+                        <div className="sm:col-span-5 flex flex-col items-center gap-2 p-3 rounded-xl bg-white border border-slate-200">
+                          <img
+                            src={qrSrc}
+                            alt="FinAIOS UPI QR Code"
+                            className="w-40 h-40 rounded-lg object-contain"
+                          />
+                          <span className="text-[10px] font-mono text-slate-600">
+                            Scan with GPay, PhonePe, Paytm
+                          </span>
+                        </div>
+                        <div className="sm:col-span-7 space-y-3">
+                          <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 text-xs">
+                            <div className="min-w-0">
+                              <span className="text-[10px] text-slate-500 block">Payee UPI ID ({payeeName})</span>
+                              <code className="font-mono font-bold text-indigo-600 dark:text-indigo-300 truncate block">
+                                {upiId}
+                              </code>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(upiId);
+                                  showToast({ title: 'UPI ID Copied', message: `${upiId} copied.`, type: 'success' });
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-semibold"
+                              >
+                                Copy
+                              </button>
+                              <a
+                                href={upiUri}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold"
+                              >
+                                Open UPI App
+                              </a>
+                            </div>
+                          </div>
+
+                          <Input
+                            label="12-Digit UPI UTR / Reference Number"
+                            placeholder="e.g. 432198765432"
+                            value={upiRefInput}
+                            onChange={(e) => setUpiRefInput(e.target.value)}
+                          />
+
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="md"
+                            className="w-full"
+                            isLoading={upgradingTier === selectedCompareTier}
+                            disabled={upgradingTier !== null || loadingBilling}
+                            onClick={() => handleUpgradePlan(selectedCompareTier)}
+                          >
+                            Verify Payment &amp; Activate {selectedCompareTier === 'gold' ? 'Gold' : 'Silver'}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {paymentTab === 'card' && (
+                      <div className="p-4 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/10 space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          Cards &amp; Net Banking Gateway (Razorpay)
+                        </div>
+                        <p className="leading-relaxed">
+                          Instant Cards &amp; Net Banking checkout activates automatically once your Razorpay Merchant keys
+                          (<code className="font-mono">RAZORPAY_KEY_ID</code> and <code className="font-mono">RAZORPAY_KEY_SECRET</code>) are connected on Render.
+                          Meanwhile, use the <strong>UPI / QR Code</strong> tab for instant payment.
+                        </p>
+                      </div>
+                    )}
+
+                    {paymentTab === 'license' && (
+                      <div className="space-y-3">
+                        <Input
+                          label="Commercial License Key"
+                          placeholder="FINAI-GOLD-XXXX-XXXX"
+                          value={licenseKeyInput}
+                          onChange={(e) => setLicenseKeyInput(e.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="md"
+                          className="w-full"
+                          isLoading={upgradingTier === selectedCompareTier}
+                          disabled={upgradingTier !== null || loadingBilling}
+                          onClick={() => handleUpgradePlan(selectedCompareTier)}
+                        >
+                          Activate with License Key
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            )}
           </GlassCard>
 
           <GlassCard className="p-6 space-y-3">

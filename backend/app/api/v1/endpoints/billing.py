@@ -161,10 +161,10 @@ def _build_comparison_rows() -> List[ComparisonRow]:
 
 def _build_payment_contact() -> PaymentContactInfo:
     return PaymentContactInfo(
-        upi_id="finaios@upi",
-        payee_name="FinAIOS Treasury Desk",
-        support_email="billing@finaios.in",
-        account_contact="support@finaios.in",
+        upi_id=(settings.MERCHANT_UPI_ID or "finaios@upi").strip(),
+        payee_name=(settings.MERCHANT_PAYEE_NAME or "FinAIOS").strip(),
+        support_email=(settings.MERCHANT_SUPPORT_EMAIL or "billing@finaios.in").strip(),
+        account_contact=(settings.MERCHANT_SUPPORT_EMAIL or "support@finaios.in").strip(),
         helpline="+91 8000-404-404",
         supported_apps=["Google Pay", "PhonePe", "Paytm", "BHIM UPI"],
     )
@@ -209,12 +209,12 @@ async def upgrade_plan(
         is_dev = (current_user.email or "").strip().lower() in admin_set
         upi_ref = (req.upi_reference or "").strip()
         lic_key = (req.license_key or "").strip().upper()
-        has_valid_upi = len(upi_ref) >= 10 and upi_ref.isalnum()
+        has_valid_upi = len(upi_ref) == 12 and upi_ref.isdigit()
         has_valid_license = len(lic_key) >= 14 and lic_key.startswith(("FINAI-SILVER-", "FINAI-GOLD-", "FINAI-PRO-"))
         if not (is_dev or has_valid_upi or has_valid_license):
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail="Payment verification required: Complete the UPI payment and enter your 10+ character UTR / Transaction Reference or a valid License Key to unlock Silver or Gold.",
+                detail="Payment verification required: Complete the UPI / QR payment and enter your valid 12-digit numeric UTR or License Key to unlock Silver or Gold.",
             )
 
     pref_repo = PreferenceRepository(session)
