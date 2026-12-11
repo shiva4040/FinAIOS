@@ -391,6 +391,7 @@ export const LandingPage = () => {
                   }
                   aria-label="Choose version"
                   title="Choose version"
+                  style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
                   className="px-3 py-3.5 rounded-r-2xl bg-slate-900 hover:bg-slate-800 text-white border-l border-white/10 transition-colors"
                 >
                   <ChevronDown className="w-4 h-4" />
@@ -608,6 +609,7 @@ export const LandingPage = () => {
                             }}
                             aria-label={`Choose ${plat.label} version`}
                             title="Choose version"
+                            style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
                             className="px-3 py-2.5 rounded-r-xl bg-slate-900 hover:bg-slate-800 text-white border-l border-white/10 transition-colors"
                           >
                             <ChevronDown className="w-3.5 h-3.5" />

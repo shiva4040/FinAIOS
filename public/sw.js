@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'finaios-shell-v1';
+const CACHE_VERSION = 'finaios-shell-v2';
 const SHELL_URLS = [
   '/',
   '/login',
@@ -38,27 +38,21 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // Navigation requests: serve cached app shell immediately (0ms, works offline) and refresh in background
+  // Navigation requests: network-first when online so new deploys show immediately, instant cache fallback when offline
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_VERSION).then(async (cache) => {
-        const cached =
-          (await cache.match('/index.html')) || (await cache.match(request));
-        const networkPromise = fetch(request)
-          .then((resp) => {
-            if (resp && resp.ok) {
-              cache.put('/index.html', resp.clone()).catch(() => {});
-            }
-            return resp;
-          })
-          .catch(() => null);
-
-        if (cached) {
-          event.waitUntil(networkPromise);
-          return cached;
+        try {
+          const net = await fetch(request);
+          if (net && net.ok) {
+            cache.put('/index.html', net.clone()).catch(() => {});
+          }
+          return net;
+        } catch {
+          const cached =
+            (await cache.match('/index.html')) || (await cache.match(request));
+          return cached || new Response('Offline', { status: 503 });
         }
-        const net = await networkPromise;
-        return net || new Response('Offline', { status: 503 });
       })
     );
     return;
