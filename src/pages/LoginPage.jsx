@@ -14,7 +14,6 @@ export const LoginPage = () => {
   const [rememberMe, setRememberMe] = useState(true);
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(false);
-  const [isGuestLoading, setIsGuestLoading] = useState(false);
 
   // 3-step Forgot Password OTP Modal state
   const [resetModalOpen, setResetModalOpen] = useState(false);
@@ -26,7 +25,7 @@ export const LoginPage = () => {
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState('');
 
-  const { login, signup } = useAuth();
+  const { login } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -145,32 +144,6 @@ export const LoginPage = () => {
     }
   };
 
-  const handleGuestAccess = async () => {
-    setIsGuestLoading(true);
-    try {
-      const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      await signup({
-        name: 'Guest Workspace',
-        email: `guest-${suffix}@finaios.in`,
-        password: `FinAIOS#${suffix}9A`,
-      });
-      showToast({
-        title: 'Guest Demo Active',
-        message: 'Guest mode includes Ledger & Invoices. Sign up or log in to unlock FinAIOS AI Chatbot.',
-        type: 'info',
-      });
-      navigate('/dashboard');
-    } catch (err) {
-      showToast({
-        title: 'Guest Launch Failed',
-        message: err?.message || 'Unable to start guest session.',
-        type: 'error',
-      });
-    } finally {
-      setIsGuestLoading(false);
-    }
-  };
-
   return (
     <div className="min-h-[100dvh] relative flex items-center justify-center p-4 sm:p-6 bg-fin-bg-light dark:bg-fin-bg-dark overflow-x-hidden">
       <div className="ambient-glow" aria-hidden="true">
@@ -263,17 +236,6 @@ export const LoginPage = () => {
             </div>
 
             <GoogleSignInButton rememberMe={rememberMe} label="Continue with Google Account" />
-
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              className="w-full"
-              isLoading={isGuestLoading}
-              onClick={handleGuestAccess}
-            >
-              Continue as Guest (Ledger Demo — No AI)
-            </Button>
           </form>
 
           <div className="mt-6 pt-5 border-t border-white/10 text-center space-y-2">
