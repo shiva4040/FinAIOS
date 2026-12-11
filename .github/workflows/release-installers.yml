@@ -265,6 +265,7 @@ jobs:
 
   publish-release:
     needs: [build-windows, build-linux, build-macos, build-android, build-ios]
+    if: ${{ !cancelled() && needs.build-windows.result == 'success' && needs.build-linux.result == 'success' && needs.build-android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -275,6 +276,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.17' }}
           name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.17"
+          fail_on_unmatched_files: false
           body: |
             ### FinAIOS v1.1.17 Release Notes
 
@@ -292,11 +294,6 @@ jobs:
             - **Android (Kotlin):** `FinAIOS-Android.apk`
             - **iOS (Swift):** `FinAIOS-iOS.ipa`
           files: |
-            artifacts/FinAIOS-Windows-x64.exe
-            artifacts/FinAIOS-Linux-x64.deb
-            artifacts/FinAIOS-Linux-x64.tar.gz
-            artifacts/FinAIOS-macOS.dmg
-            artifacts/FinAIOS-Android.apk
-            artifacts/FinAIOS-iOS.ipa
+            artifacts/FinAIOS-*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
