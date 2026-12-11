@@ -20,6 +20,7 @@ import {
   Laptop,
   Lock,
   HardDrive,
+  ChevronDown,
 } from 'lucide-react';
 
 const GITHUB_REPO_URL = 'https://github.com/shiva4040/finAI';
@@ -143,6 +144,7 @@ export const LandingPage = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [latestVersion, setLatestVersion] = useState('v1.1.17');
   const [releaseHistory, setReleaseHistory] = useState([]);
+  const [openVersionMenu, setOpenVersionMenu] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -368,19 +370,62 @@ export const LandingPage = () => {
 
           {/* Primary Download & Action Row */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
-            <a
-              href={primaryPlatform.url}
-              onClick={() => handleDownloadClick(primaryPlatform.id, primaryPlatform.filename)}
-              className="btn-tactile inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-lg shadow-slate-900/15 whitespace-nowrap"
-            >
-              <Download className="w-4 h-4" />
-              <span>
-                Download for {primaryPlatform.label} ({primaryPlatform.ext})
-              </span>
-              <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/15 text-indigo-200 border border-white/15">
-                {latestVersion}
-              </span>
-            </a>
+            <div className="relative inline-flex items-stretch">
+              <a
+                href={primaryPlatform.url}
+                onClick={() => handleDownloadClick(primaryPlatform.id, primaryPlatform.filename)}
+                className={`btn-tactile inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white shadow-lg shadow-slate-900/15 whitespace-nowrap ${
+                  releaseHistory.length > 0 ? 'rounded-l-2xl' : 'rounded-2xl'
+                }`}
+              >
+                <Download className="w-4 h-4" />
+                <span>
+                  Download for {primaryPlatform.label} ({primaryPlatform.ext})
+                </span>
+              </a>
+              {releaseHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenVersionMenu((prev) => (prev === 'hero' ? null : 'hero'))
+                  }
+                  aria-label="Choose version"
+                  title="Choose version"
+                  className="px-2.5 py-3.5 rounded-r-2xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border-l border-white/15 shadow-lg shadow-slate-900/15 transition-colors"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+              )}
+              {openVersionMenu === 'hero' && releaseHistory.length > 0 && (
+                <div className="absolute left-0 top-full mt-2 w-60 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50 text-left">
+                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Select Version ({primaryPlatform.ext})
+                  </div>
+                  {releaseHistory.map((rel) => {
+                    const tag = rel.tag_name || '';
+                    const asset = (rel.assets || []).find((a) => a.name === primaryPlatform.filename);
+                    const href = asset?.browser_download_url || rel.html_url;
+                    const dateLabel = rel.published_at
+                      ? new Date(rel.published_at).toLocaleDateString()
+                      : '';
+                    return (
+                      <a
+                        key={rel.id || tag}
+                        href={href}
+                        onClick={() => {
+                          setOpenVersionMenu(null);
+                          handleDownloadClick(primaryPlatform.id, primaryPlatform.filename);
+                        }}
+                        className="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 text-slate-700"
+                      >
+                        <span className="font-mono font-semibold text-slate-900">{tag}</span>
+                        <span className="text-[10px] text-slate-400">{dateLabel}</span>
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <a
               href="#downloads"
@@ -543,20 +588,70 @@ export const LandingPage = () => {
                     <p className="text-xs text-slate-500 mb-5">{plat.subtitle}</p>
 
                     <div className="space-y-2">
-                      <a
-                        href={plat.url}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDownloadClick(plat.id, plat.filename);
-                        }}
-                        className="btn-tactile w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download {plat.ext}</span>
-                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-white/15 text-indigo-200">
-                          {latestVersion}
-                        </span>
-                      </a>
+                      <div className="relative flex items-stretch w-full">
+                        <a
+                          href={plat.url}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDownloadClick(plat.id, plat.filename);
+                          }}
+                          className={`btn-tactile flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white ${
+                            releaseHistory.length > 0 ? 'rounded-l-xl' : 'rounded-xl'
+                          }`}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Download {plat.ext}</span>
+                          <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-white/15 text-indigo-200">
+                            {latestVersion}
+                          </span>
+                        </a>
+                        {releaseHistory.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenVersionMenu((prev) => (prev === plat.id ? null : plat.id));
+                            }}
+                            aria-label={`Choose ${plat.label} version`}
+                            title="Choose version"
+                            className="px-2.5 py-2.5 rounded-r-xl bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border-l border-white/15 transition-colors"
+                          >
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {openVersionMenu === plat.id && releaseHistory.length > 0 && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute right-0 top-full mt-1.5 w-56 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-50 text-left"
+                          >
+                            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              {plat.label} Versions
+                            </div>
+                            {releaseHistory.map((rel) => {
+                              const tag = rel.tag_name || '';
+                              const asset = (rel.assets || []).find((a) => a.name === plat.filename);
+                              const href = asset?.browser_download_url || rel.html_url;
+                              const dateLabel = rel.published_at
+                                ? new Date(rel.published_at).toLocaleDateString()
+                                : '';
+                              return (
+                                <a
+                                  key={rel.id || tag}
+                                  href={href}
+                                  onClick={() => {
+                                    setOpenVersionMenu(null);
+                                    handleDownloadClick(plat.id, plat.filename);
+                                  }}
+                                  className="flex items-center justify-between px-3 py-1.5 text-xs hover:bg-slate-50 text-slate-700"
+                                >
+                                  <span className="font-mono font-semibold text-slate-900">{tag}</span>
+                                  <span className="text-[10px] text-slate-400">{dateLabel}</span>
+                                </a>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
 
                       {plat.altUrl && (
                         <a
@@ -577,45 +672,6 @@ export const LandingPage = () => {
               );
             })}
           </div>
-
-          {releaseHistory.length > 0 && (
-            <div className="rounded-2xl bg-white/80 backdrop-blur-md border border-slate-200/90 p-5 space-y-3 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-slate-900">All Release Versions</h3>
-                <span className="text-[11px] text-slate-500">Direct installer links by version</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {releaseHistory.map((rel) => {
-                  const tag = rel.tag_name || '';
-                  const asset = (rel.assets || []).find((a) => a.name === primaryPlatform.filename);
-                  const href = asset?.browser_download_url || rel.html_url;
-                  const dateLabel = rel.published_at
-                    ? new Date(rel.published_at).toLocaleDateString()
-                    : '';
-                  return (
-                    <a
-                      key={rel.id || tag}
-                      href={href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 transition-colors text-xs"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-mono font-bold text-slate-900">{tag}</span>
-                        {dateLabel && (
-                          <span className="block text-[10px] text-slate-500">{dateLabel}</span>
-                        )}
-                      </div>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 shrink-0">
-                        <Download className="w-3 h-3" />
-                        {primaryPlatform.ext}
-                      </span>
-                    </a>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </section>
 
         {/* Minimal Features Grid */}
