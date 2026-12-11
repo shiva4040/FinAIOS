@@ -40,82 +40,91 @@
 
   /* Dark mode select options */
   select option {
-    background-color: #09090b;
+    background-color: #181b21;
     color: #f4f4f5;
   }
 }
 
 /* =========================================================================
-   PURE OBSIDIAN THEME (Pitch Black, Zero Blue Tint)
+   OBSIDIAN GRAPHITE THEME (Rich Charcoal-Gray Dark)
    ========================================================================= */
 .glass-panel {
-  background: rgba(9, 9, 11, 0.90);
+  background: rgba(24, 27, 33, 0.90);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .glass-card {
-  background: rgba(16, 16, 20, 0.82);
+  background: rgba(31, 35, 42, 0.84);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .glass-card:hover {
-  background: rgba(24, 24, 28, 0.9);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(38, 43, 52, 0.92);
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .glass-subtle {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .glass-input {
-  background: rgba(12, 12, 15, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(20, 23, 28, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   color: #f4f4f5;
   transition: all 0.2s ease;
 }
 
 .glass-input:focus {
-  background: rgba(18, 18, 22, 0.95);
+  background: rgba(27, 31, 38, 0.96);
   border-color: rgba(161, 161, 170, 0.6);
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08);
   outline: none;
 }
 
 /* =========================================================================
-   NIGHT VISION THEME (Ultra Low-Glare Tactical Eye Comfort)
+   NIGHT VISION THEME (Warm Amber Blue-Light Filter + Customizable Warmth)
    ========================================================================= */
 html.night,
 html.night body,
 html.night .bg-fin-bg-dark {
-  background-color: #020503 !important;
-  color: #d1fae5;
+  background-color: #16120c !important;
+  color: #fef3c7;
+}
+
+html.night::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  background: rgba(255, 162, 40, var(--night-warmth-alpha, 0.14));
 }
 
 html.night .glass-panel {
-  background: rgba(5, 12, 8, 0.92);
-  border-color: rgba(16, 185, 129, 0.18);
+  background: rgba(28, 22, 15, 0.92);
+  border-color: rgba(245, 158, 11, 0.18);
 }
 
 html.night .glass-card {
-  background: rgba(7, 17, 11, 0.86);
-  border-color: rgba(16, 185, 129, 0.16);
+  background: rgba(36, 29, 20, 0.88);
+  border-color: rgba(245, 158, 11, 0.16);
 }
 
 html.night .glass-card:hover {
-  background: rgba(10, 24, 15, 0.94);
-  border-color: rgba(52, 211, 153, 0.28);
+  background: rgba(45, 36, 25, 0.94);
+  border-color: rgba(251, 191, 36, 0.30);
 }
 
 html.night .glass-input {
-  background: rgba(4, 10, 7, 0.9);
-  border-color: rgba(16, 185, 129, 0.22);
-  color: #ecfdf5;
+  background: rgba(24, 19, 13, 0.9);
+  border-color: rgba(245, 158, 11, 0.22);
+  color: #fef3c7;
 }
 
 html.night .ambient-circle-1,

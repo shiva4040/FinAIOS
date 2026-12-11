@@ -59,6 +59,8 @@ export const SettingsPage = () => {
   const {
     theme,
     setTheme,
+    nightWarmth,
+    setNightWarmth,
     setAppLanguage,
     t,
     systemProfile,
@@ -1039,7 +1041,7 @@ export const SettingsPage = () => {
               onClick={() => handleThemeSelect('dark')}
               className={`p-5 rounded-2xl border cursor-pointer transition-all ${
                 theme === 'dark'
-                  ? 'border-zinc-400 bg-black/80 shadow-glass-glow ring-1 ring-zinc-400'
+                  ? 'border-zinc-400 bg-zinc-800/80 shadow-glass-glow ring-1 ring-zinc-400'
                   : 'glass-subtle hover:border-white/20'
               }`}
             >
@@ -1047,13 +1049,13 @@ export const SettingsPage = () => {
                 <div className="flex items-center gap-2">
                   <Moon className="w-5 h-5 text-zinc-200" />
                   <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Pure Obsidian
+                    Obsidian Graphite
                   </h4>
                 </div>
                 {theme === 'dark' && <Badge variant="purple" size="sm">Active</Badge>}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                True pitch-black Obsidian surface with zero blue tint and crisp contrast.
+                Rich charcoal-gray obsidian surface with balanced contrast and zero blue glare.
               </p>
             </div>
 
@@ -1061,13 +1063,13 @@ export const SettingsPage = () => {
               onClick={() => handleThemeSelect('night')}
               className={`p-5 rounded-2xl border cursor-pointer transition-all ${
                 theme === 'night'
-                  ? 'border-emerald-500 bg-emerald-950/30 shadow-glass-glow ring-1 ring-emerald-500'
+                  ? 'border-amber-500 bg-amber-950/30 shadow-glass-glow ring-1 ring-amber-500'
                   : 'glass-subtle hover:border-white/20'
               }`}
             >
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Eye className="w-5 h-5 text-emerald-400" />
+                  <Eye className="w-5 h-5 text-amber-400" />
                   <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     Night Vision
                   </h4>
@@ -1075,8 +1077,43 @@ export const SettingsPage = () => {
                 {theme === 'night' && <Badge variant="purple" size="sm">Active</Badge>}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Ultra-low-glare night mode engineered for late-night eye comfort.
+                Warm amber blue-light filter for comfortable late-night reading.
               </p>
+            </div>
+          </div>
+
+          {/* Customizable Night Vision Warmth Slider */}
+          <div className="p-4 rounded-2xl border border-amber-500/20 bg-amber-500/[0.05] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <Eye className="w-4 h-4 text-amber-500" />
+                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Night Vision Warmth Intensity
+                </span>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300">
+                  {nightWarmth}%
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Adjust the warm yellow tint strength when Night Vision mode is active.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 w-full sm:w-64">
+              <span className="text-[10px] font-mono text-slate-400">10%</span>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                step={5}
+                value={nightWarmth}
+                onChange={(e) => {
+                  setNightWarmth(Number(e.target.value));
+                  if (theme !== 'night') handleThemeSelect('night');
+                }}
+                aria-label="Night Vision warmth intensity"
+                className="flex-1 accent-amber-500 cursor-pointer"
+              />
+              <span className="text-[10px] font-mono text-slate-400">100%</span>
             </div>
           </div>
 

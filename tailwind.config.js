@@ -10,15 +10,15 @@ export default {
       colors: {
         fin: {
           bg: {
-            dark: '#000000',
+            dark: '#121418',
             light: '#f8fafc',
           },
           panel: {
-            dark: 'rgba(10, 10, 12, 0.90)',
+            dark: 'rgba(24, 27, 33, 0.90)',
             light: 'rgba(255, 255, 255, 0.85)',
           },
           card: {
-            dark: 'rgba(18, 18, 22, 0.84)',
+            dark: 'rgba(32, 36, 43, 0.86)',
             light: 'rgba(255, 255, 255, 0.75)',
           },
           border: {

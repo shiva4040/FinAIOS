@@ -53,6 +53,25 @@ export const ThemeProvider = ({ children }) => {
     }
   });
 
+  const [nightWarmth, setNightWarmthState] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('finai_night_warmth'));
+      return Number.isFinite(saved) && saved >= 10 && saved <= 100 ? saved : 45;
+    } catch {
+      return 45;
+    }
+  });
+
+  const setNightWarmth = useCallback((val) => {
+    const clamped = Math.max(10, Math.min(100, Number(val) || 45));
+    setNightWarmthState(clamped);
+    try {
+      localStorage.setItem('finai_night_warmth', String(clamped));
+    } catch {
+      // ignore storage error
+    }
+  }, []);
+
   const [systemDark, setSystemDark] = useState(() => getSystemDarkPreference());
   const [systemPrefs, setSystemPrefs] = useState(() => loadSystemPrefs());
   const [isFullscreen, setIsFullscreen] = useState(() => loadSystemPrefs().launch_mode === 'fullscreen');
@@ -152,10 +171,11 @@ export const ThemeProvider = ({ children }) => {
       root.dataset.density = systemPrefs.density;
       root.dataset.borderless = String(Boolean(systemPrefs.frameless));
       root.dataset.fullscreen = String(Boolean(isFullscreen));
+      root.style.setProperty('--night-warmth-alpha', ((nightWarmth / 100) * 0.26).toFixed(3));
     } catch (e) {
       console.error(e);
     }
-  }, [theme, resolvedTheme, systemProfile.os, effectiveSkin, systemPrefs.density, systemPrefs.frameless, isFullscreen]);
+  }, [theme, resolvedTheme, nightWarmth, systemProfile.os, effectiveSkin, systemPrefs.density, systemPrefs.frameless, isFullscreen]);
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -249,6 +269,8 @@ export const ThemeProvider = ({ children }) => {
         toggleTheme,
         isDark: resolvedTheme === 'dark' || resolvedTheme === 'night',
         isNightVision: resolvedTheme === 'night',
+        nightWarmth,
+        setNightWarmth,
         language,
         setAppLanguage,
         t,
