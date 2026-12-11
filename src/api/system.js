@@ -55,6 +55,8 @@ export const systemApi = {
   },
   exportCloudSnapshot: () => apiClient.get('/system/cloud-sync/export'),
   importCloudSnapshot: (snapshot) => apiClient.post('/system/cloud-sync/import', snapshot),
+  emailStatementBackup: (toEmail = '') =>
+    apiClient.post('/system/statement/email-backup', toEmail ? { to_email: toEmail } : {}),
   getAdminOverview: (adminKey = '') =>
     apiClient.get('/admin/overview', adminKey ? { headers: { 'X-Admin-Key': adminKey } } : {}),
   verifyAdminPassword: (password) =>

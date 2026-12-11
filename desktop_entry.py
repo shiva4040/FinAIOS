@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = "1.1.15"
+APP_VERSION = "1.1.17"
 GITHUB_REPO = "shiva4040/finAI"
 CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://finaios.vercel.app/login?desktop=1")
 CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")
@@ -118,6 +118,8 @@ def fetch_latest_release(force: bool = False) -> dict:
         "update_available": False,
         "release_url": f"https://github.com/{GITHUB_REPO}/releases/latest",
         "release_notes": "FinAIOS is running the latest verified build.",
+        "published_at": None,
+        "created_at": None,
         "asset_name": asset_target,
         "download_url": None,
         "can_auto_install": True,
@@ -149,7 +151,9 @@ def fetch_latest_release(force: bool = False) -> dict:
                     "latest_version": tag,
                     "update_available": _parse_ver(tag) > _parse_ver(APP_VERSION),
                     "release_url": payload.get("html_url") or default_resp["release_url"],
-                    "release_notes": (payload.get("body") or "")[:1200] or default_resp["release_notes"],
+                    "release_notes": (payload.get("body") or "")[:2400] or default_resp["release_notes"],
+                    "published_at": payload.get("published_at"),
+                    "created_at": payload.get("created_at"),
                     "download_url": dl_url,
                 }
                 _UPDATE_CACHE["ts"] = now
@@ -509,15 +513,104 @@ class DesktopBridge:
             pass
         return False
 
+    def _bring_to_front(self) -> None:
+        if self._window is not None:
+            try:
+                self._window.restore()
+            except Exception:
+                pass
+        if sys.platform.startswith("win"):
+            try:
+                import ctypes
+
+                user32 = ctypes.windll.user32
+                form = getattr(self._window, "native", None)
+                hwnd = form.Handle.ToInt32() if form is not None else 0
+                if hwnd:
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    user32.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+
     def start_google_oauth(self, auth_url: str) -> bool:
-        """Open Google OAuth in the user's normal default browser (e.g. Chrome)."""
+        """Open Google OAuth in the user's normal default browser via a local loopback callback."""
         try:
             tok_file = self._data_dir / "oauth_tokens.json"
             if tok_file.exists():
                 tok_file.unlink()
         except Exception:
             pass
-        return self.open_external_url(auth_url)
+
+        target_url = str(auth_url or "")
+        try:
+            from http.server import BaseHTTPRequestHandler, HTTPServer
+            from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+
+            data_dir = self._data_dir
+            bridge_ref = self
+
+            class _OAuthCallbackHandler(BaseHTTPRequestHandler):
+                def log_message(self, format, *args):
+                    return
+
+                def do_GET(self):
+                    html = (
+                        "<!doctype html><html><head><meta charset='utf-8'/>"
+                        "<title>FinAIOS — Signed in</title>"
+                        "<style>body{margin:0;min-height:100vh;display:flex;align-items:center;"
+                        "justify-content:center;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif}"
+                        ".card{background:#1e293b;border:1px solid rgba(255,255,255,.12);border-radius:16px;"
+                        "padding:28px 32px;max-width:420px;text-align:center}"
+                        "h2{margin:0 0 8px;color:#fff;font-size:20px}p{margin:0;color:#94a3b8;font-size:14px}"
+                        "</style></head><body><div class='card'><h2 id='t'>Completing FinAIOS sign-in...</h2>"
+                        "<p id='s'>You can safely close this tab.</p></div><script>"
+                        "(function(){var h=new URLSearchParams((location.hash||'').replace(/^#/,''));"
+                        "var q=new URLSearchParams(location.search||'');"
+                        "var payload={access_token:h.get('google_access_token')||q.get('google_access_token'),"
+                        "refresh_token:h.get('google_refresh_token')||q.get('google_refresh_token'),"
+                        "error:h.get('google_error')||q.get('google_error')};"
+                        "fetch('/oauth-save',{method:'POST',headers:{'Content-Type':'application/json'},"
+                        "body:JSON.stringify(payload)}).then(function(){"
+                        "document.getElementById('t').textContent=payload.error?'Sign-in cancelled':'Signed in with Google!';"
+                        "document.getElementById('s').textContent='Returning to FinAIOS... You can close this tab.';"
+                        "setTimeout(function(){window.close();},400);});})();</script></body></html>"
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(html)))
+                    self.end_headers()
+                    self.wfile.write(html)
+
+                def do_POST(self):
+                    length = int(self.headers.get("Content-Length") or 0)
+                    raw = self.rfile.read(length) if length > 0 else b"{}"
+                    try:
+                        payload = json.loads(raw.decode("utf-8"))
+                    except Exception:
+                        payload = {}
+                    if payload.get("access_token") or payload.get("error"):
+                        tok_path = data_dir / "oauth_tokens.json"
+                        tok_path.write_text(json.dumps(payload), encoding="utf-8")
+                        _harden_posix_permissions(tok_path, 0o600)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(b'{"ok":true}')
+                    threading.Thread(target=bridge_ref._bring_to_front, daemon=True).start()
+                    threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+            server = HTTPServer(("127.0.0.1", 0), _OAuthCallbackHandler)
+            port = server.server_address[1]
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            parsed = urlparse(target_url)
+            qs = parse_qs(parsed.query, keep_blank_values=True)
+            qs["redirect_to"] = [f"http://127.0.0.1:{port}/login"]
+            target_url = urlunparse(parsed._replace(query=urlencode(qs, doseq=True)))
+        except Exception:
+            pass
+
+        return self.open_external_url(target_url)
 
     def consume_oauth_tokens(self) -> dict | None:
         """Consume Google OAuth tokens delivered via finaios:// callback if present."""
@@ -562,17 +655,43 @@ class DesktopBridge:
 
 
 def _register_windows_uri_scheme() -> None:
-    if not sys.platform.startswith("win") or not getattr(sys, "frozen", False):
+    if not sys.platform.startswith("win"):
         return
     try:
         import winreg
 
-        exe = str(Path(sys.executable).resolve())
+        if getattr(sys, "frozen", False):
+            cmd = f'"{Path(sys.executable).resolve()}" "%1"'
+        else:
+            cmd = f'"{Path(sys.executable).resolve()}" "{Path(__file__).resolve()}" "%1"'
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\finaios") as k:
             winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:FinAIOS Protocol")
             winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\finaios\shell\open\command") as k:
-            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, f'"{exe}" "%1"')
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, cmd)
+    except Exception:
+        pass
+
+
+def _bring_pid_window_to_front(pid: int) -> None:
+    if not sys.platform.startswith("win") or pid <= 0:
+        return
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def _cb(hwnd, _lparam):
+            proc_id = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(proc_id))
+            if proc_id.value == pid and user32.IsWindowVisible(hwnd):
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                user32.SetForegroundWindow(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(WNDENUMPROC(_cb), 0)
     except Exception:
         pass
 
@@ -632,6 +751,7 @@ def main() -> None:
             try:
                 active_pid = int(pid_file.read_text(encoding="utf-8").strip())
                 if active_pid != os.getpid() and _is_pid_alive(active_pid):
+                    _bring_pid_window_to_front(active_pid)
                     return
             except Exception:
                 pass
@@ -669,7 +789,7 @@ def main() -> None:
             fullscreen=False,
             maximized=(launch_mode != "windowed"),
             js_api=bridge,
-            background_color="#0f172a",
+            background_color="#f8fafc",
         )
         bridge.attach_window(window)
         start_kwargs = {}

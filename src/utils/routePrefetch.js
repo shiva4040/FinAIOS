@@ -16,6 +16,7 @@ export const routeImporters = {
   '/vendors': () => import('../pages/VendorsPage').then((m) => ({ default: m.VendorsPage })),
   '/vendors/:id': () => import('../pages/VendorDetailPage').then((m) => ({ default: m.VendorDetailPage })),
   '/reports': () => import('../pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+  '/history': () => import('../pages/AccountStatementPage').then((m) => ({ default: m.AccountStatementPage })),
   '/ai-assistant': () => import('../pages/AIAssistantPage').then((m) => ({ default: m.AIAssistantPage })),
   '/settings': () => import('../pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
   '/dev-admin': () => import('../pages/DevAdminPage').then((m) => ({ default: m.DevAdminPage })),

@@ -68,6 +68,8 @@ def fetch_latest_release(force: bool = False, client_os: Optional[str] = None) -
         "update_available": False,
         "release_url": f"https://github.com/{GITHUB_REPO}/releases/latest",
         "release_notes": "FinAIOS is running the latest verified build.",
+        "published_at": None,
+        "created_at": None,
         "asset_name": asset_target,
         "download_url": None,
         "can_auto_install": getattr(sys, "frozen", False) or sys.platform.startswith(("win", "linux", "darwin")),
@@ -100,7 +102,9 @@ def fetch_latest_release(force: bool = False, client_os: Optional[str] = None) -
                     "latest_version": tag,
                     "update_available": is_newer,
                     "release_url": payload.get("html_url") or default_resp["release_url"],
-                    "release_notes": (payload.get("body") or "")[:1200] or default_resp["release_notes"],
+                    "release_notes": (payload.get("body") or "")[:2400] or default_resp["release_notes"],
+                    "published_at": payload.get("published_at"),
+                    "created_at": payload.get("created_at"),
                     "download_url": dl_url,
                 }
                 _CACHE.setdefault("by_asset", {})[asset_target] = {"ts": now, "data": data}
@@ -136,6 +140,8 @@ class UpdateCheckResponse(BaseModel):
     update_available: bool
     release_url: str
     release_notes: str
+    published_at: Optional[str] = None
+    created_at: Optional[str] = None
     asset_name: str
     download_url: Optional[str] = None
     can_auto_install: bool
@@ -893,4 +899,83 @@ async def import_cloud_account_snapshot(
         "restored": True,
         "imported": counts,
         "message": f"Cloud workspace synced ({counts['transactions']} tx, {counts['invoices']} invoices imported).",
+    }
+
+
+class StatementBackupEmailRequest(BaseModel):
+    to_email: Optional[str] = None
+
+
+@router.post("/statement/email-backup")
+async def email_statement_backup(
+    payload: StatementBackupEmailRequest = StatementBackupEmailRequest(),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+):
+    """
+    Generate a date-sorted CSV statement and full JSON backup vault, then email
+    both attachments to the user's Gmail/account address (used for 29-day auto-backup).
+    """
+    import csv
+    import io
+    from app.services.email_service import is_smtp_configured, send_statement_backup_email
+
+    target_email = (payload.to_email or current_user.email or "").strip()
+    if not target_email or "@" not in target_email:
+        raise HTTPException(status_code=400, detail="Valid Gmail/email address is required.")
+
+    snapshot = await export_cloud_snapshot(current_user=current_user, session=session)
+    txs = sorted(
+        snapshot.get("transactions") or [],
+        key=lambda t: str(t.get("transaction_date") or ""),
+    )
+
+    total_in = sum(float(t.get("amount") or 0) for t in txs if t.get("type") == "income")
+    total_out = sum(float(t.get("amount") or 0) for t in txs if t.get("type") != "income")
+    net = total_in - total_out
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Date", "Type", "Description", "Payment Method", "Reference", "Amount", "Running Balance"])
+    running = 0.0
+    for t in txs:
+        amt = float(t.get("amount") or 0)
+        running += amt if t.get("type") == "income" else -amt
+        writer.writerow([
+            t.get("transaction_date") or "",
+            "Credit" if t.get("type") == "income" else "Debit",
+            t.get("description") or "",
+            t.get("payment_method") or "",
+            t.get("reference") or "",
+            f"{amt:.2f}",
+            f"{running:.2f}",
+        ])
+
+    csv_bytes = buf.getvalue().encode("utf-8-sig")
+    json_bytes = json.dumps(snapshot, indent=2, default=str).encode("utf-8")
+
+    sent = await send_statement_backup_email(
+        to_email=target_email,
+        user_name=current_user.name or target_email,
+        date_label=today_str,
+        tx_count=len(txs),
+        net_balance_str=f"{net:,.2f}",
+        csv_filename=f"FinAIOS-Statement-{today_str}.csv",
+        csv_bytes=csv_bytes,
+        json_filename=f"FinAIOS-Vault-Backup-{today_str}.json",
+        json_bytes=json_bytes,
+    )
+
+    return {
+        "sent": sent,
+        "smtp_configured": is_smtp_configured(),
+        "to_email": target_email,
+        "transactions_count": len(txs),
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "message": (
+            f"Date-sorted statement & vault backup emailed to {target_email}."
+            if sent
+            else f"Vault backup prepared ({len(txs)} transactions). Configure SMTP on Render to auto-deliver to {target_email}."
+        ),
     }

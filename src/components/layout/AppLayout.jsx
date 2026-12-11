@@ -2,6 +2,7 @@ import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Navbar } from './Navbar';
+import { BottomNav } from './BottomNav';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { preloadAllAppRoutes } from '../../utils/routePrefetch';
@@ -88,6 +89,7 @@ export const AppLayout = () => {
             </ErrorBoundary>
           </main>
         </div>
+        <BottomNav onOpenMore={() => setMobileOpen(true)} />
       </div>
     </div>
   );

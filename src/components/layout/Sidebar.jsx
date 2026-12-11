@@ -20,6 +20,7 @@ import {
   ChevronRight,
   X,
   ShieldCheck,
+  History,
 } from 'lucide-react';
 
 export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) => {
@@ -62,6 +63,7 @@ export const Sidebar = ({ mobileOpen, setMobileOpen, collapsed, setCollapsed }) 
     { label: t('navCustomers'), path: '/customers', icon: Users },
     { label: t('navVendors'), path: '/vendors', icon: Building2 },
     { label: t('navReports'), path: '/reports', icon: BarChart3 },
+    { label: 'History & Statement', path: '/history', icon: History },
     {
       label: t('navAIAssistant'),
       path: '/ai-assistant',

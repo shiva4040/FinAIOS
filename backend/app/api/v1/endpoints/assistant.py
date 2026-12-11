@@ -248,38 +248,31 @@ async def test_ai_config(
         import httpx
 
         candidates = FinancialAssistant.gemini_candidate_models(req.model or model)
-        last_err = "Unable to connect to Gemini API"
+        last_err = "Unable to verify Gemini API key"
         try:
-            async with httpx.AsyncClient(timeout=18.0, verify=certifi.where()) as http_client:
-                for cand in candidates:
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{cand}:generateContent"
-                    resp = await http_client.post(
-                        url,
-                        headers={"x-goog-api-key": resolved_key},
-                        json={
-                            "contents": [{"parts": [{"text": "Reply with OK"}]}],
-                            "generationConfig": {"temperature": 0.0, "maxOutputTokens": 8},
-                        },
+            async with httpx.AsyncClient(timeout=15.0, verify=certifi.where()) as http_client:
+                # Verify key validity via /v1beta/models first (consumes zero generateContent quota)
+                models_resp = await http_client.get(
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    headers={"x-goog-api-key": resolved_key},
+                )
+                if models_resp.status_code == 200:
+                    available = {
+                        str(m.get("name", "")).replace("models/", "")
+                        for m in (models_resp.json().get("models") or [])
+                    }
+                    chosen = next((c for c in candidates if c in available), candidates[0] if candidates else model)
+                    return AIConfigTestResponse(
+                        ok=True,
+                        provider="gemini",
+                        model=chosen,
+                        detail=f"Gemini API key verified cleanly (active model: {chosen}).",
                     )
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        parts = (
-                            ((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
-                        )
-                        reply = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip() or "OK"
-                        return AIConfigTestResponse(
-                            ok=True,
-                            provider="gemini",
-                            model=cand,
-                            detail=f"Connected cleanly to GEMINI ({cand}). Probe response: {reply[:40]}",
-                        )
-                    try:
-                        err_json = resp.json()
-                        last_err = (err_json.get("error") or {}).get("message") or resp.text[:180]
-                    except Exception:
-                        last_err = resp.text[:180]
-                    if resp.status_code != 404:
-                        break
+                try:
+                    err_json = models_resp.json()
+                    last_err = (err_json.get("error") or {}).get("message") or models_resp.text[:180]
+                except Exception:
+                    last_err = models_resp.text[:180]
         except Exception as exc:
             last_err = str(exc)[:180]
         return AIConfigTestResponse(
@@ -290,19 +283,13 @@ async def test_ai_config(
         )
 
     try:
-        # Lightweight verification ping using chat completions for OpenAI
-        resp = await client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": "Reply with OK"}],
-            max_tokens=8,
-            temperature=0,
-        )
-        reply = (resp.choices[0].message.content or "").strip() if resp.choices else "OK"
+        # Verify OpenAI key via models.list() without consuming chat completion quota
+        await client.models.list()
         return AIConfigTestResponse(
             ok=True,
             provider=provider,
             model=model,
-            detail=f"Connected cleanly to {provider.upper()} ({model}). Probe response: {reply[:40]}",
+            detail=f"{provider.upper()} API key verified cleanly (active model: {model}).",
         )
     except Exception as exc:
         return AIConfigTestResponse(

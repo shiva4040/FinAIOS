@@ -133,7 +133,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.1.15\n"
+              "Version: 1.1.17\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -273,15 +273,24 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.15' }}
-          name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.15"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.17' }}
+          name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.17"
           body: |
-            Native zero-terminal desktop & mobile applications for **FinAIOS** (Built by Shiva):
-            - **Windows:** `FinAIOS-Windows-x64.exe` (native WebView2 desktop window, no console)
-            - **Linux:** `FinAIOS-Linux-x64.deb` & `FinAIOS-Linux-x64.tar.gz` (native GTK WebKit2 window, `Terminal=false`)
-            - **macOS:** `FinAIOS-macOS.dmg` (native WKWebView desktop app)
-            - **Android (Kotlin):** `FinAIOS-Android.apk` (native Kotlin + SQLite offline ledger app)
-            - **iOS (Swift):** `FinAIOS-iOS.ipa` (native Swift + SQLite unsigned sideload package)
+            ### FinAIOS v1.1.17 Release Notes
+
+            **What's New & Fixed in This Build:**
+            - **Offline-First & Instant Reload:** Added Service Worker shell caching (`sw.js`) and local cache hydration in `AuthContext` & `FinanceContext` so startup and reloads render immediately.
+            - **Light Mode Startup:** Locked default startup appearance to crisp Light Mode across Desktop, Mobile, and Web.
+            - **Seamless Desktop Google OAuth:** Replaced external protocol handoff delays with a local loopback callback + automatic window focus.
+            - **Updater & Release Notes:** Fixed Windows `.exe` platform detection and added build/update timestamps and per-platform release notes.
+            - **Security & Recovery:** Enforced Admin Panel password gate (`DevAdminPage`), added 3-step Forgot Password email OTP recovery, and removed guest mode.
+
+            **Package:**
+            - **Windows:** `FinAIOS-Windows-x64.exe`
+            - **Linux:** `FinAIOS-Linux-x64.deb` & `FinAIOS-Linux-x64.tar.gz`
+            - **macOS:** `FinAIOS-macOS.dmg`
+            - **Android (Kotlin):** `FinAIOS-Android.apk`
+            - **iOS (Swift):** `FinAIOS-iOS.ipa`
           files: |
             artifacts/FinAIOS-Windows-x64.exe
             artifacts/FinAIOS-Linux-x64.deb

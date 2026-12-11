@@ -23,11 +23,12 @@ import {
   Download,
   ChevronLeft,
   ChevronRight,
+  Eye,
 } from 'lucide-react';
 
 export const Navbar = ({ onToggleMobile }) => {
   const { user } = useAuth();
-  const { isDark, toggleTheme, t } = useTheme();
+  const { resolvedTheme, toggleTheme, t } = useTheme();
   const { notifications, userSettings } = useFinance();
   const navigate = useNavigate();
 
@@ -219,17 +220,25 @@ export const Navbar = ({ onToggleMobile }) => {
               <span>{t('copilotPill')}</span>
             </NavLink>
 
-            {/* Dark / Light Mode Switch */}
+            {/* Triple-State Theme Switch: Light -> Pure Obsidian -> Night Vision */}
             <button
               onClick={toggleTheme}
               className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
-              title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              title={`Theme: ${
+                resolvedTheme === 'night'
+                  ? 'Night Vision (click for Light)'
+                  : resolvedTheme === 'dark'
+                    ? 'Pure Obsidian (click for Night Vision)'
+                    : 'Light Mode (click for Pure Obsidian)'
+              }`}
               aria-label="Toggle theme"
             >
-              {isDark ? (
-                <Sun className="w-4 h-4 text-amber-400 hover:rotate-45 transition-transform" />
+              {resolvedTheme === 'night' ? (
+                <Eye className="w-4 h-4 text-emerald-400" />
+              ) : resolvedTheme === 'dark' ? (
+                <Moon className="w-4 h-4 text-zinc-200" />
               ) : (
-                <Moon className="w-4 h-4 text-indigo-600" />
+                <Sun className="w-4 h-4 text-amber-500" />
               )}
             </button>
 

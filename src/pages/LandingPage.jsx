@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { Reveal } from '../components/common/Reveal';
 import { playClickSound } from '../utils/sound';
@@ -141,6 +141,26 @@ const TRUST_HIGHLIGHTS = [
 export const LandingPage = () => {
   const [selectedOs, setSelectedOs] = useState(() => detectUserOS());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [latestVersion, setLatestVersion] = useState('v1.1.17');
+  const [releaseHistory, setReleaseHistory] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('https://api.github.com/repos/shiva4040/FinAIOS/releases?per_page=6', {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((list) => {
+        if (!active || !Array.isArray(list) || list.length === 0) return;
+        const firstTag = String(list[0].tag_name || '1.1.17');
+        setLatestVersion(firstTag.startsWith('v') ? firstTag : `v${firstTag}`);
+        setReleaseHistory(list.slice(0, 6));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const detectedOs = useMemo(() => detectUserOS(), []);
   const primaryPlatform = PLATFORM_DOWNLOADS[selectedOs] || PLATFORM_DOWNLOADS.windows;
@@ -357,6 +377,9 @@ export const LandingPage = () => {
               <span>
                 Download for {primaryPlatform.label} ({primaryPlatform.ext})
               </span>
+              <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/15 text-indigo-200 border border-white/15">
+                {latestVersion}
+              </span>
             </a>
 
             <a
@@ -379,6 +402,45 @@ export const LandingPage = () => {
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
+
+          {releaseHistory.length > 0 && (
+            <div className="rounded-2xl bg-white/80 backdrop-blur-md border border-slate-200/90 p-5 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">All Release Versions</h3>
+                <span className="text-[11px] text-slate-500">Direct installer links by version</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {releaseHistory.map((rel) => {
+                  const tag = rel.tag_name || '';
+                  const asset = (rel.assets || []).find((a) => a.name === primaryPlatform.filename);
+                  const href = asset?.browser_download_url || rel.html_url;
+                  const dateLabel = rel.published_at
+                    ? new Date(rel.published_at).toLocaleDateString()
+                    : '';
+                  return (
+                    <a
+                      key={rel.id || tag}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 transition-colors text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-bold text-slate-900">{tag}</span>
+                        {dateLabel && (
+                          <span className="block text-[10px] text-slate-500">{dateLabel}</span>
+                        )}
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 shrink-0">
+                        <Download className="w-3 h-3" />
+                        {primaryPlatform.ext}
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Native Desktop Software Overview */}
@@ -444,8 +506,11 @@ export const LandingPage = () => {
         {/* Native Downloads Grid */}
         <section id="downloads" className="space-y-7">
           <Reveal variant="up" className="text-center max-w-xl mx-auto space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Download FinAIOS
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 flex items-center justify-center gap-2.5 flex-wrap">
+              <span>Download FinAIOS</span>
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                {latestVersion}
+              </span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">
               Choose your operating system for native desktop or mobile installation.
@@ -488,6 +553,9 @@ export const LandingPage = () => {
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>Download {plat.ext}</span>
+                        <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-white/15 text-indigo-200">
+                          {latestVersion}
+                        </span>
                       </a>
 
                       {plat.altUrl && (
@@ -509,6 +577,45 @@ export const LandingPage = () => {
               );
             })}
           </div>
+
+          {releaseHistory.length > 0 && (
+            <div className="rounded-2xl bg-white/80 backdrop-blur-md border border-slate-200/90 p-5 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">All Release Versions</h3>
+                <span className="text-[11px] text-slate-500">Direct installer links by version</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {releaseHistory.map((rel) => {
+                  const tag = rel.tag_name || '';
+                  const asset = (rel.assets || []).find((a) => a.name === primaryPlatform.filename);
+                  const href = asset?.browser_download_url || rel.html_url;
+                  const dateLabel = rel.published_at
+                    ? new Date(rel.published_at).toLocaleDateString()
+                    : '';
+                  return (
+                    <a
+                      key={rel.id || tag}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 transition-colors text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-bold text-slate-900">{tag}</span>
+                        {dateLabel && (
+                          <span className="block text-[10px] text-slate-500">{dateLabel}</span>
+                        )}
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 shrink-0">
+                        <Download className="w-3 h-3" />
+                        {primaryPlatform.ext}
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Minimal Features Grid */}
@@ -538,6 +645,45 @@ export const LandingPage = () => {
               );
             })}
           </div>
+
+          {releaseHistory.length > 0 && (
+            <div className="rounded-2xl bg-white/80 backdrop-blur-md border border-slate-200/90 p-5 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">All Release Versions</h3>
+                <span className="text-[11px] text-slate-500">Direct installer links by version</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {releaseHistory.map((rel) => {
+                  const tag = rel.tag_name || '';
+                  const asset = (rel.assets || []).find((a) => a.name === primaryPlatform.filename);
+                  const href = asset?.browser_download_url || rel.html_url;
+                  const dateLabel = rel.published_at
+                    ? new Date(rel.published_at).toLocaleDateString()
+                    : '';
+                  return (
+                    <a
+                      key={rel.id || tag}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 transition-colors text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-bold text-slate-900">{tag}</span>
+                        {dateLabel && (
+                          <span className="block text-[10px] text-slate-500">{dateLabel}</span>
+                        )}
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 shrink-0">
+                        <Download className="w-3 h-3" />
+                        {primaryPlatform.ext}
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Concise Privacy & Security Overview */}
@@ -562,6 +708,45 @@ export const LandingPage = () => {
               );
             })}
           </div>
+
+          {releaseHistory.length > 0 && (
+            <div className="rounded-2xl bg-white/80 backdrop-blur-md border border-slate-200/90 p-5 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">All Release Versions</h3>
+                <span className="text-[11px] text-slate-500">Direct installer links by version</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {releaseHistory.map((rel) => {
+                  const tag = rel.tag_name || '';
+                  const asset = (rel.assets || []).find((a) => a.name === primaryPlatform.filename);
+                  const href = asset?.browser_download_url || rel.html_url;
+                  const dateLabel = rel.published_at
+                    ? new Date(rel.published_at).toLocaleDateString()
+                    : '';
+                  return (
+                    <a
+                      key={rel.id || tag}
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-indigo-50/70 border border-slate-200/80 hover:border-indigo-300 transition-colors text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-bold text-slate-900">{tag}</span>
+                        {dateLabel && (
+                          <span className="block text-[10px] text-slate-500">{dateLabel}</span>
+                        )}
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 shrink-0">
+                        <Download className="w-3 h-3" />
+                        {primaryPlatform.ext}
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       </main>
 

@@ -49,6 +49,7 @@ import {
   Calculator,
   Headphones,
   Globe,
+  Eye,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
@@ -989,7 +990,7 @@ export const SettingsPage = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div
               onClick={() => handleThemeSelect('system')}
               className={`p-5 rounded-2xl border cursor-pointer transition-all ${
@@ -1008,27 +1009,7 @@ export const SettingsPage = () => {
                 {theme === 'system' && <Badge variant="purple" size="sm">Active</Badge>}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Automatically follows your operating system Light or Dark appearance in real time.
-              </p>
-            </div>
-
-            <div
-              onClick={() => handleThemeSelect('dark')}
-              className={`p-5 rounded-2xl border cursor-pointer transition-all ${
-                theme === 'dark'
-                  ? 'border-indigo-500 bg-indigo-950/20 shadow-glass-glow ring-1 ring-indigo-500'
-                  : 'glass-subtle hover:border-white/20'
-              }`}
-            >
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Moon className="w-5 h-5 text-indigo-400" />
-                  <h4 className="text-sm font-semibold text-slate-100">Deep Obsidian Glass</h4>
-                </div>
-                {theme === 'dark' && <Badge variant="purple" size="sm">Active</Badge>}
-              </div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Charcoal obsidian glass with emerald and indigo high-contrast financial accents.
+                Matches your OS Light or Pure Obsidian mode automatically.
               </p>
             </div>
 
@@ -1050,7 +1031,51 @@ export const SettingsPage = () => {
                 {theme === 'light' && <Badge variant="purple" size="sm">Active</Badge>}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Clean off-white translucency with frosted glass panels and high readability.
+                Clean white translucency with crisp panels and high readability (default).
+              </p>
+            </div>
+
+            <div
+              onClick={() => handleThemeSelect('dark')}
+              className={`p-5 rounded-2xl border cursor-pointer transition-all ${
+                theme === 'dark'
+                  ? 'border-zinc-400 bg-black/80 shadow-glass-glow ring-1 ring-zinc-400'
+                  : 'glass-subtle hover:border-white/20'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Moon className="w-5 h-5 text-zinc-200" />
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Pure Obsidian
+                  </h4>
+                </div>
+                {theme === 'dark' && <Badge variant="purple" size="sm">Active</Badge>}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                True pitch-black Obsidian surface with zero blue tint and crisp contrast.
+              </p>
+            </div>
+
+            <div
+              onClick={() => handleThemeSelect('night')}
+              className={`p-5 rounded-2xl border cursor-pointer transition-all ${
+                theme === 'night'
+                  ? 'border-emerald-500 bg-emerald-950/30 shadow-glass-glow ring-1 ring-emerald-500'
+                  : 'glass-subtle hover:border-white/20'
+              }`}
+            >
+              <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center gap-2">
+                  <Eye className="w-5 h-5 text-emerald-400" />
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Night Vision
+                  </h4>
+                </div>
+                {theme === 'night' && <Badge variant="purple" size="sm">Active</Badge>}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Ultra-low-glare night mode engineered for late-night eye comfort.
               </p>
             </div>
           </div>
@@ -1747,7 +1772,7 @@ export const SettingsPage = () => {
             <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
               {updateInfo?.update_available
                 ? `v${updateInfo.latest_version} Available`
-                : `v${updateInfo?.current_version || '1.1.15'} Latest`}
+                : `v${updateInfo?.current_version || '1.1.17'} Latest`}
             </Badge>
           </div>
 
@@ -1755,13 +1780,13 @@ export const SettingsPage = () => {
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
               <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
-                v{updateInfo?.current_version || '1.1.15'}
+                v{updateInfo?.current_version || '1.1.17'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
               <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
-                v{updateInfo?.latest_version || '1.1.15'}
+                v{updateInfo?.latest_version || '1.1.17'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
@@ -1773,11 +1798,54 @@ export const SettingsPage = () => {
           </div>
 
           {updateInfo?.release_notes && (
-            <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] space-y-1.5">
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Release Notes
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 dark:border-white/10 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                    Release Notes
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
+                    v{updateInfo?.latest_version || '1.1.17'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                  {updateInfo?.created_at && (
+                    <span>Built: {new Date(updateInfo.created_at).toLocaleString()}</span>
+                  )}
+                  {updateInfo?.published_at && (
+                    <span>Updated: {new Date(updateInfo.published_at).toLocaleString()}</span>
+                  )}
+                </div>
               </div>
-              <MarkdownRenderer content={updateInfo.release_notes} />
+              <MarkdownRenderer
+                content={(() => {
+                  const raw = String(updateInfo.release_notes || '');
+                  const target = String(updateInfo.asset_name || '').toLowerCase();
+                  const osPrefixes = [
+                    { key: 'windows', match: /-\s*\*\*windows/i },
+                    { key: 'linux', match: /-\s*\*\*linux/i },
+                    { key: 'macos', match: /-\s*\*\*macos/i },
+                    { key: 'android', match: /-\s*\*\*android/i },
+                    { key: 'ios', match: /-\s*\*\*ios/i },
+                  ];
+                  const activeKey = target.endsWith('.exe')
+                    ? 'windows'
+                    : target.endsWith('.dmg')
+                      ? 'macos'
+                      : target.endsWith('.apk')
+                        ? 'android'
+                        : target.endsWith('.ipa')
+                          ? 'ios'
+                          : 'linux';
+                  const filteredLines = raw
+                    .split('\n')
+                    .filter((line) => {
+                      const hit = osPrefixes.find((p) => p.match.test(line));
+                      return !hit || hit.key === activeKey;
+                    });
+                  return filteredLines.join('\n').trim() || raw;
+                })()}
+              />
             </div>
           )}
 
@@ -1845,7 +1913,7 @@ export const SettingsPage = () => {
               {updateInfo?.release_url && (
                 <button
                   type="button"
-                  onClick={() => openDownloadLink(updateInfo.release_url)}
+                  onClick={() => openDownloadLink('https://finaios.vercel.app/download#downloads')}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 border border-slate-200 dark:border-white/10 transition-colors"
                 >
                   <span>View Release</span>

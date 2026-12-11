@@ -9,9 +9,35 @@ import React, {
 import { notificationsApi } from '../api/notifications';
 import { financeApi } from '../api/finance';
 import { settingsApi } from '../api/settings';
+import { systemApi } from '../api/system';
 import { useAuth } from './AuthContext';
 
 const FinanceContext = createContext();
+
+function getSnapshotKey(userId) {
+  return userId ? `finaios_data_cache_${userId}` : null;
+}
+
+function readFinanceSnapshot(userId) {
+  try {
+    const key = getSnapshotKey(userId);
+    if (!key) return null;
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFinanceSnapshot(userId, snapshot) {
+  try {
+    const key = getSnapshotKey(userId);
+    if (!key) return;
+    localStorage.setItem(key, JSON.stringify(snapshot));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const PAYMENT_METHOD_LABELS = {
   bank_transfer: 'Bank Transfer',
@@ -155,7 +181,7 @@ function encodeMetaNotes(metaObj, baseNotes) {
 }
 
 export const FinanceProvider = ({ children }) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
 
   const [rawTransactions, setRawTransactions] = useState([]);
   const [rawInvoices, setRawInvoices] = useState([]);
@@ -337,12 +363,32 @@ export const FinanceProvider = ({ children }) => {
       return;
     }
 
-    setIsLoading(true);
+    const cached = readFinanceSnapshot(user?.id);
+    if (cached) {
+      if (Array.isArray(cached.rawTransactions)) setRawTransactions(cached.rawTransactions);
+      if (Array.isArray(cached.rawInvoices)) setRawInvoices(cached.rawInvoices);
+      if (Array.isArray(cached.rawCustomers)) setRawCustomers(cached.rawCustomers);
+      if (Array.isArray(cached.rawVendors)) setRawVendors(cached.rawVendors);
+      if (Array.isArray(cached.categories)) setCategories(cached.categories);
+      if (Array.isArray(cached.notifications)) setNotifications(cached.notifications);
+      if (typeof cached.unreadCount === 'number') setUnreadCount(cached.unreadCount);
+      if (cached.dashboardSummary) setDashboardSummary(cached.dashboardSummary);
+      if (cached.incomeSummary) setIncomeSummary(cached.incomeSummary);
+      if (cached.expenseSummary) setExpenseSummary(cached.expenseSummary);
+      if (cached.userSettings) setUserSettings(cached.userSettings);
+      if (cached.currency) setCurrencyState(cached.currency);
+    }
+
+    if (!cached) {
+      setIsLoading(true);
+    }
     try {
-      let activeCurr = 'INR';
+      let activeCurr = cached?.currency || 'INR';
+      let freshSettings = cached?.userSettings || null;
       try {
         const settingsRes = await settingsApi.getSettings();
         if (settingsRes) {
+          freshSettings = settingsRes;
           setUserSettings(settingsRes);
           if (settingsRes.currency) {
             activeCurr = settingsRes.currency;
@@ -356,20 +402,43 @@ export const FinanceProvider = ({ children }) => {
         console.warn('Unable to load settings:', e);
       }
 
-      await Promise.allSettled([
-        fetchCategories(),
-        fetchTransactions(),
-        fetchCustomers(),
-        fetchVendors(),
-        fetchInvoices(),
-        fetchNotifications(),
-        fetchFinancialSummary(activeCurr),
-      ]);
+      const [catRes, txRes, custRes, vendRes, invRes, notifRes, sumRes] =
+        await Promise.allSettled([
+          fetchCategories(),
+          fetchTransactions(),
+          fetchCustomers(),
+          fetchVendors(),
+          fetchInvoices(),
+          fetchNotifications(),
+          fetchFinancialSummary(activeCurr),
+        ]);
+
+      if (user?.id) {
+        writeFinanceSnapshot(user.id, {
+          currency: activeCurr,
+          userSettings: freshSettings,
+          categories: catRes.status === 'fulfilled' ? catRes.value : cached?.categories || [],
+          rawTransactions: txRes.status === 'fulfilled' ? txRes.value : cached?.rawTransactions || [],
+          rawCustomers: custRes.status === 'fulfilled' ? custRes.value : cached?.rawCustomers || [],
+          rawVendors: vendRes.status === 'fulfilled' ? vendRes.value : cached?.rawVendors || [],
+          rawInvoices: invRes.status === 'fulfilled' ? invRes.value : cached?.rawInvoices || [],
+          notifications:
+            notifRes.status === 'fulfilled' && Array.isArray(notifRes.value?.items)
+              ? notifRes.value.items
+              : cached?.notifications || [],
+          unreadCount:
+            notifRes.status === 'fulfilled' && typeof notifRes.value?.unread_count === 'number'
+              ? notifRes.value.unread_count
+              : cached?.unreadCount || 0,
+          dashboardSummary: sumRes.status === 'fulfilled' && sumRes.value ? sumRes.value : cached?.dashboardSummary || null,
+        });
+      }
     } finally {
       setIsLoading(false);
     }
   }, [
     isAuthenticated,
+    user?.id,
     fetchCategories,
     fetchTransactions,
     fetchCustomers,
@@ -382,6 +451,32 @@ export const FinanceProvider = ({ children }) => {
   useEffect(() => {
     fetchAllData();
   }, [fetchAllData]);
+
+  // Automated 29-day Gmail statement & vault backup check
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id || !user?.email) return;
+    const key = `finaios_last_gmail_backup_${user.id}`;
+    try {
+      const last = localStorage.getItem(key);
+      const now = Date.now();
+      const twentyNineDaysMs = 29 * 24 * 60 * 60 * 1000;
+      if (!last) {
+        localStorage.setItem(key, new Date(now).toISOString());
+        return;
+      }
+      const elapsed = now - new Date(last).getTime();
+      if (Number.isFinite(elapsed) && elapsed >= twentyNineDaysMs) {
+        systemApi
+          .emailStatementBackup(user.email)
+          .then(() => {
+            localStorage.setItem(key, new Date().toISOString());
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [isAuthenticated, user?.id, user?.email]);
 
   const setCurrency = useCallback(
     async (nextCurrency) => {

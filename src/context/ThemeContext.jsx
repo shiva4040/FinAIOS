@@ -44,10 +44,10 @@ export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
     try {
       const stored = localStorage.getItem('finai_theme');
-      if (stored === 'light' || stored === 'dark' || stored === 'system') {
+      if (stored === 'light' || stored === 'dark' || stored === 'night' || stored === 'system') {
         return stored;
       }
-      return isDesktopApp ? 'system' : 'light';
+      return 'light';
     } catch {
       return 'light';
     }
@@ -139,11 +139,12 @@ export const ThemeProvider = ({ children }) => {
     try {
       localStorage.setItem('finai_theme', theme);
       const root = document.documentElement;
-      if (resolvedTheme === 'dark') {
+      root.classList.remove('dark', 'light', 'night');
+      if (resolvedTheme === 'night') {
+        root.classList.add('dark', 'night');
+      } else if (resolvedTheme === 'dark') {
         root.classList.add('dark');
-        root.classList.remove('light');
       } else {
-        root.classList.remove('dark');
         root.classList.add('light');
       }
       root.dataset.os = systemProfile.os;
@@ -234,7 +235,9 @@ export const ThemeProvider = ({ children }) => {
   }, []);
 
   const toggleTheme = () => {
-    setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
+    const order = ['light', 'dark', 'night'];
+    const idx = order.indexOf(resolvedTheme);
+    setTheme(order[(idx + 1) % order.length]);
   };
 
   return (
@@ -244,7 +247,8 @@ export const ThemeProvider = ({ children }) => {
         resolvedTheme,
         setTheme,
         toggleTheme,
-        isDark: resolvedTheme === 'dark',
+        isDark: resolvedTheme === 'dark' || resolvedTheme === 'night',
+        isNightVision: resolvedTheme === 'night',
         language,
         setAppLanguage,
         t,

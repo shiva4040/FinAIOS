@@ -5,6 +5,31 @@ import { apiClient } from '../api/client';
 
 const AuthContext = createContext();
 
+const CACHED_USER_KEY = 'finaios_cached_user';
+
+function readCachedUser() {
+  try {
+    const token = apiClient.getToken();
+    if (!token || token === 'null' || token === 'mock_jwt_token_finai_2026') return null;
+    const raw = localStorage.getItem(CACHED_USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(userObj) {
+  try {
+    if (userObj) {
+      localStorage.setItem(CACHED_USER_KEY, JSON.stringify(userObj));
+    } else {
+      localStorage.removeItem(CACHED_USER_KEY);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 const LEGACY_STORAGE_KEYS = [
   'finai_transactions',
   'finai_invoices',
@@ -24,15 +49,17 @@ function purgeLegacyLocalStorage() {
 }
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const initialCached = readCachedUser();
+  const [user, setUser] = useState(initialCached);
+  const [isAuthenticated, setIsAuthenticated] = useState(Boolean(initialCached));
+  const [isLoading, setIsLoading] = useState(!initialCached);
 
   const loadCurrentUser = useCallback(async () => {
     purgeLegacyLocalStorage();
     const token = apiClient.getToken();
     if (!token || token === 'null' || token === 'mock_jwt_token_finai_2026') {
       apiClient.clearTokens();
+      writeCachedUser(null);
       setUser(null);
       setIsAuthenticated(false);
       setIsLoading(false);
@@ -41,12 +68,18 @@ export const AuthProvider = ({ children }) => {
 
     try {
       const me = await authApi.getMe();
+      writeCachedUser(me);
       setUser(me);
       setIsAuthenticated(true);
-    } catch {
-      apiClient.clearTokens();
-      setUser(null);
-      setIsAuthenticated(false);
+    } catch (err) {
+      const status = err?.status;
+      // Only log out on explicit auth rejection; keep cached session if temporarily offline
+      if (status === 401 || status === 403 || !readCachedUser()) {
+        apiClient.clearTokens();
+        writeCachedUser(null);
+        setUser(null);
+        setIsAuthenticated(false);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -67,6 +100,7 @@ export const AuthProvider = ({ children }) => {
     }
 
     apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token, rememberMe);
+    writeCachedUser(res.user);
     setUser(res.user);
     setIsAuthenticated(true);
     return res.user;
@@ -78,6 +112,7 @@ export const AuthProvider = ({ children }) => {
       throw new Error('Google authentication failed: no access token returned');
     }
     apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token, rememberMe);
+    writeCachedUser(res.user);
     setUser(res.user);
     setIsAuthenticated(true);
     return res.user;
@@ -87,6 +122,7 @@ export const AuthProvider = ({ children }) => {
     if (!accessToken) return null;
     apiClient.setTokens(accessToken, refreshToken || null, rememberMe);
     const me = await authApi.getMe();
+    writeCachedUser(me);
     setUser(me);
     setIsAuthenticated(true);
     return me;
@@ -103,6 +139,7 @@ export const AuthProvider = ({ children }) => {
     }
 
     apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token, true);
+    writeCachedUser(res.user);
     setUser(res.user);
     setIsAuthenticated(true);
     return res.user;
@@ -120,6 +157,7 @@ export const AuthProvider = ({ children }) => {
     }
 
     const updatedUser = await settingsApi.updateProfile(payload);
+    writeCachedUser(updatedUser);
     setUser(updatedUser);
     return updatedUser;
   };
@@ -134,6 +172,7 @@ export const AuthProvider = ({ children }) => {
       console.warn('Backend logout failed:', e);
     } finally {
       apiClient.clearTokens();
+      writeCachedUser(null);
       purgeLegacyLocalStorage();
       setUser(null);
       setIsAuthenticated(false);

@@ -242,7 +242,7 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
         <Select
           label="AI Provider"
           value={provider}
@@ -253,33 +253,19 @@ export function AIConfigPanel({ onConfigChange, compact = false }) {
             { value: 'openai', label: 'OpenAI' },
           ]}
         />
-        <Input
-          label="Model Override (Optional)"
-          placeholder={provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash-lite'}
-          value={modelInput}
-          onChange={(e) => setModelInput(e.target.value)}
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span className="text-slate-500 dark:text-slate-400 mr-1">Quick model presets:</span>
-        {(provider === 'openai'
-          ? ['gpt-4o-mini', 'gpt-4.1-mini']
-          : ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']
-        ).map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            onClick={() => setModelInput(preset)}
-            className={`px-2 py-0.5 rounded-lg font-mono border transition-colors ${
-              modelInput === preset
-                ? 'bg-indigo-600 text-white border-indigo-500'
-                : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-indigo-400'
-            }`}
-          >
-            {preset}
-          </button>
-        ))}
+        <div className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] text-xs flex items-center justify-between gap-2">
+          <span className="text-slate-500 dark:text-slate-400">Detected Model</span>
+          <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-300 truncate">
+            {(() => {
+              const k = apiKeyInput.trim();
+              if (k.startsWith('sk-') || provider === 'openai') return 'OpenAI · gpt-4o-mini';
+              if (k.startsWith('AIza') || provider === 'gemini') return 'Gemini · gemini-2.5-flash-lite';
+              return config?.model
+                ? `${(config.provider || 'gemini').toUpperCase()} · ${config.model}`
+                : 'Gemini · gemini-2.5-flash-lite';
+            })()}
+          </span>
+        </div>
       </div>
 
       <div className="relative">

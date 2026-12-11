@@ -5,6 +5,8 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#0f172a" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FinAIOS — AI-Powered Financial Operating System</title>
     <meta name="description" content="Next-generation AI-powered financial operating system with real-time cash flow intelligence, invoicing, and intelligent insights." />
@@ -19,14 +21,16 @@
           if (window.location.search.indexOf('desktop=1') !== -1) {
             sessionStorage.setItem('finaios_desktop', '1');
           }
-          var storedTheme = localStorage.getItem('finai_theme') || (isDesktop ? 'system' : 'light');
+          var storedTheme = localStorage.getItem('finai_theme') || 'light';
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var useDark = storedTheme === 'dark' || (storedTheme === 'system' && prefersDark);
-          if (useDark) {
-            document.documentElement.classList.remove('light');
+          var useNight = storedTheme === 'night';
+          var useDark = useNight || storedTheme === 'dark' || (storedTheme === 'system' && prefersDark);
+          document.documentElement.classList.remove('light', 'dark', 'night');
+          if (useNight) {
+            document.documentElement.classList.add('dark', 'night');
+          } else if (useDark) {
             document.documentElement.classList.add('dark');
           } else {
-            document.documentElement.classList.remove('dark');
             document.documentElement.classList.add('light');
           }
         } catch (e) {}

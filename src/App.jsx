@@ -32,6 +32,7 @@ const CustomerDetailPage = lazy(routeImporters['/customers/:id']);
 const VendorsPage = lazy(routeImporters['/vendors']);
 const VendorDetailPage = lazy(routeImporters['/vendors/:id']);
 const ReportsPage = lazy(routeImporters['/reports']);
+const AccountStatementPage = lazy(routeImporters['/history']);
 const AIAssistantPage = lazy(routeImporters['/ai-assistant']);
 const SettingsPage = lazy(routeImporters['/settings']);
 const OwnerDownloadsPage = lazy(() =>
@@ -107,6 +108,7 @@ export function App() {
                     <Route path="vendors" element={<VendorsPage />} />
                     <Route path="vendors/:id" element={<VendorDetailPage />} />
                     <Route path="reports" element={<ReportsPage />} />
+                    <Route path="history" element={<AccountStatementPage />} />
                     <Route path="ai-assistant" element={<AIAssistantPage />} />
                     <Route path="settings" element={<SettingsPage />} />
                     <Route path="settings/:tab" element={<SettingsPage />} />
