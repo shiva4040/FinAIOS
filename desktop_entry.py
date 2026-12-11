@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = "1.1.17"
+APP_VERSION = "1.1.18"
 GITHUB_REPO = "shiva4040/finAI"
 CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://finaios.vercel.app/login?desktop=1")
 CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")

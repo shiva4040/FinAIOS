@@ -142,7 +142,7 @@ const TRUST_HIGHLIGHTS = [
 export const LandingPage = () => {
   const [selectedOs, setSelectedOs] = useState(() => detectUserOS());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [latestVersion, setLatestVersion] = useState('v1.1.17');
+  const [latestVersion, setLatestVersion] = useState('v1.1.18');
   const [releaseHistory, setReleaseHistory] = useState([]);
   const [openVersionMenu, setOpenVersionMenu] = useState(null);
 
@@ -551,11 +551,8 @@ export const LandingPage = () => {
         {/* Native Downloads Grid */}
         <section id="downloads" className="space-y-7">
           <Reveal variant="up" className="text-center max-w-xl mx-auto space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 flex items-center justify-center gap-2.5 flex-wrap">
-              <span>Download FinAIOS</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                {latestVersion}
-              </span>
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+              Download FinAIOS
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">
               Choose your operating system for native desktop or mobile installation.
@@ -601,9 +598,6 @@ export const LandingPage = () => {
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Download {plat.ext}</span>
-                          <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-white/15 text-indigo-200">
-                            {latestVersion}
-                          </span>
                         </a>
                         {releaseHistory.length > 0 && (
                           <button
