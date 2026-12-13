@@ -11,6 +11,8 @@ function getDesktopBridge() {
 function detectClientOS() {
   if (typeof navigator === 'undefined') return '';
   const ua = `${navigator.userAgent || ''} ${navigator.platform || ''}`.toLowerCase();
+  if (ua.includes('android')) return 'android';
+  if (ua.includes('iphone') || ua.includes('ipad')) return 'ios';
   if (ua.includes('win')) return 'windows';
   if (ua.includes('mac')) return 'macos';
   if (ua.includes('linux')) return 'linux';

@@ -5,6 +5,7 @@ import { ThemeProvider } from './context/ThemeContext';
 import { FinanceProvider } from './context/FinanceContext';
 import { ToastProvider } from './context/ToastContext';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
+import { StartupUpdateModal } from './components/common/StartupUpdateModal';
 import { routeImporters } from './utils/routePrefetch';
 
 // Layout
@@ -84,6 +85,7 @@ export function App() {
         <AuthProvider>
           <FinanceProvider>
             <BrowserRouter>
+              <StartupUpdateModal />
               <ErrorBoundary>
                 <Suspense fallback={<RouteLoader />}>
                   <Routes>
