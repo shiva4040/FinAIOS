@@ -133,7 +133,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.1.18\n"
+              "Version: 1.1.19\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -274,11 +274,11 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.18' }}
-          name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.18"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.19' }}
+          name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.19"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS v1.1.18 Release Notes
+            ### FinAIOS v1.1.19 Release Notes
 
             **What's New & Fixed in This Build:**
             - **Obsidian Graphite & Warm Night Vision:** Refined dark theme to balanced charcoal-gray Obsidian and added a customizable warm amber Night Vision intensity slider.

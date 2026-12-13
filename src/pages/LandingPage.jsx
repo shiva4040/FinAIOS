@@ -142,7 +142,7 @@ const TRUST_HIGHLIGHTS = [
 export const LandingPage = () => {
   const [selectedOs, setSelectedOs] = useState(() => detectUserOS());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [latestVersion, setLatestVersion] = useState('v1.1.18');
+  const [latestVersion, setLatestVersion] = useState('v1.1.19');
   const [releaseHistory, setReleaseHistory] = useState([]);
   const [openVersionMenu, setOpenVersionMenu] = useState(null);
 
