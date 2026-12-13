@@ -419,23 +419,45 @@ class FinancialAssistant:
                 f"To keep using cloud AI chat, click **Paste AI API Key** above (or go to **Settings -> AI Chatbot**) "
                 f"and follow the quick step-by-step guide to add your own Gemini or OpenAI API key."
             )
-        elif self.client:
-            try:
-                assistant_reply, tools_called, tokens_spent = await self._run_openai_flow(past_messages, currency)
-                assistant_reply = (assistant_reply or "").strip()
-                if not assistant_reply:
-                    assistant_reply, det_tools = await self._run_deterministic_flow(message, currency, past_messages)
-                    tools_called = tools_called or det_tools
-                provider_used = self.active_provider
-                effective_tokens = self._calculate_turn_tokens(tokens_spent, tools_called)
+        else:
+            # Fast-path: execute clear add/udhaar/confirm commands directly in <50ms without waiting on external LLM latency
+            fast_res = await self._try_fast_write_flow(message, currency, past_messages)
+            if fast_res is not None:
+                assistant_reply, tools_called = fast_res
+                provider_used = "local-fast"
+                effective_tokens = self._calculate_turn_tokens(0, tools_called)
                 tokens_spent = effective_tokens
                 pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
                 await self.session.flush()
                 self.free_tokens_used = int(pref.ai_free_tokens_used)
                 self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
                 self.trial_exhausted = self.free_tokens_remaining <= 0
-            except Exception as e:
-                logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
+            elif self.client:
+                try:
+                    assistant_reply, tools_called, tokens_spent = await self._run_openai_flow(past_messages, currency)
+                    assistant_reply = (assistant_reply or "").strip()
+                    if not assistant_reply:
+                        assistant_reply, det_tools = await self._run_deterministic_flow(message, currency, past_messages)
+                        tools_called = tools_called or det_tools
+                    provider_used = self.active_provider
+                    effective_tokens = self._calculate_turn_tokens(tokens_spent, tools_called)
+                    tokens_spent = effective_tokens
+                    pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
+                    await self.session.flush()
+                    self.free_tokens_used = int(pref.ai_free_tokens_used)
+                    self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+                    self.trial_exhausted = self.free_tokens_remaining <= 0
+                except Exception as e:
+                    logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
+                    assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
+                    effective_tokens = self._calculate_turn_tokens(0, tools_called)
+                    tokens_spent = effective_tokens
+                    pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
+                    await self.session.flush()
+                    self.free_tokens_used = int(pref.ai_free_tokens_used)
+                    self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+                    self.trial_exhausted = self.free_tokens_remaining <= 0
+            else:
                 assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
                 effective_tokens = self._calculate_turn_tokens(0, tools_called)
                 tokens_spent = effective_tokens
@@ -444,15 +466,6 @@ class FinancialAssistant:
                 self.free_tokens_used = int(pref.ai_free_tokens_used)
                 self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
                 self.trial_exhausted = self.free_tokens_remaining <= 0
-        else:
-            assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
-            effective_tokens = self._calculate_turn_tokens(0, tools_called)
-            tokens_spent = effective_tokens
-            pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
-            await self.session.flush()
-            self.free_tokens_used = int(pref.ai_free_tokens_used)
-            self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
-            self.trial_exhausted = self.free_tokens_remaining <= 0
 
         # 4. Save assistant message
         await self.repo.add_message(conv.id, "assistant", assistant_reply)
@@ -473,6 +486,36 @@ class FinancialAssistant:
             plan_label=self.plan_label,
             created_at=datetime.now(timezone.utc)
         )
+
+    async def _try_fast_write_flow(self, user_query: str, currency: str, past_messages: list = None) -> Optional[tuple[str, list]]:
+        """
+        Lightweight <50ms fast-path for clear add/udhaar/edit-free booking commands
+        so users never wait on external LLM round-trips when recording entries.
+        """
+        import re as _re
+        q = (user_query or "").lower().strip()
+        if not q or len(q) > 180:
+            return None
+        # Let LLM handle explicit edit/update/delete or multi-sentence analytical requests
+        if any(w in q for w in ("edit", "update", "change", "delete", "remove", "modify", "एडिट", "बदल", "अपडेट", "हटा", "डिलीट")):
+            return None
+        q_norm = q.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+        has_amt = bool(_re.search(r"(?:₹|\$|rs\.?|inr|usd)?\s*\d[\d,]*(?:\.\d{1,2})?", q_norm))
+        has_write = any(
+            kw in q_norm
+            for kw in (
+                "add", "record", "log", "spent", "spend", "paid", "bought", "earned", "received",
+                "income", "kharch", "kharcha", "mila", "kamai", "udhaar", "udhar", "baaki", "baki",
+                "ऐड", "एड", "जोड़", "जोड", "डाल", "खर्च", "खर्चा", "एक्सपेंस", "इनकम", "उधार", "उधर", "बाकी",
+                "लिया", "दिया", "खरीदा", "खाए", "खाया", "पिया", "कमाई", "आय", "कर दो", "करदो",
+            )
+        )
+        is_q = any(w in q_norm for w in ("how much", "total", "what is", "show", "kitna", "kitne", "कितना", "कितने", "?"))
+        if has_write and has_amt and not is_q:
+            reply, tools_called = await self._run_deterministic_flow(user_query, currency, past_messages)
+            if tools_called or reply:
+                return reply, tools_called
+        return None
 
     async def _run_openai_flow(self, messages_history: list, currency: str) -> tuple[str, list, int]:
         from datetime import date as _date
