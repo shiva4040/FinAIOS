@@ -121,7 +121,45 @@ export const AuthProvider = ({ children }) => {
   const completeOAuthTokens = async ({ accessToken, refreshToken, rememberMe = true }) => {
     if (!accessToken) return null;
     apiClient.setTokens(accessToken, refreshToken || null, rememberMe);
-    const me = await authApi.getMe();
+
+    // Decode JWT payload optimistically so mobile/slow-network OAuth redirects open Dashboard immediately
+    let optimisticUser = readCachedUser();
+    try {
+      const part = String(accessToken).split('.')[1];
+      if (part) {
+        const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(atob(b64));
+        if (payload?.sub || payload?.email) {
+          optimisticUser = {
+            ...(optimisticUser || {}),
+            id: payload.sub || optimisticUser?.id,
+            email: payload.email || optimisticUser?.email || '',
+            name: payload.name || optimisticUser?.name || (payload.email ? payload.email.split('@')[0] : 'FinAIOS User'),
+          };
+          writeCachedUser(optimisticUser);
+        }
+      }
+    } catch {
+      // ignore JWT decode issues
+    }
+
+    if (optimisticUser) {
+      setUser(optimisticUser);
+      setIsAuthenticated(true);
+      // Hydrate full profile in background
+      authApi
+        .getMe({ timeoutMs: 8000, retries: 1 })
+        .then((me) => {
+          if (me) {
+            writeCachedUser(me);
+            setUser(me);
+          }
+        })
+        .catch(() => {});
+      return optimisticUser;
+    }
+
+    const me = await authApi.getMe({ timeoutMs: 10000, retries: 1 });
     writeCachedUser(me);
     setUser(me);
     setIsAuthenticated(true);

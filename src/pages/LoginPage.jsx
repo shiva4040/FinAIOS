@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { authApi } from '../api/auth';
 import { apiClient } from '../api/client';
+import { preloadRoute } from '../utils/routePrefetch';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
 import { GoogleSignInButton } from '../components/common/GoogleSignInButton';
@@ -30,9 +31,10 @@ export const LoginPage = () => {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  // Pre-warm cloud backend in background so login & OAuth respond faster on slow networks
+  // Pre-warm cloud backend & prefetch Dashboard chunk so mobile login opens instantaneously
   useEffect(() => {
     apiClient.warmUp?.();
+    preloadRoute('/dashboard');
   }, []);
 
   // Keep user signed in when pressing Back; never drop back onto login screen unless explicitly logged out

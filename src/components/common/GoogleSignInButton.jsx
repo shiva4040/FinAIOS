@@ -46,6 +46,22 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
     const hashParams = new URLSearchParams(hash);
     const access = hashParams.get('google_access_token') || searchParams.get('google_access_token');
     const refresh = hashParams.get('google_refresh_token') || searchParams.get('google_refresh_token');
+    const oauthErr = hashParams.get('google_error') || searchParams.get('google_error');
+
+    // If opened inside a Chrome OAuth popup, hand tokens directly to the opener window and close popup
+    if ((access || oauthErr) && window.opener && !window.opener.closed) {
+      try {
+        window.opener.postMessage(
+          { type: 'finaios_google_oauth', accessToken: access, refreshToken: refresh, error: oauthErr },
+          window.location.origin
+        );
+        window.close();
+        return;
+      } catch {
+        // fall through to normal in-tab completion if cross-window postMessage fails
+      }
+    }
+
     if (access) {
       setLoading(true);
       completeOAuthTokens({ accessToken: access, refreshToken: refresh, rememberMe })
@@ -70,7 +86,6 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
         });
     }
 
-    const oauthErr = searchParams.get('google_error');
     if (oauthErr) {
       showToast({
         title: 'Google Authentication Notice',
@@ -279,6 +294,65 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
         oauthPollRef.current = setInterval(pollOnce, 600);
         return;
       }
+
+      // Web / Chrome Browser: open Google account picker in a centered popup over LoginPage
+      const w = 500;
+      const h = 640;
+      const left = Math.max(0, Math.round((window.screen?.width || 1200) / 2 - w / 2));
+      const top = Math.max(0, Math.round((window.screen?.height || 800) / 2 - h / 2));
+      const popup = window.open(
+        authUrl,
+        'finaios_google_oauth',
+        `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`
+      );
+      if (popup) {
+        setLoading(true);
+        let handled = false;
+        const onMsg = async (ev) => {
+          if (ev.origin !== window.location.origin || ev.data?.type !== 'finaios_google_oauth') return;
+          handled = true;
+          window.removeEventListener('message', onMsg);
+          clearInterval(closeTimer);
+          if (ev.data.accessToken) {
+            try {
+              await completeOAuthTokens({
+                accessToken: ev.data.accessToken,
+                refreshToken: ev.data.refreshToken,
+                rememberMe,
+              });
+              showToast({
+                title: 'Signed in with Google',
+                message: 'Your Google account is now connected to FinAIOS.',
+                type: 'success',
+              });
+              navigate('/dashboard', { replace: true });
+            } catch (err) {
+              showToast({
+                title: 'Google Sign-In Failed',
+                message: err?.message || 'Unable to complete Google login.',
+                type: 'error',
+              });
+            }
+          } else if (ev.data.error) {
+            showToast({
+              title: 'Google Sign-In Cancelled',
+              message: `Google sign-in returned: ${ev.data.error}.`,
+              type: 'warning',
+            });
+          }
+          setLoading(false);
+        };
+        window.addEventListener('message', onMsg);
+        const closeTimer = setInterval(() => {
+          if (popup.closed) {
+            clearInterval(closeTimer);
+            window.removeEventListener('message', onMsg);
+            if (!handled) setLoading(false);
+          }
+        }, 400);
+        return;
+      }
+
       window.location.href = authUrl;
       return;
     }

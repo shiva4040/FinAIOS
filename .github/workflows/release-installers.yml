@@ -133,7 +133,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 2.0.0\n"
+              "Version: 2.1.0\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -274,16 +274,17 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.0.0' }}
-          name: "FinAIOS 2.0.0"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.1.0' }}
+          name: "FinAIOS 2.1.0"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS v2.0.0 Release Notes
+            ### FinAIOS v2.1.0 Release Notes
 
-            **What's New & Fixed in FinAIOS 2.0:**
-            - **Udhaar Khata & Payment Profile:** Dedicated Udhaar Khata section with itemized rates, taxes, deposits, due dates, WhatsApp reminders, and PDF receipts featuring your own live UPI QR code.
-            - **Mobile & Desktop Tailored UI:** Compact mobile bottom app grid (`More` sheet with Settings, Udhaar, Payment Profile & all modules) without side-drawer clutter, plus full desktop sidebar.
-            - **English, Hindi & Hinglish Modes:** Clean startup in English with dedicated English, Hindi, and Hinglish Mix language modes in Preferences, plus instant-load caching and GZip API compression.
+            **What's New & Fixed in FinAIOS v2.1.0:**
+            - **In-Page Chrome OAuth Popup & Zero-Latency Mobile Login:** Google Sign-In in Chrome now opens in a centered popup over LoginPage with instant `postMessage` handoff, and `completeOAuthTokens` opens Dashboard immediately without blocking on cold-start `/me`.
+            - **Always-Light Startup & Offline First Page:** Every fresh launch opens in Light Mode, with 0ms cache-first offline Service Worker loading.
+            - **Warm Voice Copilot & Confirm-Before-Save:** Speak Income, Expense, or Udhaar entries in Hindi, English, or Hinglish (`aaj`/`kal`/`parso`); Copilot confirms before saving and auto-stops mic on Send.
+            - **Admin Console Light/Obsidian Contrast:** Fixed Admin Panel (`DevAdminPage`) colors for crisp Light Mode & Obsidian Dark Mode readability.
             - **Clean Split-Button Web Downloads:** Streamlined download buttons with a compact version selector dropdown (`▾`).
 
             **Package:**
