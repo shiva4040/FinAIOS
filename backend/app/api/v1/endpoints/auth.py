@@ -163,10 +163,15 @@ def _render_app_handoff_page(deep_url: str, success: bool = True, error_msg: str
       var target = {js_url};
       try {{ window.location.href = target; }} catch (e) {{}}
       setTimeout(function () {{
-        var el = document.getElementById('status');
-        if (el) el.textContent = {('"Login complete! You can safely close this Chrome tab."' if success else '"You can close this tab and try again in FinAIOS."')};
+        try {{ window.open('', '_self'); }} catch (e) {{}}
         try {{ window.close(); }} catch (e) {{}}
-      }}, 1400);
+      }}, 450);
+      setTimeout(function () {{
+        var el = document.getElementById('status');
+        if (el) el.textContent = {('"Login complete! Closing this tab..."' if success else '"You can close this tab and try again in FinAIOS."')};
+        try {{ window.open('', '_self'); }} catch (e) {{}}
+        try {{ window.close(); }} catch (e) {{}}
+      }}, 1100);
     }})();
   </script>
 </body>

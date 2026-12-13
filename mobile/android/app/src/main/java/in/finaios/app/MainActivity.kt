@@ -68,6 +68,15 @@ class MainActivity : AppCompatActivity() {
 
     inner class NativeDownloadBridge {
         @JavascriptInterface
+        fun getAppVersion(): String {
+            return try {
+                packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.0"
+            } catch (_: Exception) {
+                "2.2.0"
+            }
+        }
+
+        @JavascriptInterface
         fun saveDownloadFile(base64Data: String, filename: String, mimeType: String): String {
             return try {
                 val safeName = File(filename.ifBlank { "finaios_export.dat" }).name

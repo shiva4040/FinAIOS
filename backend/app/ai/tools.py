@@ -325,6 +325,19 @@ class FinancialToolExecutor:
         self.cat_repo = CategoryRepository(session)
         self.pref_repo = PreferenceRepository(session)
 
+    async def _find_or_create_category(self, name: str, tx_type: str):
+        try:
+            cats = await self.cat_repo.list_for_user(self.user_id, category_type=tx_type)
+        except Exception:
+            cats = []
+        if not cats:
+            return None
+        target = name.strip().lower()
+        for c in cats:
+            if target in (c.name or "").lower():
+                return c
+        return cats[0]
+
     async def execute_tool(self, tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         """
         Safely executes approved financial tool strictly scoped to authenticated user_id.

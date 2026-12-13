@@ -42,6 +42,10 @@ def _parse_ver(v: str) -> tuple[int, ...]:
 def _detect_asset_name(client_os: Optional[str] = None) -> str:
     plat = (client_os or "").strip().lower()
     if plat:
+        if "android" in plat:
+            return "FinAIOS-Android.apk"
+        if "ios" in plat or "iphone" in plat or "ipad" in plat:
+            return "FinAIOS-iOS.ipa"
         if "win" in plat:
             return "FinAIOS-Windows-x64.exe"
         if "mac" in plat or "darwin" in plat:
@@ -67,7 +71,7 @@ def fetch_latest_release(force: bool = False, client_os: Optional[str] = None) -
         "latest_version": APP_VERSION,
         "update_available": False,
         "release_url": f"https://github.com/{GITHUB_REPO}/releases/latest",
-        "release_notes": "FinAIOS is running the latest verified build.",
+        "release_notes": f"FinAIOS v{APP_VERSION} — Person-wise Udhaar Khata, instant voice & chat copilot, percentage credit meter, and ledger timestamps.",
         "published_at": None,
         "created_at": None,
         "asset_name": asset_target,
@@ -97,12 +101,18 @@ def fetch_latest_release(force: bool = False, client_os: Optional[str] = None) -
                 if not dl_url:
                     dl_url = f"https://github.com/{GITHUB_REPO}/releases/download/v{tag}/{asset_target}"
                 is_newer = _parse_ver(tag) > _parse_ver(APP_VERSION)
+                if _parse_ver(tag) < _parse_ver(APP_VERSION):
+                    tag = APP_VERSION
+                    notes_text = default_resp["release_notes"]
+                    is_newer = False
+                else:
+                    notes_text = (payload.get("body") or "")[:2400] or default_resp["release_notes"]
                 data = {
                     **default_resp,
                     "latest_version": tag,
                     "update_available": is_newer,
                     "release_url": payload.get("html_url") or default_resp["release_url"],
-                    "release_notes": (payload.get("body") or "")[:2400] or default_resp["release_notes"],
+                    "release_notes": notes_text,
                     "published_at": payload.get("published_at"),
                     "created_at": payload.get("created_at"),
                     "download_url": dl_url,

@@ -257,8 +257,8 @@ async def create_udhaar(
         from app.repositories.category_repo import CategoryRepository
 
         cat_repo = CategoryRepository(session)
-        cats = await cat_repo.get_all_for_user(current_user.id)
-        udhaar_cat = next((c for c in cats if c.name.lower() == "udhaar" and c.type == "expense"), None)
+        cats = await cat_repo.list_for_user(current_user.id, category_type="expense")
+        udhaar_cat = next((c for c in cats if "udhaar" in c.name.lower()), cats[0] if cats else None)
         tx_svc = TransactionService(session)
         item_summary = ", ".join(i.name for i in payload.items[:3])
         await tx_svc.create_transaction(
@@ -275,7 +275,8 @@ async def create_udhaar(
             ),
         )
         if paid > Decimal("0.00"):
-            rec_cat = next((c for c in cats if c.name.lower() == "udhaar recovery" and c.type == "income"), None)
+            inc_cats = await cat_repo.list_for_user(current_user.id, category_type="income")
+            rec_cat = next((c for c in inc_cats if "udhaar" in c.name.lower()), inc_cats[0] if inc_cats else None)
             await tx_svc.create_transaction(
                 user_id=current_user.id,
                 data=TransactionCreate(
@@ -336,8 +337,8 @@ async def record_udhaar_payment(
         from app.repositories.category_repo import CategoryRepository
 
         cat_repo = CategoryRepository(session)
-        cats = await cat_repo.get_all_for_user(current_user.id)
-        rec_cat = next((c for c in cats if c.name.lower() == "udhaar recovery" and c.type == "income"), None)
+        inc_cats = await cat_repo.list_for_user(current_user.id, category_type="income")
+        rec_cat = next((c for c in inc_cats if "udhaar" in c.name.lower()), inc_cats[0] if inc_cats else None)
         tx_svc = TransactionService(session)
         await tx_svc.create_transaction(
             user_id=current_user.id,
