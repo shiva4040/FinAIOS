@@ -134,6 +134,13 @@ export const DashboardPage = () => {
             {t('createInvoice')}
           </Button>
           <Button
+            variant="secondary"
+            size="md"
+            onClick={() => navigate('/udhaar')}
+          >
+            Udhaar Khata · उधार खाता
+          </Button>
+          <Button
             variant="primary"
             size="md"
             icon={Plus}

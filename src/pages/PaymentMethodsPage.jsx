@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { udhaarApi } from '../api/udhaar';
+import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import { formatBilingualLabel } from '../i18n/bilingualLabel';
 import { Button } from '../components/common/Button';
 import {
   Wallet,
@@ -16,7 +18,9 @@ import {
 const CACHE_KEY = 'finaios_payment_profile_cache';
 
 export const PaymentMethodsPage = () => {
+  const { language } = useTheme();
   const { showToast } = useToast();
+  const bl = (label) => formatBilingualLabel(label, language);
   const [saving, setSaving] = useState(false);
 
   const cached = (() => {
@@ -161,7 +165,7 @@ export const PaymentMethodsPage = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Your UPI ID (Google Pay / PhonePe / Paytm)
+                {bl('Your UPI ID (Google Pay / PhonePe / Paytm)')}
               </label>
               <input
                 type="text"
@@ -173,7 +177,7 @@ export const PaymentMethodsPage = () => {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                Payee / Business Name
+                {bl('Payee / Business Name')}
               </label>
               <input
                 type="text"
@@ -186,7 +190,7 @@ export const PaymentMethodsPage = () => {
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1.5">
                 <Mail className="w-3.5 h-3.5 text-slate-400" />
-                Connected Payment Gmail
+                {bl('Connected Payment Gmail')}
               </label>
               <input
                 type="email"

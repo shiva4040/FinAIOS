@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { udhaarApi } from '../api/udhaar';
 import { useFinance } from '../context/FinanceContext';
+import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import { formatBilingualLabel } from '../i18n/bilingualLabel';
 import { formatCurrency } from '../utils/formatters';
 import { Button } from '../components/common/Button';
 import {
@@ -21,7 +23,9 @@ const UDHAAR_CACHE_KEY = 'finaios_udhaar_cache';
 
 export const UdhaarPage = () => {
   const { currency } = useFinance();
+  const { language } = useTheme();
   const { showToast } = useToast();
+  const bl = (label) => formatBilingualLabel(label, language);
 
   const cached = (() => {
     try {
@@ -346,21 +350,21 @@ export const UdhaarPage = () => {
             <form onSubmit={handleCreate} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    Customer Name *
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {bl('Customer Name *')}
                   </label>
                   <input
                     required
                     type="text"
-                    placeholder="e.g. Rahul Sharma"
+                    placeholder="e.g. Rahul Sharma / राहुल शर्मा"
                     value={form.customer_name}
                     onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    Mobile Number *
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {bl('Mobile Number *')}
                   </label>
                   <input
                     required
@@ -372,8 +376,8 @@ export const UdhaarPage = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    Due Date (Payment Promise Date)
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {bl('Due Date (Payment Promise Date)')}
                   </label>
                   <input
                     type="date"
@@ -383,8 +387,8 @@ export const UdhaarPage = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    Initial Deposit Paid (₹)
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {bl('Initial Deposit Paid (₹)')}
                   </label>
                   <input
                     type="number"
@@ -400,20 +404,20 @@ export const UdhaarPage = () => {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Items (Rate &amp; Tax %)</span>
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Items (सामान, रेट व टैक्स %)</span>
                   <button
                     type="button"
                     onClick={() => setForm({ ...form, items: [...form.items, { name: '', qty: 1, rate: '', tax_percent: 0 }] })}
                     className="text-xs text-indigo-500 font-semibold hover:underline"
                   >
-                    + Add Item
+                    + Add Item / सामान जोड़ें
                   </button>
                 </div>
-                <div className="grid grid-cols-12 gap-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-0.5">
-                  <span className="col-span-5">Item Name</span>
-                  <span className="col-span-2">Qty</span>
-                  <span className="col-span-2">Rate (₹)</span>
-                  <span className="col-span-2">Tax %</span>
+                <div className="grid grid-cols-12 gap-2 text-[10px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">
+                  <span className="col-span-5">{bl('Item Name')}</span>
+                  <span className="col-span-2">{bl('Qty')}</span>
+                  <span className="col-span-2">{bl('Rate (₹)')}</span>
+                  <span className="col-span-2">{bl('Tax %')}</span>
                 </div>
                 {form.items.map((item, idx) => (
                   <div key={idx} className="grid grid-cols-12 gap-2 items-center">

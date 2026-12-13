@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
 import { GlassCard } from '../components/common/GlassCard';
@@ -32,6 +32,7 @@ import {
 
 export const TransactionsPage = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { transactions, categories = [], deleteTransaction, currency } = useFinance();
   const { showToast } = useToast();
 
@@ -179,6 +180,13 @@ export const TransactionsPage = () => {
             onClick={() => setIsAddCategoryModalOpen(true)}
           >
             + Category
+          </Button>
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => navigate('/udhaar')}
+          >
+            Udhaar Khata · उधार खाता
           </Button>
           <Button
             variant="primary"

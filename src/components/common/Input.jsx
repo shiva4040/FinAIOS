@@ -1,6 +1,8 @@
 import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { useTheme } from '../../context/ThemeContext';
+import { formatBilingualLabel } from '../../i18n/bilingualLabel';
 
 export const Input = ({
   label,
@@ -13,16 +15,19 @@ export const Input = ({
   type = 'text',
   ...props
 }) => {
-  const inputId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined);
+  const { language } = useTheme();
+  const rawLabel = label || props.placeholder || '';
+  const displayLabel = formatBilingualLabel(rawLabel, language);
+  const inputId = id || (rawLabel ? rawLabel.toLowerCase().replace(/\s+/g, '-') : undefined);
 
   return (
     <div className="w-full space-y-1.5 text-left">
-      {label && (
+      {displayLabel && (
         <label
           htmlFor={inputId}
-          className="block text-xs font-medium text-slate-400 dark:text-slate-400 uppercase tracking-wider truncate"
+          className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 tracking-wide truncate"
         >
-          {label}
+          {displayLabel}
         </label>
       )}
       <div className="relative flex items-center">
@@ -71,16 +76,18 @@ export const Select = ({
   children,
   ...props
 }) => {
+  const { language } = useTheme();
+  const displayLabel = formatBilingualLabel(label || '', language);
   const selectId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined);
 
   return (
     <div className="w-full space-y-1.5 text-left">
-      {label && (
+      {displayLabel && (
         <label
           htmlFor={selectId}
-          className="block text-xs font-medium text-slate-400 uppercase tracking-wider truncate"
+          className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 tracking-wide truncate"
         >
-          {label}
+          {displayLabel}
         </label>
       )}
       <div className="relative">
