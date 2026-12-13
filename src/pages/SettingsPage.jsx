@@ -1022,6 +1022,31 @@ export const SettingsPage = () => {
               {t('savePreferences')}
             </Button>
           </div>
+
+          {/* Account Statement & History Download Box */}
+          <div className="pt-4 border-t border-slate-200/80 dark:border-white/10 space-y-3">
+            <div>
+              <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Statement &amp; History Export
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                View your full chronological ledger or export your statement anytime.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button variant="secondary" size="sm" onClick={() => navigate('/history')}>
+                Check History &amp; Statement
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Download}
+                onClick={() => navigate('/history')}
+              >
+                Download Statement
+              </Button>
+            </div>
+          </div>
         </GlassCard>
       )}
 

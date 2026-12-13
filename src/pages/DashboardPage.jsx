@@ -153,7 +153,7 @@ export const DashboardPage = () => {
             size="md"
             onClick={() => navigate('/udhaar')}
           >
-            {t('navUdhaar')}{udhaarSummary.total_remaining > 0 ? ` (${formatCurrency(udhaarSummary.total_remaining, currency)})` : ''}
+            {t('navUdhaar')}
           </Button>
           <Button
             variant="primary"

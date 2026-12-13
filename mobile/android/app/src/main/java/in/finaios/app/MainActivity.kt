@@ -39,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var pendingSpeechText: String? = null
+    private var pendingSpeechLang: String = "en-IN"
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermissionRequest: PermissionRequest? = null
 
@@ -114,10 +116,19 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun speak(text: String, lang: String) {
             runOnUiThread {
-                if (!ttsReady || text.isBlank()) return@runOnUiThread
+                if (text.isBlank()) return@runOnUiThread
+                if (!ttsReady) {
+                    pendingSpeechText = text
+                    pendingSpeechLang = lang
+                    return@runOnUiThread
+                }
                 val locale = if (lang.lowercase().startsWith("hi")) Locale("hi", "IN") else Locale("en", "IN")
-                tts?.language = locale
+                val res = tts?.setLanguage(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts?.setLanguage(Locale.getDefault())
+                }
                 tts?.setSpeechRate(0.96f)
+                tts?.setPitch(1.0f)
                 tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "finaios_${System.currentTimeMillis()}")
             }
         }
@@ -136,6 +147,12 @@ class MainActivity : AppCompatActivity() {
 
         tts = TextToSpeech(this) { status ->
             ttsReady = (status == TextToSpeech.SUCCESS)
+            val queued = pendingSpeechText
+            if (ttsReady && !queued.isNullOrBlank()) {
+                val queuedLang = pendingSpeechLang
+                pendingSpeechText = null
+                NativeDownloadBridge().speak(queued, queuedLang)
+            }
         }
 
         webView = WebView(this)

@@ -1,20 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
-import { useTheme } from '../context/ThemeContext';
-import { useToast } from '../context/ToastContext';
-import { systemApi } from '../api/system';
 import { formatCurrency } from '../utils/formatters';
 import { saveFileDownload } from '../utils/download';
 import { Button } from '../components/common/Button';
 import {
-  Mail,
   Download,
   Printer,
   Search,
   Calendar,
-  ShieldCheck,
-  FileJson,
   ArrowDownLeft,
   ArrowUpRight,
 } from 'lucide-react';
@@ -22,25 +16,12 @@ import {
 export const AccountStatementPage = () => {
   const { user } = useAuth();
   const { transactions, invoices, customers, vendors, currency } = useFinance();
-  const { t } = useTheme();
-  const { showToast } = useToast();
 
   const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const [gmailLookup, setGmailLookup] = useState(user?.email || '');
   const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'Income' | 'Expense'
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'Income' | 'Expense' | 'Udhaar'
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState(todayISO);
-  const [emailing, setEmailing] = useState(false);
-
-  const backupStorageKey = user?.id ? `finaios_last_gmail_backup_${user.id}` : null;
-  const [lastBackupAt, setLastBackupAt] = useState(() => {
-    try {
-      return backupStorageKey ? localStorage.getItem(backupStorageKey) || '' : '';
-    } catch {
-      return '';
-    }
-  });
 
   // Strictly date-sorted ledger entries up to selected To-Date (defaults to today)
   const sortedStatement = useMemo(() => {
@@ -50,7 +31,12 @@ export const AccountStatementPage = () => {
         const d = (tx.date || '').slice(0, 10);
         if (fromDate && d < fromDate) return false;
         if (toDate && d > toDate) return false;
-        if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
+        if (typeFilter === 'Udhaar') {
+          const uHay = `${tx.description || ''} ${tx.category || ''} ${tx.paymentMethod || ''} ${tx.notes || ''}`.toLowerCase();
+          if (!uHay.includes('udhaar')) return false;
+        } else if (typeFilter !== 'all' && tx.type !== typeFilter) {
+          return false;
+        }
         if (q) {
           const hay = `${tx.description} ${tx.entityName} ${tx.category} ${tx.paymentMethod} ${tx.reference}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -76,12 +62,6 @@ export const AccountStatementPage = () => {
     }
     return { credits, debits, net: credits - debits, count: sortedStatement.length };
   }, [sortedStatement]);
-
-  const nextAutoBackupLabel = useMemo(() => {
-    if (!lastBackupAt) return 'Scheduled automatically every 29 days';
-    const nextDate = new Date(new Date(lastBackupAt).getTime() + 29 * 24 * 60 * 60 * 1000);
-    return `Next auto-backup: ${nextDate.toLocaleDateString()}`;
-  }, [lastBackupAt]);
 
   const handleDownloadStatementCSV = async () => {
     const headers = ['Date', 'Type', 'Particulars', 'Counterparty', 'Category', 'Method', 'Reference', 'Amount', 'RunningBalance'];
@@ -110,90 +90,26 @@ export const AccountStatementPage = () => {
     });
   };
 
-  const handleDownloadVaultJSON = async () => {
-    try {
-      const snapshot = await systemApi.exportCloudSnapshot();
-      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
-      await saveFileDownload(blob, `FinAIOS-Gmail-Vault-${todayISO}.json`, 'application/json');
-      const nowIso = new Date().toISOString();
-      if (backupStorageKey) localStorage.setItem(backupStorageKey, nowIso);
-      setLastBackupAt(nowIso);
-      showToast({
-        title: 'Vault Backup Saved',
-        message: 'Full account snapshot downloaded cleanly.',
-        type: 'success',
-      });
-    } catch (err) {
-      showToast({
-        title: 'Backup Failed',
-        message: err?.message || 'Unable to export vault snapshot.',
-        type: 'error',
-      });
-    }
-  };
-
-  const handleEmailBackup = async () => {
-    const target = (gmailLookup || user?.email || '').trim();
-    if (!target || !target.includes('@')) {
-      showToast({
-        title: 'Valid Gmail Required',
-        message: 'Enter your Gmail address to receive the statement & backup.',
-        type: 'warning',
-      });
-      return;
-    }
-    setEmailing(true);
-    try {
-      const res = await systemApi.emailStatementBackup(target);
-      const nowIso = new Date().toISOString();
-      if (backupStorageKey) localStorage.setItem(backupStorageKey, nowIso);
-      setLastBackupAt(nowIso);
-      showToast({
-        title: res?.sent ? 'Statement Emailed to Gmail' : 'Backup Prepared',
-        message: res?.message || `Statement ready for ${target}.`,
-        type: res?.sent ? 'success' : 'info',
-      });
-    } catch (err) {
-      showToast({
-        title: 'Email Backup Failed',
-        message: err?.message || 'Unable to send statement email.',
-        type: 'error',
-      });
-    } finally {
-      setEmailing(false);
-    }
-  };
-
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
-      {/* Minimal Header & Gmail Identity Card */}
-      <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 p-5 sm:p-6 shadow-sm space-y-4">
+      {/* Clean Header Card */}
+      <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 p-5 sm:p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               Account History &amp; Statement
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Chronological date-sorted statement linked to{' '}
+              Chronological statement for{' '}
               <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
                 {user?.email}
               </span>
-              {' · '}
-              {nextAutoBackupLabel}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" icon={Printer} onClick={() => window.print()}>
               Print / PDF
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={FileJson}
-              onClick={handleDownloadVaultJSON}
-            >
-              Full Vault
             </Button>
             <Button
               variant="primary"
@@ -204,29 +120,6 @@ export const AccountStatementPage = () => {
               Download Statement
             </Button>
           </div>
-        </div>
-
-        {/* Connected Gmail & 29-Day Auto-Vault Row */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-3 border-t border-slate-100 dark:border-white/10">
-          <div className="relative flex-1">
-            <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="email"
-              value={gmailLookup}
-              onChange={(e) => setGmailLookup(e.target.value)}
-              placeholder="Enter Gmail ID to send statement..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
-            />
-          </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={Mail}
-            isLoading={emailing}
-            onClick={handleEmailBackup}
-          >
-            Email Statement
-          </Button>
         </div>
       </div>
 
@@ -301,7 +194,7 @@ export const AccountStatementPage = () => {
               />
             </div>
 
-            {['all', 'Income', 'Expense'].map((opt) => (
+            {['all', 'Income', 'Expense', 'Udhaar'].map((opt) => (
               <button
                 key={opt}
                 type="button"
@@ -312,7 +205,7 @@ export const AccountStatementPage = () => {
                     : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10'
                 }`}
               >
-                {opt === 'all' ? 'All' : opt === 'Income' ? 'Credits' : 'Debits'}
+                {opt === 'all' ? 'All' : opt === 'Income' ? 'Credits' : opt === 'Expense' ? 'Debits' : 'Udhaar'}
               </button>
             ))}
           </div>

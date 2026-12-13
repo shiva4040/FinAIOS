@@ -32,6 +32,7 @@ import {
   ArrowRight,
   KeyRound,
   Mic,
+  MicOff,
   Square,
   Volume2,
   VolumeX,
@@ -81,7 +82,8 @@ export const AIAssistantPage = () => {
 
   // Voice Input & Speech Playback
   const [isRecording, setIsRecording] = useState(false);
-  const [voiceStatus, setVoiceStatus] = useState(''); // '' | 'listening' | 'transcribing'
+  const [isMicMuted, setIsMicMuted] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState(''); // '' | 'listening' | 'muted' | 'transcribing'
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
 
@@ -104,6 +106,7 @@ export const AIAssistantPage = () => {
   const mediaStreamRef = useRef(null);
   const skipVoiceAutoSendRef = useRef(false);
   const manualStopRef = useRef(false);
+  const isMicMutedRef = useRef(false);
   const accumulatedTranscriptRef = useRef('');
   const speechRecBrokenRef = useRef(false);
 
@@ -435,6 +438,9 @@ export const AIAssistantPage = () => {
       return;
     }
     window.speechSynthesis.cancel();
+    try {
+      window.speechSynthesis.resume?.();
+    } catch {}
     const utterance = new SpeechSynthesisUtterance(cleanText);
     const voices = window.speechSynthesis.getVoices?.() || [];
     const pickBestVoice = (list) => {
@@ -453,16 +459,24 @@ export const AIAssistantPage = () => {
     } else {
       utterance.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
     }
-    utterance.rate = 0.98;
-    utterance.pitch = 1.02;
+    utterance.rate = 0.96;
+    utterance.pitch = 1.0;
     utterance.onend = () => setSpeakingMsgId(null);
     utterance.onerror = () => setSpeakingMsgId(null);
     setSpeakingMsgId(msgId);
-    window.speechSynthesis.speak(utterance);
+    setTimeout(() => {
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        setSpeakingMsgId(null);
+      }
+    }, 40);
   };
 
   const stopVoiceCapture = () => {
     manualStopRef.current = true;
+    isMicMutedRef.current = false;
+    setIsMicMuted(false);
     stopVoiceTimer();
     try {
       recognitionRef.current?.stop?.();
@@ -474,6 +488,33 @@ export const AIAssistantPage = () => {
     } else {
       setIsRecording(false);
       setVoiceStatus('');
+    }
+  };
+
+  const handleToggleMute = () => {
+    if (!isRecording) return;
+    const nextMuted = !isMicMutedRef.current;
+    isMicMutedRef.current = nextMuted;
+    setIsMicMuted(nextMuted);
+    if (nextMuted) {
+      setVoiceStatus('muted');
+      try {
+        recognitionRef.current?.stop?.();
+      } catch {}
+      try {
+        if (mediaRecorderRef.current?.state === 'recording') {
+          mediaRecorderRef.current.pause?.();
+        }
+      } catch {}
+    } else {
+      setVoiceStatus('listening');
+      try {
+        if (mediaRecorderRef.current?.state === 'paused') {
+          mediaRecorderRef.current.resume?.();
+        } else {
+          recognitionRef.current?.start?.();
+        }
+      } catch {}
     }
   };
 
@@ -689,6 +730,9 @@ export const AIAssistantPage = () => {
         if (finalTranscript.trim()) {
           accumulatedTranscriptRef.current = `${accumulatedTranscriptRef.current} ${finalTranscript}`.replace(/\s+/g, ' ').trim();
           finalTranscript = '';
+        }
+        if (isMicMutedRef.current && !manualStopRef.current && !skipVoiceAutoSendRef.current) {
+          return;
         }
         if (!manualStopRef.current && !skipVoiceAutoSendRef.current) {
           try {
@@ -1334,7 +1378,9 @@ export const AIAssistantPage = () => {
                 <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
                 <span>
                   {voiceStatus === 'listening'
-                    ? `Listening (${formatTimer(voiceSeconds)}) — speak naturally, tap stop to send`
+                    ? `Listening (${formatTimer(voiceSeconds)}) — tap Mute to pause or Stop to send`
+                    : voiceStatus === 'muted'
+                    ? `Mic Muted (${formatTimer(voiceSeconds)}) — tap Unmute to continue`
                     : 'Transcribing your voice and updating FinAIOS...'}
                 </span>
               </div>
@@ -1349,6 +1395,23 @@ export const AIAssistantPage = () => {
                 disabled={isSubmitting}
                 className="flex-1 resize-none max-h-32 min-h-[44px] py-2.5 px-3.5 rounded-xl glass-input text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
               />
+
+              {isRecording && (
+                <button
+                  type="button"
+                  onClick={handleToggleMute}
+                  disabled={isSubmitting}
+                  className={`h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-xl border transition-all shadow-sm ${
+                    isMicMuted
+                      ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500'
+                      : 'bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10'
+                  }`}
+                  title={isMicMuted ? 'Unmute microphone' : 'Mute microphone'}
+                  aria-label={isMicMuted ? 'Unmute microphone' : 'Mute microphone'}
+                >
+                  {isMicMuted ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+                </button>
+              )}
 
               <button
                 type="button"
