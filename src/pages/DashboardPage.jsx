@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useFinance } from '../context/FinanceContext';
+import { udhaarApi } from '../api/udhaar';
 import { StatCard } from '../components/common/StatCard';
 import { GlassCard } from '../components/common/GlassCard';
 import { Badge } from '../components/common/Badge';
@@ -61,6 +62,20 @@ export const DashboardPage = () => {
 
   const navigate = useNavigate();
   const [isAddTxModalOpen, setIsAddTxModalOpen] = useState(false);
+  const [udhaarSummary, setUdhaarSummary] = useState({ total_remaining: 0, count: 0 });
+
+  useEffect(() => {
+    let active = true;
+    udhaarApi
+      .listUdhaar({ timeoutMs: 8000, retries: 1 })
+      .then((res) => {
+        if (active && res?.summary) setUdhaarSummary(res.summary);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Dynamic greeting based on time of day
   const getGreeting = () => {
@@ -138,7 +153,7 @@ export const DashboardPage = () => {
             size="md"
             onClick={() => navigate('/udhaar')}
           >
-            {t('navUdhaar')}
+            {t('navUdhaar')}{udhaarSummary.total_remaining > 0 ? ` (${formatCurrency(udhaarSummary.total_remaining, currency)})` : ''}
           </Button>
           <Button
             variant="primary"

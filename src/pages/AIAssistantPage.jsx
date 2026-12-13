@@ -84,7 +84,6 @@ export const AIAssistantPage = () => {
   const [voiceStatus, setVoiceStatus] = useState(''); // '' | 'listening' | 'transcribing'
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
-  const [voiceLang, setVoiceLang] = useState(() => (language === 'hi' ? 'hi-IN' : 'en-IN'));
 
   // History Drawer (3-line toggle) & 3-dot per-conversation action menu
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
@@ -104,6 +103,9 @@ export const AIAssistantPage = () => {
   const audioChunksRef = useRef([]);
   const mediaStreamRef = useRef(null);
   const skipVoiceAutoSendRef = useRef(false);
+  const manualStopRef = useRef(false);
+  const accumulatedTranscriptRef = useRef('');
+  const speechRecBrokenRef = useRef(false);
 
   // Load conversations on mount cleanly WITHOUT snapping back when New Chat resets activeConvId to null
   const loadConversations = useCallback(async () => {
@@ -219,7 +221,12 @@ export const AIAssistantPage = () => {
     isAtBottomRef.current = true;
 
     try {
-      const response = await assistantApi.chat(text, activeConvId, currency || 'INR');
+      const response = await assistantApi.chat(
+        text,
+        activeConvId,
+        currency || 'INR',
+        fromVoice ? 'voice' : 'text'
+      );
       
       const assistantMsg = {
         id: `msg-${Date.now()}`,
@@ -398,8 +405,28 @@ export const AIAssistantPage = () => {
   };
 
   const handleSpeakMessage = (msgId, content) => {
+    const cleanText = String(content || '')
+      .replace(/<!--DRAFT:\{.*?\}-->/g, '')
+      .replace(/[*_`#>-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const hasDevanagari = /[\u0900-\u097F]/.test(cleanText);
+
+    // Android Native TextToSpeech bridge (Android WebView lacks window.speechSynthesis)
+    if (typeof window !== 'undefined' && window.FinaiosNative?.speak) {
+      if (speakingMsgId === msgId) {
+        window.FinaiosNative.stopSpeaking?.();
+        setSpeakingMsgId(null);
+        return;
+      }
+      window.FinaiosNative.speak(cleanText, hasDevanagari ? 'hi-IN' : 'en-IN');
+      setSpeakingMsgId(msgId);
+      setTimeout(() => setSpeakingMsgId((cur) => (cur === msgId ? null : cur)), Math.min(20000, Math.max(2500, cleanText.length * 65)));
+      return;
+    }
+
     if (typeof window === 'undefined' || !window.speechSynthesis) {
-      showToast({ title: 'Speech unavailable', message: 'Text-to-speech is not supported here.', type: 'info' });
+      showToast({ title: 'Speech unavailable', message: 'Text-to-speech is not supported in this browser.', type: 'info' });
       return;
     }
     if (speakingMsgId === msgId) {
@@ -408,14 +435,8 @@ export const AIAssistantPage = () => {
       return;
     }
     window.speechSynthesis.cancel();
-    const cleanText = String(content || '')
-      .replace(/<!--DRAFT:\{.*?\}-->/g, '')
-      .replace(/[*_`#>-]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
     const utterance = new SpeechSynthesisUtterance(cleanText);
     const voices = window.speechSynthesis.getVoices?.() || [];
-    const hasDevanagari = /[\u0900-\u097F]/.test(cleanText);
     const pickBestVoice = (list) => {
       if (!list.length) return null;
       const hiNatural = list.find((v) => /Swara|Madhur|Google.*हिन्दी|Google.*Hindi/i.test(v.name) && /Natural|Online|Google/i.test(v.name));
@@ -441,6 +462,7 @@ export const AIAssistantPage = () => {
   };
 
   const stopVoiceCapture = () => {
+    manualStopRef.current = true;
     stopVoiceTimer();
     try {
       recognitionRef.current?.stop?.();
@@ -592,11 +614,15 @@ export const AIAssistantPage = () => {
       return;
     }
 
+    manualStopRef.current = false;
+    accumulatedTranscriptRef.current = '';
+
+    const isDesktopShell = typeof window !== 'undefined' && Boolean(window.pywebview);
     const SpeechRecognitionCtor =
       typeof window !== 'undefined' &&
       (window.SpeechRecognition || window.webkitSpeechRecognition);
 
-    if (!SpeechRecognitionCtor) {
+    if (isDesktopShell || speechRecBrokenRef.current || !SpeechRecognitionCtor) {
       await startAudioRecorderFallback();
       return;
     }
@@ -609,12 +635,14 @@ export const AIAssistantPage = () => {
       recognitionRef.current = recognition;
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = voiceLang || (language === 'hi' ? 'hi-IN' : 'en-IN');
+      recognition.lang = 'hi-IN';
 
       recognition.onstart = () => {
         setIsRecording(true);
         setVoiceStatus('listening');
-        startVoiceTimer();
+        if (!voiceTimerRef.current) {
+          startVoiceTimer();
+        }
       };
       recognition.onresult = (event) => {
         let fullFinal = '';
@@ -628,28 +656,48 @@ export const AIAssistantPage = () => {
           }
         }
         finalTranscript = fullFinal;
-        latestTranscript = `${fullFinal}${interim}`.trim();
-        setInputMessage(latestTranscript);
+        const combined = `${accumulatedTranscriptRef.current} ${fullFinal}${interim}`.replace(/\s+/g, ' ').trim();
+        latestTranscript = combined;
+        setInputMessage(combined);
       };
       recognition.onerror = async (event) => {
-        stopVoiceTimer();
-        setIsRecording(false);
-        setVoiceStatus('');
-        if (['network', 'service-not-allowed', 'language-not-supported', 'audio-capture', 'no-speech'].includes(event.error)) {
+        if (event.error === 'no-speech' && !manualStopRef.current) {
+          return;
+        }
+        if (['network', 'service-not-allowed', 'not-allowed', 'language-not-supported', 'audio-capture'].includes(event.error)) {
+          speechRecBrokenRef.current = true;
           handedOffToRecorder = true;
+          stopVoiceTimer();
+          setIsRecording(false);
+          setVoiceStatus('');
           await startAudioRecorderFallback();
         } else if (event.error !== 'aborted') {
+          handedOffToRecorder = true;
+          stopVoiceTimer();
+          setIsRecording(false);
+          setVoiceStatus('');
           showToast({
             title: 'Voice Input Notice',
             message: `Speech error (${event.error}). Starting audio recorder instead...`,
             type: 'info',
           });
-          handedOffToRecorder = true;
           await startAudioRecorderFallback();
         }
       };
       recognition.onend = async () => {
         if (handedOffToRecorder) return;
+        if (finalTranscript.trim()) {
+          accumulatedTranscriptRef.current = `${accumulatedTranscriptRef.current} ${finalTranscript}`.replace(/\s+/g, ' ').trim();
+          finalTranscript = '';
+        }
+        if (!manualStopRef.current && !skipVoiceAutoSendRef.current) {
+          try {
+            recognition.start();
+            return;
+          } catch {
+            // Fall through to finish if restart is blocked
+          }
+        }
         stopVoiceTimer();
         setIsRecording(false);
         setVoiceStatus('');
@@ -657,7 +705,7 @@ export const AIAssistantPage = () => {
           skipVoiceAutoSendRef.current = false;
           return;
         }
-        const spoken = (finalTranscript || latestTranscript).trim();
+        const spoken = (accumulatedTranscriptRef.current || latestTranscript).trim();
         if (spoken) {
           handleSendMessage(spoken, { fromVoice: true });
         } else {
@@ -666,6 +714,7 @@ export const AIAssistantPage = () => {
       };
       recognition.start();
     } catch {
+      speechRecBrokenRef.current = true;
       await startAudioRecorderFallback();
     }
   };
@@ -1296,16 +1345,6 @@ export const AIAssistantPage = () => {
                 disabled={isSubmitting}
                 className="flex-1 resize-none max-h-32 min-h-[44px] py-2.5 px-3.5 rounded-xl glass-input text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
               />
-
-              <button
-                type="button"
-                onClick={() => setVoiceLang((prev) => (prev === 'hi-IN' ? 'en-IN' : 'hi-IN'))}
-                disabled={isRecording || isSubmitting}
-                className="h-[44px] px-2.5 shrink-0 flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-indigo-500/40 disabled:opacity-50"
-                title="Switch live voice language (Hindi Devanagari / English)"
-              >
-                {voiceLang === 'hi-IN' ? 'हिन्दी' : 'EN'}
-              </button>
 
               <button
                 type="button"

@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -27,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -35,6 +37,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var webView: WebView
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermissionRequest: PermissionRequest? = null
 
@@ -97,11 +101,33 @@ class MainActivity : AppCompatActivity() {
                 ""
             }
         }
+
+        @JavascriptInterface
+        fun speak(text: String, lang: String) {
+            runOnUiThread {
+                if (!ttsReady || text.isBlank()) return@runOnUiThread
+                val locale = if (lang.lowercase().startsWith("hi")) Locale("hi", "IN") else Locale("en", "IN")
+                tts?.language = locale
+                tts?.setSpeechRate(0.96f)
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "finaios_${System.currentTimeMillis()}")
+            }
+        }
+
+        @JavascriptInterface
+        fun stopSpeaking() {
+            runOnUiThread {
+                tts?.stop()
+            }
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        tts = TextToSpeech(this) { status ->
+            ttsReady = (status == TextToSpeech.SUCCESS)
+        }
 
         webView = WebView(this)
         setContentView(webView)

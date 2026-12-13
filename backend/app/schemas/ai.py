@@ -7,6 +7,7 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1)
     conversation_id: Optional[str] = None
     currency: Optional[str] = "INR"
+    input_channel: Optional[str] = "text"
 
 
 class ChatResponse(BaseModel):

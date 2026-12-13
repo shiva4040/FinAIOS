@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-APP_VERSION = "2.1.3"
+APP_VERSION = "2.1.4"
 GITHUB_REPO = "shiva4040/finAI"
 CLOUD_APP_URL = os.environ.get("FINAI_APP_URL", "https://finaios.vercel.app/login?desktop=1")
 CLOUD_API_URL = os.environ.get("FINAI_API_URL", "https://finaios.onrender.com")
@@ -863,7 +863,14 @@ def main() -> None:
                             try:
                                 uri = str(getattr(args, "Uri", "") or "")
                                 if uri.startswith(
-                                    ("https://finaios.vercel.app", "https://finaios.onrender.com")
+                                    (
+                                        "https://finaios.vercel.app",
+                                        "https://shiva404.in",
+                                        "https://www.shiva404.in",
+                                        "https://finaios.onrender.com",
+                                        "http://localhost",
+                                        "http://127.0.0.1",
+                                    )
                                 ):
                                     args.State = CoreWebView2PermissionState.Allow
                                     args.Handled = True

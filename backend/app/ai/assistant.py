@@ -368,19 +368,33 @@ class FinancialAssistant:
                     assistant_reply, det_tools = await self._run_deterministic_flow(message, currency, past_messages)
                     tools_called = tools_called or det_tools
                 provider_used = self.active_provider
-                # Voice uses higher token weight than text chat + tracks weekly voice quota
-                effective_tokens = max(tokens_spent * 2, 120) if self.input_channel == "voice" else max(tokens_spent, 10)
-                if self.key_source == "environment" and effective_tokens > 0:
-                    pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
-                    await self.session.flush()
-                    self.free_tokens_used = int(pref.ai_free_tokens_used)
-                    self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
-                    self.trial_exhausted = self.free_tokens_remaining <= 0
+                # Voice uses higher token weight than text chat; always update token meter
+                effective_tokens = max(tokens_spent * 2, 120) if self.input_channel == "voice" else max(tokens_spent, 15)
+                tokens_spent = effective_tokens
+                pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
+                await self.session.flush()
+                self.free_tokens_used = int(pref.ai_free_tokens_used)
+                self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+                self.trial_exhausted = self.free_tokens_remaining <= 0
             except Exception as e:
                 logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
                 assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
+                effective_tokens = 120 if self.input_channel == "voice" else 15
+                tokens_spent = effective_tokens
+                pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
+                await self.session.flush()
+                self.free_tokens_used = int(pref.ai_free_tokens_used)
+                self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+                self.trial_exhausted = self.free_tokens_remaining <= 0
         else:
             assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
+            effective_tokens = 120 if self.input_channel == "voice" else 15
+            tokens_spent = effective_tokens
+            pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
+            await self.session.flush()
+            self.free_tokens_used = int(pref.ai_free_tokens_used)
+            self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+            self.trial_exhausted = self.free_tokens_remaining <= 0
 
         # 4. Save assistant message
         await self.repo.add_message(conv.id, "assistant", assistant_reply)
@@ -527,8 +541,17 @@ class FinancialAssistant:
         import re as _re
         from datetime import date as _date, timedelta as _td
 
-        # Normalize Devanagari numerals (०-९) to ASCII digits so voice transcripts always parse
+        # Normalize Devanagari numerals (०-९) and common Hindi/English number words
         q_norm = q.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+        _word_nums = {
+            "दस": "10", "बीस": "20", "तीस": "30", "चालीस": "40", "पचास": "50",
+            "साठ": "60", "सत्तर": "70", "अस्सी": "80", "नब्बे": "90", "सौ": "100",
+            "दो सौ": "200", "पांच सौ": "500", "पाँच सौ": "500", "हजार": "1000", "हज़ार": "1000",
+            "ten": "10", "twenty": "20", "thirty": "30", "forty": "40", "fifty": "50",
+            "hundred": "100", "thousand": "1000",
+        }
+        for _w, _d in sorted(_word_nums.items(), key=lambda x: -len(x[0])):
+            q_norm = q_norm.replace(_w, _d)
 
         confirm_words = {
             "yes", "yeah", "yep", "ok", "okay", "confirm", "save", "haan", "ha", "han",
@@ -588,7 +611,7 @@ class FinancialAssistant:
         if has_write_intent and not is_question_query:
             if not amt_match:
                 return (
-                    "Main yeh entry add karne ke liye taiyaar hoon, bas **amount (राशि)** batayein — jaise *'20 rupaye'* ya *'₹500'*.",
+                    'Main yeh entry add karne ke liye taiyaar hoon, bas **amount (राशि)** batayein — jaise "20 rupaye" ya "₹500".',
                     tools_called,
                 )
             raw_num = amt_match.group(1).replace(",", "")
@@ -635,7 +658,7 @@ class FinancialAssistant:
                     if res.get("recorded"):
                         reply = (
                             f"Ji bilkul! Maine **{res['customer_name']}** ke naam **{res['formatted_amount']}** ka Udhaar "
-                            f"(*{res['item_name']}*) turant add kar diya hai."
+                            f"(*{res['item_name']}*) aapke **Udhaar Khata** (`/udhaar`) mein turant add kar diya hai."
                         )
                     else:
                         reply = res.get("error") or "Maaf kijiye, abhi Udhaar save nahi ho paaya."

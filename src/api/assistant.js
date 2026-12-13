@@ -1,13 +1,14 @@
 import { apiClient } from './client';
 
 export const assistantApi = {
-  chat: (message, conversationId = null, currency = 'INR') =>
+  chat: (message, conversationId = null, currency = 'INR', inputChannel = 'text') =>
     apiClient.post(
       '/assistant/chat',
       {
         message,
         conversation_id: conversationId,
         currency,
+        input_channel: inputChannel,
       },
       { timeoutMs: 60000 }
     ),

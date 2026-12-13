@@ -49,7 +49,8 @@ async def chat(
     Answers are computed using actual database records via controlled tool-calling.
     """
     _ensure_registered_user(current_user)
-    assistant = FinancialAssistant(session=session, user_id=current_user.id)
+    channel = "voice" if (req.input_channel or "").strip().lower() == "voice" else "text"
+    assistant = FinancialAssistant(session=session, user_id=current_user.id, input_channel=channel)
     return await assistant.chat(
         message=req.message,
         conversation_id=req.conversation_id,
