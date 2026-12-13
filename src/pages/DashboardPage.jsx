@@ -138,7 +138,7 @@ export const DashboardPage = () => {
             size="md"
             onClick={() => navigate('/udhaar')}
           >
-            Udhaar Khata · उधार खाता
+            {t('navUdhaar')}
           </Button>
           <Button
             variant="primary"

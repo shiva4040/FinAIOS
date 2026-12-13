@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useFinance } from '../context/FinanceContext';
+import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { GlassCard } from '../components/common/GlassCard';
 import { Button } from '../components/common/Button';
@@ -34,6 +35,7 @@ export const TransactionsPage = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { transactions, categories = [], deleteTransaction, currency } = useFinance();
+  const { t } = useTheme();
   const { showToast } = useToast();
 
   // Search & Filter States
@@ -186,7 +188,7 @@ export const TransactionsPage = () => {
             size="md"
             onClick={() => navigate('/udhaar')}
           >
-            Udhaar Khata · उधार खाता
+            {t('navUdhaar')}
           </Button>
           <Button
             variant="primary"

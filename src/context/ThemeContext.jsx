@@ -16,24 +16,30 @@ function getSystemDarkPreference() {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
+function normalizeAppLang(val) {
+  const clean = String(val || '').trim().toLowerCase();
+  if (clean === 'hi') return 'hi';
+  if (clean === 'hinglish') return 'hinglish';
+  return 'en';
+}
+
 export const ThemeProvider = ({ children }) => {
   const isDesktopApp = isDesktopShellEnvironment();
 
   const [language, setLanguageState] = useState(() => {
     try {
-      const saved = localStorage.getItem('finai_lang');
-      return saved && saved.toLowerCase().startsWith('hi') ? 'hi' : saved || 'en';
+      return normalizeAppLang(localStorage.getItem('finai_lang'));
     } catch {
       return 'en';
     }
   });
 
   const setAppLanguage = useCallback((nextLang) => {
-    const clean = nextLang || 'en';
+    const clean = normalizeAppLang(nextLang);
     setLanguageState(clean);
     try {
       localStorage.setItem('finai_lang', clean);
-      document.documentElement.lang = clean.startsWith('hi') ? 'hi' : 'en';
+      document.documentElement.lang = clean === 'hi' ? 'hi' : 'en';
     } catch {
       // ignore storage failure
     }

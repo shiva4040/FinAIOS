@@ -133,7 +133,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 1.1.19\n"
+              "Version: 2.0.0\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -274,16 +274,16 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.1.19' }}
-          name: "FinAIOS Cloud-Synced Desktop & Mobile v1.1.19"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.0.0' }}
+          name: "FinAIOS 2.0.0"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS v1.1.19 Release Notes
+            ### FinAIOS v2.0.0 Release Notes
 
-            **What's New & Fixed in This Build:**
-            - **Obsidian Graphite & Warm Night Vision:** Refined dark theme to balanced charcoal-gray Obsidian and added a customizable warm amber Night Vision intensity slider.
-            - **SaaS Billing & Live UPI QR Checkout:** Replaced basic upgrade controls with a clean UPI QR / Cards / License Key checkout and enforced 12-digit UTR / license verification.
-            - **Bottom Navigation & Centered Settings:** Added mobile bottom navigation (`BottomNav`), centered Settings panels, and boosted Obsidian active badge contrast.
+            **What's New & Fixed in FinAIOS 2.0:**
+            - **Udhaar Khata & Payment Profile:** Dedicated Udhaar Khata section with itemized rates, taxes, deposits, due dates, WhatsApp reminders, and PDF receipts featuring your own live UPI QR code.
+            - **Mobile & Desktop Tailored UI:** Compact mobile bottom app grid (`More` sheet with Settings, Udhaar, Payment Profile & all modules) without side-drawer clutter, plus full desktop sidebar.
+            - **English, Hindi & Hinglish Modes:** Clean startup in English with dedicated English, Hindi, and Hinglish Mix language modes in Preferences, plus instant-load caching and GZip API compression.
             - **Clean Split-Button Web Downloads:** Streamlined download buttons with a compact version selector dropdown (`▾`).
 
             **Package:**

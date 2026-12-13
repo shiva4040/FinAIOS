@@ -968,10 +968,41 @@ export const SettingsPage = () => {
               }}
               options={[
                 { value: 'en', label: 'English' },
-                { value: 'en-GB', label: 'English (UK)' },
-                { value: 'hi', label: 'हिंदी (Hindi)' },
+                { value: 'hi', label: 'हिन्दी (Hindi)' },
+                { value: 'hinglish', label: 'Hindi + English (Hinglish Mix)' },
               ]}
             />
+          </div>
+
+          {/* Dedicated Language Mode Selector */}
+          <div className="pt-3 border-t border-slate-200/70 dark:border-white/10 space-y-2">
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Quick Language Mode
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {[
+                { id: 'en', title: 'English', desc: 'Pure English interface (default)' },
+                { id: 'hi', title: 'हिन्दी (Hindi)', desc: 'पूरी तरह हिंदी इंटरफ़ेस' },
+                { id: 'hinglish', title: 'Hinglish (Eng + हिन्दी)', desc: 'Easy English + Hindi combination' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setLanguage(opt.id);
+                    setAppLanguage(opt.id);
+                  }}
+                  className={`p-3 rounded-xl border text-left transition-all ${
+                    language === opt.id
+                      ? 'border-indigo-500 bg-indigo-500/10 ring-1 ring-indigo-500'
+                      : 'border-slate-200 dark:border-white/10 hover:border-indigo-500/40'
+                  }`}
+                >
+                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{opt.title}</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{opt.desc}</p>
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="flex justify-end pt-2">
@@ -1801,7 +1832,7 @@ export const SettingsPage = () => {
             <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
               {updateInfo?.update_available
                 ? `v${updateInfo.latest_version} Available`
-                : `v${updateInfo?.current_version || '1.1.19'} Latest`}
+                : `v${updateInfo?.current_version || '2.0.0'} Latest`}
             </Badge>
           </div>
 
@@ -1809,13 +1840,13 @@ export const SettingsPage = () => {
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
               <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
-                v{updateInfo?.current_version || '1.1.19'}
+                v{updateInfo?.current_version || '2.0.0'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
               <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
-                v{updateInfo?.latest_version || '1.1.19'}
+                v{updateInfo?.latest_version || '2.0.0'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
@@ -1834,7 +1865,7 @@ export const SettingsPage = () => {
                     Release Notes
                   </span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
-                    v{updateInfo?.latest_version || '1.1.19'}
+                    v{updateInfo?.latest_version || '2.0.0'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 font-mono">

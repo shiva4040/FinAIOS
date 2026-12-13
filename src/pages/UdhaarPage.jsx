@@ -356,7 +356,7 @@ export const UdhaarPage = () => {
                   <input
                     required
                     type="text"
-                    placeholder="e.g. Rahul Sharma / राहुल शर्मा"
+                    placeholder={language === 'hi' ? 'जैसे: राहुल शर्मा' : 'e.g. Rahul Sharma'}
                     value={form.customer_name}
                     onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
@@ -404,13 +404,15 @@ export const UdhaarPage = () => {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Items (सामान, रेट व टैक्स %)</span>
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {language === 'hi' ? 'सामान (रेट और टैक्स %)' : language === 'hinglish' ? 'Items (सामान, रेट व टैक्स %)' : 'Items (Rate & Tax %)'}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setForm({ ...form, items: [...form.items, { name: '', qty: 1, rate: '', tax_percent: 0 }] })}
                     className="text-xs text-indigo-500 font-semibold hover:underline"
                   >
-                    + Add Item / सामान जोड़ें
+                    {language === 'hi' ? '+ सामान जोड़ें' : language === 'hinglish' ? '+ Add Item / सामान जोड़ें' : '+ Add Item'}
                   </button>
                 </div>
                 <div className="grid grid-cols-12 gap-2 text-[10px] font-semibold text-slate-500 dark:text-slate-400 px-0.5">

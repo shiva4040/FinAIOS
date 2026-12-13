@@ -55,10 +55,13 @@ export function formatBilingualLabel(rawLabel, language = 'en') {
   const isRequired = clean.endsWith('*');
   const base = (isRequired ? clean.slice(0, -1) : clean).trim();
   const hi = LABEL_HI_MAP[base.toLowerCase()];
-  if (!hi) return clean;
   const suffix = isRequired ? ' *' : '';
-  if (String(language).startsWith('hi')) {
-    return `${hi} (${base})${suffix}`;
+
+  if (language === 'hi') {
+    return `${hi || base}${suffix}`;
   }
-  return `${base} · ${hi}${suffix}`;
+  if (language === 'hinglish' && hi) {
+    return `${base} · ${hi}${suffix}`;
+  }
+  return `${base}${suffix}`;
 }

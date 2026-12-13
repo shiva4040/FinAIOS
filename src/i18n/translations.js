@@ -8,6 +8,8 @@ export const TRANSLATIONS = {
     navInvoices: 'Invoices',
     navCustomers: 'Customers',
     navVendors: 'Vendors',
+    navUdhaar: 'Udhaar Khata',
+    navPaymentProfile: 'Payment Profile',
     navReports: 'Reports',
     navAIAssistant: 'AI Assistant',
     navSettings: 'Settings',
@@ -141,6 +143,8 @@ export const TRANSLATIONS = {
     navInvoices: 'चालान (इनवॉइस)',
     navCustomers: 'ग्राहक',
     navVendors: 'विक्रेता',
+    navUdhaar: 'उधार खाता',
+    navPaymentProfile: 'पेमेंट प्रोफ़ाइल',
     navReports: 'रिपोर्ट्स',
     navAIAssistant: 'AI सहायक',
     navSettings: 'सेटिंग्स',
@@ -268,6 +272,14 @@ export const TRANSLATIONS = {
 };
 
 export function translateKey(lang, key) {
-  const clean = lang && lang.toLowerCase().startsWith('hi') ? 'hi' : 'en';
+  const clean = lang === 'hi' ? 'hi' : lang === 'hinglish' ? 'hinglish' : 'en';
+  if (clean === 'hinglish') {
+    const enVal = TRANSLATIONS.en[key];
+    const hiVal = TRANSLATIONS.hi[key];
+    if (enVal && hiVal && enVal !== hiVal) {
+      return `${enVal} (${hiVal})`;
+    }
+    return enVal || key;
+  }
   return TRANSLATIONS[clean]?.[key] || TRANSLATIONS.en[key] || key;
 }
