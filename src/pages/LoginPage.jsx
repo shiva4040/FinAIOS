@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { authApi } from '../api/auth';
@@ -26,7 +26,7 @@ export const LoginPage = () => {
   const [resetLoading, setResetLoading] = useState(false);
   const [resetError, setResetError] = useState('');
 
-  const { login } = useAuth();
+  const { login, isAuthenticated, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -34,6 +34,11 @@ export const LoginPage = () => {
   useEffect(() => {
     apiClient.warmUp?.();
   }, []);
+
+  // Keep user signed in when pressing Back; never drop back onto login screen unless explicitly logged out
+  if (!authLoading && isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const validate = () => {
     const errs = {};
@@ -56,7 +61,7 @@ export const LoginPage = () => {
         message: 'Successfully authenticated to FinAIOS Command Center',
         type: 'success',
       });
-      navigate('/dashboard');
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       showToast({
         title: 'Authentication Error',
