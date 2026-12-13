@@ -553,10 +553,17 @@ class FinancialAssistant:
                         fast_msg = f"Done! Added {res.get('formatted_amount')} {res.get('type')} for {res.get('description')}. Your new balance is {res.get('formatted_new_balance')}."
                     return fast_msg, tools_called, max(tokens_spent, 20)
                 if t_name == "record_udhaar" and res.get("recorded"):
+                    needs_contact = res.get("is_new_person") and (not res.get("customer_phone") or res.get("customer_phone") == "N/A" or not res.get("due_date"))
                     if is_hi:
-                        fast_msg = f"जी, {res.get('customer_name')} के उधार खाते में {res.get('formatted_amount')} ({res.get('item_name')}) जोड़ दिए हैं। कुल बकाया {res.get('formatted_remaining')} है।"
+                        if needs_contact:
+                            fast_msg = f"जी, {res.get('customer_name')} का नया उधार खाता बनाकर {res.get('formatted_amount')} ({res.get('item_name')}) जोड़ दिए हैं। क्या आप {res.get('customer_name')} का मोबाइल नंबर और Due Date बताना चाहेंगे?"
+                        else:
+                            fast_msg = f"जी, {res.get('customer_name')} के उधार खाते में {res.get('formatted_amount')} ({res.get('item_name')}) जोड़ दिए हैं। कुल बकाया {res.get('formatted_remaining')} है।"
                     else:
-                        fast_msg = f"Done! Recorded {res.get('formatted_amount')} Udhaar for {res.get('customer_name')} ({res.get('item_name')}). Remaining due: {res.get('formatted_remaining')}."
+                        if needs_contact:
+                            fast_msg = f"Done! Created {res.get('customer_name')}'s new Udhaar account with {res.get('formatted_amount')} ({res.get('item_name')}). Would you like to add their phone number and due date?"
+                        else:
+                            fast_msg = f"Done! Recorded {res.get('formatted_amount')} Udhaar for {res.get('customer_name')} ({res.get('item_name')}). Remaining due: {res.get('formatted_remaining')}."
                     return fast_msg, tools_called, max(tokens_spent, 20)
                 if t_name == "update_udhaar" and res.get("updated"):
                     if is_hi:
@@ -721,7 +728,7 @@ class FinancialAssistant:
                 elif any(w in q_norm for w in ("kal", "yesterday", "कल")):
                     tx_date = tx_date - _td(days=1)
 
-                is_udhaar = any(kw in q_norm for kw in ("udhaar", "udhar", "baaki", "baki", "credit khata", "उधार", "बाकी"))
+                is_udhaar = any(kw in q_norm for kw in ("udhaar", "udhar", "baaki", "baki", "credit khata", "उधार", "उधर", "बाकी"))
                 is_income_entry = any(
                     kw in q_norm
                     for kw in ("income", "earn", "earned", "salary", "received", "client", "retainer", "mila", "mile", "kamai", "revenue", "आय", "इनकम", "मिला", "कमाई")
@@ -767,11 +774,18 @@ class FinancialAssistant:
                     )
                     tools_called.append({"tool": "record_udhaar", "result": res})
                     if res.get("recorded"):
-                        reply = (
-                            f"जी, {res['customer_name']} के उधार खाते में {res['formatted_amount']} ({res['item_name']}) जोड़ दिए हैं।"
-                            if is_hi_query
-                            else f"Done! Added {res['formatted_amount']} Udhaar for {res['customer_name']} ({res['item_name']})."
-                        )
+                        needs_contact = res.get("is_new_person") and (not res.get("customer_phone") or res.get("customer_phone") == "N/A" or not res.get("due_date"))
+                        if is_hi_query:
+                            if needs_contact:
+                                reply = f"जी, {res['customer_name']} का नया उधार खाता बनाकर {res['formatted_amount']} ({res['item_name']}) जोड़ दिए हैं। क्या आप {res['customer_name']} का मोबाइल नंबर और Due Date बताना चाहेंगे?"
+                            else:
+                                reply = f"जी, {res['customer_name']} के उधार खाते में {res['formatted_amount']} ({res['item_name']}) जोड़ दिए हैं।"
+                        else:
+                            reply = (
+                                f"Done! Created {res['customer_name']}'s new Udhaar account with {res['formatted_amount']} ({res['item_name']}). Would you like to add their phone number and due date?"
+                                if needs_contact
+                                else f"Done! Added {res['formatted_amount']} Udhaar for {res['customer_name']} ({res['item_name']})."
+                            )
                     else:
                         reply = res.get("error") or ("क्षमा करें, अभी उधार सेव नहीं हो पाया।" if is_hi_query else "Could not save Udhaar entry.")
                 else:
