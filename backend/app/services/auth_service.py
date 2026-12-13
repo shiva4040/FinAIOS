@@ -1,3 +1,5 @@
+import base64
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional
 from collections import defaultdict
@@ -40,6 +42,29 @@ def check_rate_limit(ip_or_email: str, max_attempts: Optional[int] = None) -> No
     if len(attempts) >= limit:
         raise BadRequestException("Too many login attempts. Please wait 1 minute before trying again.")
     _login_attempts[ip_or_email].append(now)
+
+
+_GOOGLE_HTTP_CLIENT: Optional[httpx.AsyncClient] = None
+
+
+def _get_google_http_client() -> httpx.AsyncClient:
+    global _GOOGLE_HTTP_CLIENT
+    if _GOOGLE_HTTP_CLIENT is None or _GOOGLE_HTTP_CLIENT.is_closed:
+        _GOOGLE_HTTP_CLIENT = httpx.AsyncClient(
+            timeout=10.0,
+            verify=certifi.where(),
+            limits=httpx.Limits(max_keepalive_connections=25, max_connections=60),
+        )
+    return _GOOGLE_HTTP_CLIENT
+
+
+def _decode_unverified_jwt_payload(jwt_token: str) -> Dict[str, Any]:
+    """Decode JWT payload from a token already received directly over TLS from Google's token endpoint."""
+    parts = str(jwt_token or "").split(".")
+    if len(parts) < 2:
+        return {}
+    padded = parts[1] + "=" * (-len(parts[1]) % 4)
+    return json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
 
 
 class AuthService:
@@ -115,6 +140,7 @@ class AuthService:
         access_token: Optional[str] = None,
         client_id: str = "google_default",
         ip_address: Optional[str] = None,
+        from_oauth_exchange: bool = False,
     ) -> Dict[str, Any]:
         check_rate_limit(client_id)
         if not id_token and not access_token:
@@ -122,7 +148,14 @@ class AuthService:
 
         profile: Dict[str, Any] = {}
         try:
-            async with httpx.AsyncClient(timeout=12.0, verify=certifi.where()) as http_client:
+            if id_token and from_oauth_exchange:
+                # id_token came directly from Google's oauth2/token endpoint over TLS: verify claims locally (0 extra network RTT)
+                profile = _decode_unverified_jwt_payload(id_token)
+                expected_cid = (settings.GOOGLE_CLIENT_ID or "").strip()
+                if expected_cid and profile.get("aud") not in {expected_cid, profile.get("azp")}:
+                    raise UnauthorizedException("Google token audience mismatch")
+            else:
+                http_client = _get_google_http_client()
                 if id_token:
                     resp = await http_client.get(
                         "https://oauth2.googleapis.com/tokeninfo",
@@ -180,8 +213,7 @@ class AuthService:
             if ip_address:
                 user.last_login_ip = ip_address
 
-        await self.session.commit()
-        await self.session.refresh(user)
+        await self.session.flush()
         tokens = await self._issue_tokens(user)
         await self.session.commit()
         return {"user": user, "tokens": tokens}

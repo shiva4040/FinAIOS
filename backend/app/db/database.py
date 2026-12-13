@@ -20,6 +20,9 @@ _engine_kwargs = {
 }
 if not _db_url.startswith("sqlite"):
     _engine_kwargs["pool_recycle"] = 300
+    _engine_kwargs["pool_size"] = 20
+    _engine_kwargs["max_overflow"] = 30
+    _engine_kwargs["pool_timeout"] = 15
 
 async_engine = create_async_engine(_db_url, **_engine_kwargs)
 

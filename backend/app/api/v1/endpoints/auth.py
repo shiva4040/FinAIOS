@@ -23,7 +23,7 @@ from app.schemas.auth import (
 )
 from app.schemas.user import UserResponse
 from app.core.config import settings
-from app.services.auth_service import AuthService
+from app.services.auth_service import AuthService, _get_google_http_client
 from app.services.email_service import send_password_reset_otp_email
 from app.core.dependencies import get_current_user
 from app.models.user import User
@@ -231,20 +231,20 @@ async def google_oauth_callback(
     callback_url = _google_callback_url(request)
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, verify=certifi.where()) as http_client:
-            tok_resp = await http_client.post(
-                "https://oauth2.googleapis.com/token",
-                data={
-                    "code": code,
-                    "client_id": cid,
-                    "client_secret": csec,
-                    "redirect_uri": callback_url,
-                    "grant_type": "authorization_code",
-                },
-            )
-            tok_data = tok_resp.json()
-            if tok_resp.status_code != 200 or (not tok_data.get("id_token") and not tok_data.get("access_token")):
-                return _oauth_return(login_url, error_code="token_exchange_failed")
+        http_client = _get_google_http_client()
+        tok_resp = await http_client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": cid,
+                "client_secret": csec,
+                "redirect_uri": callback_url,
+                "grant_type": "authorization_code",
+            },
+        )
+        tok_data = tok_resp.json()
+        if tok_resp.status_code != 200 or (not tok_data.get("id_token") and not tok_data.get("access_token")):
+            return _oauth_return(login_url, error_code="token_exchange_failed")
 
         client_ip = request.client.host if request.client else "unknown"
         service = AuthService(session)
@@ -253,6 +253,7 @@ async def google_oauth_callback(
             access_token=tok_data.get("access_token"),
             client_id=f"google_{client_ip}",
             ip_address=client_ip,
+            from_oauth_exchange=bool(tok_data.get("id_token")),
         )
         tokens = result["tokens"]
         frag = urlencode(
