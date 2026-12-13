@@ -11,6 +11,7 @@ from app.models.message import AIMessage
 from app.models.notification import Notification
 from app.models.preference import UserPreference
 from app.models.token import RefreshToken, PasswordResetToken
+from app.models.udhaar import PaymentProfile, UdhaarEntry
 
 __all__ = [
     "User",
@@ -27,4 +28,6 @@ __all__ = [
     "UserPreference",
     "RefreshToken",
     "PasswordResetToken",
+    "PaymentProfile",
+    "UdhaarEntry",
 ]

@@ -15,6 +15,8 @@ export const routeImporters = {
   '/customers/:id': () => import('../pages/CustomerDetailPage').then((m) => ({ default: m.CustomerDetailPage })),
   '/vendors': () => import('../pages/VendorsPage').then((m) => ({ default: m.VendorsPage })),
   '/vendors/:id': () => import('../pages/VendorDetailPage').then((m) => ({ default: m.VendorDetailPage })),
+  '/udhaar': () => import('../pages/UdhaarPage').then((m) => ({ default: m.UdhaarPage })),
+  '/payment-methods': () => import('../pages/PaymentMethodsPage').then((m) => ({ default: m.PaymentMethodsPage })),
   '/reports': () => import('../pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
   '/history': () => import('../pages/AccountStatementPage').then((m) => ({ default: m.AccountStatementPage })),
   '/ai-assistant': () => import('../pages/AIAssistantPage').then((m) => ({ default: m.AIAssistantPage })),
