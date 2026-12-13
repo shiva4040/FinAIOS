@@ -46,6 +46,8 @@ FINAI_DOMAIN_KEYWORDS = {
     "खर्च", "खर्चा", "आय", "कमाई", "उधार", "बाकी", "रुपये", "रुपए", "पैसे", "पैसा",
     "आज", "कल", "परसों", "जोड़", "जोड", "डाल", "ले गया", "लिया", "दिया", "मिला",
     "हिसाब", "लेनदेन", "बैलेंस", "पानी", "सेव", "हाँ", "हां", "नहीं", "ठीक",
+    "बदल", "एडिट", "अपडेट", "हटा", "डिलीट", "खाता", "बिल", "इनवॉइस", "नंबर", "तारीख", "डेट",
+    "edit", "update", "change", "delete", "remove", "modify", "ledger", "khata",
 }
 
 GREETING_WORDS = {
@@ -159,10 +161,13 @@ def is_in_finai_domain(query: str, has_prior_context: bool = False) -> bool:
     if fuzzy_contains(tokens, FUZZY_DOMAIN_VOCAB, cutoff=0.72):
         return True
 
-    # Allow brief contextual follow-ups inside an existing conversation
-    if has_prior_context and len(tokens) <= 8:
-        if any(h in q for h in FOLLOWUP_HINTS) or len(tokens) <= 3:
-            return True
+    # Any message containing numbers or currency symbols is a potential financial/ledger command
+    if re.search(r"[\d₹$€£]", q):
+        return True
+
+    # Allow contextual follow-ups inside an existing conversation
+    if has_prior_context and len(tokens) <= 12:
+        return True
 
     return False
 

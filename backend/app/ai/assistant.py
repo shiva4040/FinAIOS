@@ -468,10 +468,10 @@ class FinancialAssistant:
             f"{SYSTEM_FINANCIAL_ASSISTANT_PROMPT}\n\n"
             f"Today's date is {today_str}. "
             "Be warm, friendly, and conversational (understand English, Hindi, and Hinglish naturally, including 'kal'/yesterday, 'parso'/2 days ago, 'aaj'/today). "
-            "IMPORTANT: Whenever the user asks to add/record an Expense, Income, or Udhaar entry with an amount, "
-            "IMMEDIATELY call `record_transaction` or `record_udhaar` to save it right away without asking for extra confirmation, "
-            "and warmly confirm what was saved (Type, Amount, Description/Customer, Date). "
-            "Only ask a question if the amount itself is missing."
+            "IMPORTANT: Whenever the user asks to add or edit an Expense, Income, or Udhaar entry with all required details "
+            "(amount, description/item, and customer name for Udhaar), IMMEDIATELY call `record_transaction`, `record_udhaar`, "
+            "`update_udhaar`, or `update_transaction` to save it right away. "
+            "If the amount, description/item, or customer name is missing, ask one short friendly question to get it."
         )
         msgs: list[Any] = [{"role": "system", "content": sys_prompt}]
         for m in messages_history:

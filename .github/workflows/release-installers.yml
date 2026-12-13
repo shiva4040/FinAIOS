@@ -278,14 +278,14 @@ jobs:
           name: "FinAIOS 2.2.1"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS v2.1.0 Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.1' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.1.0:**
-            - **In-Page Chrome OAuth Popup & Zero-Latency Mobile Login:** Google Sign-In in Chrome now opens in a centered popup over LoginPage with instant `postMessage` handoff, and `completeOAuthTokens` opens Dashboard immediately without blocking on cold-start `/me`.
-            - **Always-Light Startup & Offline First Page:** Every fresh launch opens in Light Mode, with 0ms cache-first offline Service Worker loading.
-            - **Warm Voice Copilot & Confirm-Before-Save:** Speak Income, Expense, or Udhaar entries in Hindi, English, or Hinglish (`aaj`/`kal`/`parso`); Copilot confirms before saving and auto-stops mic on Send.
-            - **Admin Console Light/Obsidian Contrast:** Fixed Admin Panel (`DevAdminPage`) colors for crisp Light Mode & Obsidian Dark Mode readability.
-            - **Clean Split-Button Web Downloads:** Streamlined download buttons with a compact version selector dropdown (`▾`).
+            **What's New & Fixed in FinAIOS v2.2.1:**
+            - **Continuous Bilingual Voice & Auto-Devanagari:** Hands-free continuous microphone with automatic Hindi (Devanagari) and English transcription, zero extra language toggle buttons, and instant audible voice replies.
+            - **Person-Wise Udhaar Khata & Expenses Sync:** Atomic per-person Udhaar cards with click-to-open ledger, auto-fill existing customer info, manual Phone/Due Date fields, and automatic Expense/Income ledger sync.
+            - **Real API + Complexity Token Tiers & % Meter:** Starter (`1,000`), Silver (`10,000`), and Gold (`50,000`) tiers with real API + complexity billing and clean percentage-only credit indicators.
+            - **Super-Fast Copilot & Full SQL Authority:** Direct SQL add/edit commands (`record_transaction`, `record_udhaar`, `update_udhaar`, `update_transaction`) skip extra LLM round-trips and ask immediately if a description/amount is missing.
+            - **Per-Device Installer & Version Sync:** Android shows `FinAIOS-Android.apk` and its real APK version, transaction/Udhaar timestamps are visible, Invoice Status counts are accurate, and OAuth login tabs auto-close.
 
             **Package:**
             - **Windows:** `FinAIOS-Windows-x64.exe`
