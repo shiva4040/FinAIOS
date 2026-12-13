@@ -53,6 +53,7 @@ class FinancialAssistant:
         self.executor = FinancialToolExecutor(session, user_id, input_channel=input_channel)
         self.client: Optional[AsyncOpenAI] = None
         self.model_name: Optional[str] = None
+        self.last_transcription_tokens: int = 0
         self.active_provider: str = "local"
         self.key_source: str = "none"
         self.free_tokens_used: int = 0
@@ -177,9 +178,9 @@ class FinancialAssistant:
         tier = (getattr(pref, "plan_tier", None) or "basic").lower()
         tier_default = cls.limit_for_tier(tier)
         limit = (
-            int(pref.ai_free_tokens_limit)
-            if pref.ai_free_tokens_limit is not None
-            else tier_default
+            min(int(pref.ai_free_tokens_limit), tier_default)
+            if (pref.ai_free_tokens_limit is not None and tier == "basic")
+            else (int(pref.ai_free_tokens_limit) if pref.ai_free_tokens_limit is not None else tier_default)
         )
         used = max(0, int(pref.ai_free_tokens_used or 0))
         remaining = max(0, limit - used)
@@ -282,6 +283,12 @@ class FinancialAssistant:
                     )
                     if resp.status_code == 200:
                         data = resp.json()
+                        usage_meta = data.get("usageMetadata") or {}
+                        self.last_transcription_tokens = int(
+                            usage_meta.get("totalTokenCount")
+                            or (int(usage_meta.get("promptTokenCount") or 0) + int(usage_meta.get("candidatesTokenCount") or 0))
+                            or 0
+                        )
                         candidates = data.get("candidates") or []
                         parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
                         transcript = " ".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
@@ -318,6 +325,45 @@ class FinancialAssistant:
             return (getattr(resp, "text", None) or "").strip()
 
         return ""
+
+    def _calculate_turn_tokens(self, api_tokens: int, tools_called: list) -> int:
+        """
+        Real API load + task-complexity token billing:
+        - Light chat/voice uses fewer tokens.
+        - Heavy SQL writes/edits/analytics consume significantly more tokens.
+        - Tier weight: basic (1.5x, depletes fastest), pro/Silver (1.0x), gold (0.75x).
+        """
+        heavy_tools = {
+            "record_transaction",
+            "record_udhaar",
+            "update_udhaar",
+            "update_transaction",
+            "compare_periods",
+            "get_financial_summary",
+            "get_expenses_by_category",
+            "get_largest_expenses",
+        }
+        tool_names = [tc.get("tool") for tc in (tools_called or []) if isinstance(tc, dict)]
+        heavy_count = sum(1 for name in tool_names if name in heavy_tools)
+        light_count = max(0, len(tool_names) - heavy_count)
+
+        base_api = max(0, int(api_tokens or 0)) + max(0, int(self.last_transcription_tokens or 0))
+        if base_api <= 0:
+            base_api = 45 if self.input_channel == "voice" else 20
+
+        complexity_cost = (heavy_count * (220 if self.input_channel == "voice" else 150)) + (light_count * 35)
+        raw_total = base_api + complexity_cost
+
+        tier = (getattr(self, "plan_tier", "basic") or "basic").lower()
+        if tier == "gold":
+            weighted = int(round(raw_total * 0.75))
+        elif tier == "pro":
+            weighted = int(round(raw_total * 1.0))
+        else:
+            weighted = int(round(raw_total * 1.5))
+
+        floor = 50 if self.input_channel == "voice" else 20
+        return max(floor, weighted)
 
     async def chat(
         self,
@@ -368,8 +414,7 @@ class FinancialAssistant:
                     assistant_reply, det_tools = await self._run_deterministic_flow(message, currency, past_messages)
                     tools_called = tools_called or det_tools
                 provider_used = self.active_provider
-                # Voice uses higher token weight than text chat; always update token meter
-                effective_tokens = max(tokens_spent * 2, 120) if self.input_channel == "voice" else max(tokens_spent, 15)
+                effective_tokens = self._calculate_turn_tokens(tokens_spent, tools_called)
                 tokens_spent = effective_tokens
                 pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
                 await self.session.flush()
@@ -379,7 +424,7 @@ class FinancialAssistant:
             except Exception as e:
                 logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
                 assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
-                effective_tokens = 120 if self.input_channel == "voice" else 15
+                effective_tokens = self._calculate_turn_tokens(0, tools_called)
                 tokens_spent = effective_tokens
                 pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
                 await self.session.flush()
@@ -388,7 +433,7 @@ class FinancialAssistant:
                 self.trial_exhausted = self.free_tokens_remaining <= 0
         else:
             assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
-            effective_tokens = 120 if self.input_channel == "voice" else 15
+            effective_tokens = self._calculate_turn_tokens(0, tools_called)
             tokens_spent = effective_tokens
             pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
             await self.session.flush()

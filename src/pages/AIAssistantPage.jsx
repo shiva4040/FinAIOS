@@ -272,7 +272,7 @@ export const AIAssistantPage = () => {
           plan_tier: response.plan_tier || prev?.plan_tier || 'basic',
           plan_label: response.plan_label || prev?.plan_label || 'Starter Free',
           free_tokens_used: response.free_tokens_used ?? prev?.free_tokens_used ?? 0,
-          free_tokens_limit: response.free_tokens_limit ?? prev?.free_tokens_limit ?? 10000,
+          free_tokens_limit: response.free_tokens_limit ?? prev?.free_tokens_limit ?? 1000,
           free_tokens_remaining: response.free_tokens_remaining,
           trial_exhausted: Boolean(response.trial_exhausted),
         }));
@@ -565,7 +565,7 @@ export const AIAssistantPage = () => {
             setAiConfig((prev) => ({
               ...(prev || {}),
               free_tokens_used: response.free_tokens_used ?? prev?.free_tokens_used ?? 0,
-              free_tokens_limit: response.free_tokens_limit ?? prev?.free_tokens_limit ?? 10000,
+              free_tokens_limit: response.free_tokens_limit ?? prev?.free_tokens_limit ?? 1000,
               free_tokens_remaining: response.free_tokens_remaining,
               trial_exhausted: Boolean(response.trial_exhausted),
             }));
@@ -994,7 +994,7 @@ export const AIAssistantPage = () => {
                         Math.max(
                           0,
                           ((aiConfig.free_tokens_remaining ?? 0) /
-                            Math.max(1, aiConfig.free_tokens_limit ?? 10000)) *
+                            Math.max(1, aiConfig.free_tokens_limit ?? 1000)) *
                             100
                         )
                       )}%`,
@@ -1006,15 +1006,19 @@ export const AIAssistantPage = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 font-mono text-[11px]">
-            {lastTurnTokens > 0 && (
-              <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/25">
-                -{lastTurnTokens.toLocaleString()} {t('tokensUsedTurn')}
-              </span>
-            )}
             {aiConfig.source !== 'user' && (
               <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                {(aiConfig.free_tokens_remaining ?? 0).toLocaleString()} /{' '}
-                {(aiConfig.free_tokens_limit ?? 10000).toLocaleString()} {t('tokensRemaining')}
+                {Math.min(
+                  100,
+                  Math.max(
+                    0,
+                    Math.round(
+                      ((aiConfig.free_tokens_remaining ?? 0) /
+                        Math.max(1, aiConfig.free_tokens_limit ?? 1000)) *
+                        100
+                    )
+                  )
+                )}% credits left
               </span>
             )}
             <Link
@@ -1377,7 +1381,7 @@ export const AIAssistantPage = () => {
               const currentTier = (aiConfig?.plan_tier || user?.plan_tier || 'basic').toLowerCase();
               const hasCustomKey = Boolean(aiConfig?.has_custom_key);
               const activeModelId = aiConfig?.model_name || 'gemini-2.5-flash-lite';
-              const totalLimit = Math.max(1, aiConfig?.free_tokens_limit ?? 10000);
+              const totalLimit = Math.max(1, aiConfig?.free_tokens_limit ?? 1000);
               const usedTokens = Math.max(0, aiConfig?.free_tokens_used ?? 0);
               const remainingTokens = Math.max(
                 0,
@@ -1517,7 +1521,7 @@ export const AIAssistantPage = () => {
                                   {currentTier === 'gold' ? 'Gold Executive' : currentTier === 'pro' ? 'Silver Pro' : 'Starter Free'}
                                 </div>
                                 <div className="text-[10px] text-slate-500">
-                                  {remainingTokens.toLocaleString()} tokens left
+                                  {weeklyPctLeft}% credits left
                                 </div>
                               </div>
                               {currentTier !== 'gold' && (
@@ -1545,7 +1549,7 @@ export const AIAssistantPage = () => {
                                   <div>
                                     <div className="font-medium text-slate-800 dark:text-slate-200">Plan / Weekly limit</div>
                                     <div className="text-[10px] text-slate-500 font-mono">
-                                      {remainingTokens.toLocaleString()} / {totalLimit.toLocaleString()} tokens
+                                      {100 - weeklyPctLeft}% used
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-slate-100">
@@ -1557,7 +1561,7 @@ export const AIAssistantPage = () => {
                                   <div>
                                     <div className="font-medium text-slate-800 dark:text-slate-200">Daily quota</div>
                                     <div className="text-[10px] text-slate-500 font-mono">
-                                      {dailyUsed.toLocaleString()} / {dailyQuota.toLocaleString()} used
+                                      {100 - dailyPctLeft}% used
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-slate-100">

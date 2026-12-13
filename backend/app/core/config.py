@@ -37,9 +37,9 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-2.5-flash-lite"
-    FREE_TRIAL_TOKENS: int = 10000
-    PRO_TRIAL_TOKENS: int = 100000
-    GOLD_TRIAL_TOKENS: int = 1000000
+    FREE_TRIAL_TOKENS: int = 1000
+    PRO_TRIAL_TOKENS: int = 10000
+    GOLD_TRIAL_TOKENS: int = 50000
 
     # OAuth & Developer Admin
     GOOGLE_CLIENT_ID: Optional[str] = None

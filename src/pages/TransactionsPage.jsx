@@ -305,7 +305,12 @@ export const TransactionsPage = () => {
                       className="hover:bg-white/[0.03] transition-colors group"
                     >
                       <td className="py-3 px-4 text-slate-400 font-mono whitespace-nowrap">
-                        {formatDate(tx.date)}
+                        <div>{formatDate(tx.date)}</div>
+                        {tx.createdAt && (
+                          <div className="text-[10px] text-slate-500">
+                            {new Date(tx.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5 max-w-xs min-w-0">

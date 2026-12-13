@@ -572,7 +572,14 @@ export const DashboardPage = () => {
                       </div>
                     </td>
                     <td className="py-3.5 px-3 text-slate-300">{tx.category}</td>
-                    <td className="py-3.5 px-3 text-slate-400 whitespace-nowrap">{formatDate(tx.date)}</td>
+                    <td className="py-3.5 px-3 text-slate-400 whitespace-nowrap">
+                      <div>{formatDate(tx.date)}</div>
+                      {tx.createdAt && (
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          {new Date(tx.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3.5 px-3 text-slate-300">{tx.paymentMethod}</td>
                     <td className="py-3.5 px-3 text-right font-mono font-semibold whitespace-nowrap">
                       <span className={isIncome ? 'text-emerald-400' : 'text-slate-100'}>

@@ -398,7 +398,13 @@ export const UdhaarPage = () => {
                 const digits = (entry.customer_phone || '').replace(/\D/g, '');
                 const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(buildReminderText(entry))}`;
                 const createdLabel = entry.created_at
-                  ? new Date(entry.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                  ? new Date(entry.created_at).toLocaleString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
                   : '';
                 return (
                   <div
