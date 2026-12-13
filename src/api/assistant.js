@@ -32,4 +32,18 @@ export const assistantApi = {
   updateConfig: (payload) => apiClient.put('/assistant/config', payload),
   testConfig: (payload = {}) => apiClient.post('/assistant/config/test', payload),
   clearConfig: () => apiClient.delete('/assistant/config'),
+  speakTts: async (text, lang = 'hi-IN') => {
+    const token = apiClient.getToken();
+    const origin = apiClient.getServerOrigin();
+    const resp = await fetch(`${origin}/api/v1/assistant/tts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ text, lang }),
+    });
+    if (!resp.ok) throw new Error('TTS request failed');
+    return await resp.blob();
+  },
 };

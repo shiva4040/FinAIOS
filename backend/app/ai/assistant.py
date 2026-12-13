@@ -679,14 +679,21 @@ class FinancialAssistant:
                 "add", "record", "log", "spent", "spend", "paid", "bought", "le gaya", "liya", "diya",
                 "kharida", "earned", "received", "income", "kharch", "kharcha", "mila", "mile", "dala",
                 "kamai", "udhaar", "udhar", "baaki", "baki",
-                "जोड़", "जोड", "डाल", "खर्च", "खर्चा", "उधार", "बाकी", "लिया", "दिया", "ले गया", "खरीदा", "मिला", "कमाई", "आय",
+                "ऐड", "एड", "जोड़", "जोड", "डाल", "खर्च", "खर्चा", "एक्सपेंस", "इनकम", "उधार", "बाकी",
+                "लिया", "दिया", "ले गया", "खरीदा", "खाए", "खाया", "पिया", "मिला", "कमाई", "आय",
+                "कर दो", "करदो",
             )
         )
         is_question_query = any(w in q_norm for w in ("how much", "total", "what is", "show", "kitna", "kitne", "कितना", "कितने", "?"))
+        is_hi_query = any("\u0900" <= ch <= "\u097f" for ch in q)
         if has_write_intent and not is_question_query:
             if not amt_match:
                 return (
-                    'Main yeh entry add karne ke liye taiyaar hoon, bas **amount (राशि)** batayein — jaise "20 rupaye" ya "₹500".',
+                    (
+                        "मैं यह एंट्री जोड़ने के लिए तैयार हूँ, बस राशि बताएं (जैसे ₹20 या ₹500)।"
+                        if is_hi_query
+                        else 'I am ready to add this entry — please tell me the amount (e.g., ₹20 or ₹500).'
+                    ),
                     tools_called,
                 )
             raw_num = amt_match.group(1).replace(",", "")
@@ -704,17 +711,33 @@ class FinancialAssistant:
                 is_udhaar = any(kw in q_norm for kw in ("udhaar", "udhar", "baaki", "baki", "credit khata", "उधार", "बाकी"))
                 is_income_entry = any(
                     kw in q_norm
-                    for kw in ("income", "earn", "earned", "salary", "received", "client", "retainer", "mila", "mile", "kamai", "revenue", "आय", "मिला", "कमाई")
+                    for kw in ("income", "earn", "earned", "salary", "received", "client", "retainer", "mila", "mile", "kamai", "revenue", "आय", "इनकम", "मिला", "कमाई")
                 )
                 clean_desc = _re.sub(
-                    r"\b(please|add|record|log|today|aaj|kal|parso|yesterday|raat|ko|ne|ka|ki|ke|mein|me|maine|i|spent|paid|bought|earned|received|le|gaya|tha|liya|diya|kar|do|kardo|an|a|the|for|on|of|rupees|rupaye|rs|inr|usd|udhaar|udhar)\b",
+                    r"\b(please|add|record|log|today|aaj|kal|parso|yesterday|raat|ko|ne|ka|ki|ke|mein|me|maine|i|spent|paid|bought|earned|received|le|gaya|tha|liya|diya|kar|do|kardo|an|a|the|for|on|of|rupees|rupaye|rs|inr|usd|udhaar|udhar|expense|income)\b",
                     " ",
                     q_norm,
                 )
-                for hi_stop in ("जोड़ दो", "जोड़", "कर दो", "रुपये", "रुपए", "कल", "आज", "परसों", "रात", "को", "ने", "का", "की", "के", "ले गया", "लिया", "दिया", "था", "उधार"):
+                for hi_stop in (
+                    "ऐड कर दो", "जोड़ दो", "कर दो", "करदो", "ऐड", "एड", "जोड़", "जोड",
+                    "एक्सपेंस में", "एक्सपेंस", "इनकम में", "इनकम", "खर्च में", "खर्चा", "खर्च",
+                    "रुपये", "रुपए", "कल", "आज", "परसों", "रात", "उसको", "इसको", "इसे",
+                    "खाए हैं", "खाया है", "खाए", "खाया", "ले गया", "लिया", "दिया", "था", "हैं", "है",
+                    "उधार", "में", "को", "ने", "का", "की", "के",
+                ):
                     clean_desc = clean_desc.replace(hi_stop, " ")
                 clean_desc = _re.sub(r"[₹$,\d]", " ", clean_desc)
                 clean_desc = _re.sub(r"\s+", " ", clean_desc).strip()
+
+                if not clean_desc:
+                    return (
+                        (
+                            f"₹{parsed_amt:g} किस चीज़ या व्यक्ति के लिए जोड़ने हैं? कृपया विवरण बताएं।"
+                            if is_hi_query
+                            else f"What is this ₹{parsed_amt:g} entry for? Please share a short description."
+                        ),
+                        tools_called,
+                    )
 
                 if is_udhaar:
                     cust_name = (clean_desc.split()[0].title() if clean_desc else "Customer")
@@ -732,14 +755,15 @@ class FinancialAssistant:
                     tools_called.append({"tool": "record_udhaar", "result": res})
                     if res.get("recorded"):
                         reply = (
-                            f"Ji bilkul! Maine **{res['customer_name']}** ke naam **{res['formatted_amount']}** ka Udhaar "
-                            f"(*{res['item_name']}*) aapke **Udhaar Khata** (`/udhaar`) mein turant add kar diya hai."
+                            f"जी, {res['customer_name']} के उधार खाते में {res['formatted_amount']} ({res['item_name']}) जोड़ दिए हैं।"
+                            if is_hi_query
+                            else f"Done! Added {res['formatted_amount']} Udhaar for {res['customer_name']} ({res['item_name']})."
                         )
                     else:
-                        reply = res.get("error") or "Maaf kijiye, abhi Udhaar save nahi ho paaya."
+                        reply = res.get("error") or ("क्षमा करें, अभी उधार सेव नहीं हो पाया।" if is_hi_query else "Could not save Udhaar entry.")
                 else:
                     tx_type = "income" if is_income_entry else "expense"
-                    desc_final = (clean_desc[:120].title() if clean_desc else f"Copilot {tx_type.capitalize()}")
+                    desc_final = clean_desc[:120].title()
                     res = await self.executor.execute_tool(
                         "record_transaction",
                         {
@@ -753,13 +777,13 @@ class FinancialAssistant:
                     )
                     tools_called.append({"tool": "record_transaction", "result": res})
                     if res.get("recorded"):
-                        reply = (
-                            f"Ji bilkul! Maine **{res['formatted_amount']}** ka **{res['type'].capitalize()}** "
-                            f"(*{res['description']}*, {res['date']}) turant add kar diya hai.\n\n"
-                            f"Aapka naya net balance **{res['formatted_new_balance']}** hai."
-                        )
+                        if is_hi_query:
+                            type_hi = "आय" if tx_type == "income" else "खर्च"
+                            reply = f"जी, {res['formatted_amount']} का {type_hi} ({res['description']}) जोड़ दिया है। आपका नया बैलेंस {res['formatted_new_balance']} है।"
+                        else:
+                            reply = f"Done! Added {res['formatted_amount']} {tx_type} ({res['description']}). Your new balance is {res['formatted_new_balance']}."
                     else:
-                        reply = res.get("error") or "Maaf kijiye, abhi entry save nahi ho paayi."
+                        reply = res.get("error") or ("क्षमा करें, अभी एंट्री सेव नहीं हो पाई।" if is_hi_query else "Could not save transaction.")
                 return reply, tools_called
 
         # 1. Transactions List (e.g. "Show my five latest transactions")

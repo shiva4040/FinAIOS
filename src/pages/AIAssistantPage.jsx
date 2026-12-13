@@ -105,6 +105,7 @@ export const AIAssistantPage = () => {
   const audioChunksRef = useRef([]);
   const mediaStreamRef = useRef(null);
   const skipVoiceAutoSendRef = useRef(false);
+  const ttsAudioRef = useRef(null);
   const manualStopRef = useRef(false);
   const isMicMutedRef = useRef(false);
   const accumulatedTranscriptRef = useRef('');
@@ -407,33 +408,71 @@ export const AIAssistantPage = () => {
     return `${m}:${s}`;
   };
 
-  const handleSpeakMessage = (msgId, content) => {
+  const stopAllSpeech = () => {
+    if (ttsAudioRef.current) {
+      try {
+        ttsAudioRef.current.pause();
+        ttsAudioRef.current.src = '';
+      } catch {}
+      ttsAudioRef.current = null;
+    }
+    try {
+      window.FinaiosNative?.stopSpeaking?.();
+    } catch {}
+    try {
+      window.speechSynthesis?.cancel?.();
+    } catch {}
+  };
+
+  const handleSpeakMessage = async (msgId, content) => {
     const cleanText = String(content || '')
       .replace(/<!--DRAFT:\{.*?\}-->/g, '')
       .replace(/[*_`#>-]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+    if (!cleanText) return;
     const hasDevanagari = /[\u0900-\u097F]/.test(cleanText);
+    const langCode = hasDevanagari ? 'hi-IN' : 'en-IN';
 
-    // Android Native TextToSpeech bridge (Android WebView lacks window.speechSynthesis)
+    if (speakingMsgId === msgId) {
+      stopAllSpeech();
+      setSpeakingMsgId(null);
+      return;
+    }
+    stopAllSpeech();
+    setSpeakingMsgId(msgId);
+
+    // 1. Server-side natural neural voice (SwaraNeural / NeerjaNeural) — works on every Android APK, Desktop & Web
+    try {
+      const blob = await assistantApi.speakTts(cleanText, langCode);
+      const audioUrl = URL.createObjectURL(blob);
+      const audio = new Audio(audioUrl);
+      ttsAudioRef.current = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(audioUrl);
+        ttsAudioRef.current = null;
+        setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(audioUrl);
+        ttsAudioRef.current = null;
+        setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+      };
+      await audio.play();
+      return;
+    } catch {
+      // Fall through to native / browser speech synthesis if offline
+    }
+
+    // 2. Android Native TextToSpeech bridge
     if (typeof window !== 'undefined' && window.FinaiosNative?.speak) {
-      if (speakingMsgId === msgId) {
-        window.FinaiosNative.stopSpeaking?.();
-        setSpeakingMsgId(null);
-        return;
-      }
-      window.FinaiosNative.speak(cleanText, hasDevanagari ? 'hi-IN' : 'en-IN');
-      setSpeakingMsgId(msgId);
+      window.FinaiosNative.speak(cleanText, langCode);
       setTimeout(() => setSpeakingMsgId((cur) => (cur === msgId ? null : cur)), Math.min(20000, Math.max(2500, cleanText.length * 65)));
       return;
     }
 
+    // 3. Browser Web SpeechSynthesis fallback
     if (typeof window === 'undefined' || !window.speechSynthesis) {
-      showToast({ title: 'Speech unavailable', message: 'Text-to-speech is not supported in this browser.', type: 'info' });
-      return;
-    }
-    if (speakingMsgId === msgId) {
-      window.speechSynthesis.cancel();
       setSpeakingMsgId(null);
       return;
     }
@@ -1280,11 +1319,6 @@ export const AIAssistantPage = () => {
                           <span>
                             {msg.created_at ? new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                           </span>
-                          {!isUser && msg.tokens_used > 0 && (
-                            <span className="font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-indigo-600 dark:text-indigo-300">
-                              {msg.tokens_used.toLocaleString()} {t('tokensUsedTurn')}
-                            </span>
-                          )}
                         </div>
 
                         {!isUser && (

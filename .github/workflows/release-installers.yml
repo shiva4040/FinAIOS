@@ -133,7 +133,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 2.2.1\n"
+              "Version: 2.2.2\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -274,13 +274,13 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.1' }}
-          name: "FinAIOS 2.2.1"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.2' }}
+          name: "FinAIOS 2.2.2"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.1' }} Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.2' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.2.1:**
+            **What's New & Fixed in FinAIOS v2.2.2:**
             - **Continuous Bilingual Voice & Auto-Devanagari:** Hands-free continuous microphone with automatic Hindi (Devanagari) and English transcription, zero extra language toggle buttons, and instant audible voice replies.
             - **Person-Wise Udhaar Khata & Expenses Sync:** Atomic per-person Udhaar cards with click-to-open ledger, auto-fill existing customer info, manual Phone/Due Date fields, and automatic Expense/Income ledger sync.
             - **Real API + Complexity Token Tiers & % Meter:** Starter (`1,000`), Silver (`10,000`), and Gold (`50,000`) tiers with real API + complexity billing and clean percentage-only credit indicators.

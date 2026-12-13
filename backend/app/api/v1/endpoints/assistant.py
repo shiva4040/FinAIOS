@@ -1,6 +1,7 @@
 import re
 from typing import List, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -98,6 +99,63 @@ async def voice_chat(
     payload = chat_res.model_dump()
     payload["transcript"] = transcript
     return payload
+
+
+class TTSRequest(BaseModel):
+    text: str
+    lang: Optional[str] = "hi-IN"
+
+
+@router.post("/tts")
+async def text_to_speech(
+    req: TTSRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Generate natural human-like neural speech MP3 (Hindi SwaraNeural / English NeerjaNeural)
+    so Listen & Voice Replies work across Android WebView, Desktop WebView2, and all browsers.
+    """
+    _ensure_registered_user(current_user)
+    clean_text = (req.text or "").strip()[:1200]
+    if not clean_text:
+        raise BadRequestException("Text is required for speech synthesis.")
+
+    has_devanagari = any("\u0900" <= ch <= "\u097f" for ch in clean_text)
+    is_hi = has_devanagari or (req.lang or "").lower().startswith("hi")
+    voice = "hi-IN-SwaraNeural" if is_hi else "en-IN-NeerjaNeural"
+
+    try:
+        import edge_tts
+
+        communicate = edge_tts.Communicate(clean_text, voice, rate="-2%")
+        chunks = []
+        async for chunk in communicate.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                chunks.append(chunk["data"])
+        audio_bytes = b"".join(chunks)
+        if audio_bytes:
+            return Response(content=audio_bytes, media_type="audio/mpeg")
+    except Exception:
+        pass
+
+    # Fallback: Google TTS MP3 stream via httpx
+    try:
+        import certifi
+        import httpx
+
+        tl = "hi" if is_hi else "en"
+        async with httpx.AsyncClient(timeout=10.0, verify=certifi.where(), follow_redirects=True) as client:
+            r = await client.get(
+                "https://translate.google.com/translate_tts",
+                params={"ie": "UTF-8", "client": "tw-ob", "tl": tl, "q": clean_text[:200]},
+                headers={"User-Agent": "Mozilla/5.0"},
+            )
+            if r.status_code == 200 and r.content:
+                return Response(content=r.content, media_type="audio/mpeg")
+    except Exception:
+        pass
+
+    raise HTTPException(status_code=503, detail="Neural speech service temporarily unavailable.")
 
 
 @router.get("/conversations", response_model=List[ConversationResponse])
