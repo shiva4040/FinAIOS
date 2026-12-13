@@ -28,14 +28,14 @@ export const BottomNav = () => {
 
   const items = [
     { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-    { label: 'Ledger', path: '/transactions', icon: Receipt },
+    { label: 'Udhaar', path: '/udhaar', icon: BookOpenCheck },
     { label: 'History', path: '/history', icon: History },
     { label: 'AI', path: '/ai-assistant', icon: Bot },
   ];
 
   const moreApps = [
     { label: 'Settings', path: '/settings', icon: Settings, color: 'text-slate-700 dark:text-slate-200' },
-    { label: 'Udhaar Khata', path: '/udhaar', icon: BookOpenCheck, color: 'text-indigo-500' },
+    { label: 'Ledger', path: '/transactions', icon: Receipt, color: 'text-indigo-500' },
     { label: 'Payment Profile', path: '/payment-methods', icon: Wallet, color: 'text-emerald-500' },
     { label: 'Income', path: '/income', icon: TrendingUp, color: 'text-emerald-500' },
     { label: 'Expenses', path: '/expenses', icon: TrendingDown, color: 'text-rose-500' },
