@@ -590,21 +590,43 @@ export const FinanceProvider = ({ children }) => {
   }, [transactions, dashboardSummary, incomeSummary, expenseSummary]);
 
   const invoiceSummary = useMemo(() => {
-    const active = invoices.filter((i) => i.status !== 'Cancelled');
-    const totalInvoiced = active.reduce((sum, i) => sum + i.total, 0);
-    const paid = active.reduce((sum, i) => sum + i.amountPaid, 0);
-    const overdueList = active.filter((i) => i.status === 'Overdue');
-    const overdue = overdueList.reduce((sum, i) => sum + i.balanceDue, 0);
-    const pending = active
-      .filter((i) => i.status !== 'Paid' && i.status !== 'Overdue')
-      .reduce((sum, i) => sum + i.balanceDue, 0);
+    const todayStr = new Date().toISOString().split('T')[0];
+    const active = invoices.filter((i) => (i.status || '').toLowerCase() !== 'cancelled');
+    const totalInvoiced = active.reduce((sum, i) => sum + (Number(i.total) || 0), 0);
+    const paid = active.reduce((sum, i) => sum + (Number(i.amountPaid) || 0), 0);
+
+    let overdue = 0;
+    let overdueCount = 0;
+    let pending = 0;
+    let pendingCount = 0;
+    let paidCount = 0;
+
+    for (const inv of active) {
+      const st = (inv.status || '').toLowerCase();
+      const totalAmt = Number(inv.total) || 0;
+      const paidAmt = Number(inv.amountPaid) || 0;
+      const due = Math.max(0, Number.isFinite(Number(inv.balanceDue)) ? Number(inv.balanceDue) : totalAmt - paidAmt);
+
+      if (st === 'paid' || (totalAmt > 0 && due <= 0.01)) {
+        paidCount += 1;
+      } else if (st === 'overdue' || (inv.dueDate && inv.dueDate < todayStr && due > 0.01)) {
+        overdue += due;
+        overdueCount += 1;
+      } else {
+        pending += due;
+        pendingCount += 1;
+      }
+    }
 
     return {
       totalInvoiced,
       paid,
       pending,
       overdue,
-      overdueCount: overdueList.length,
+      paidCount,
+      pendingCount,
+      overdueCount,
+      totalCount: active.length,
     };
   }, [invoices]);
 

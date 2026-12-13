@@ -389,7 +389,11 @@ export const DashboardPage = () => {
           </div>
 
           <div className="grid grid-cols-3 gap-3 mb-4">
-            <div className="p-3 rounded-xl glass-subtle border border-emerald-500/20 bg-emerald-500/[0.04]">
+            <button
+              type="button"
+              onClick={() => navigate('/invoices')}
+              className="text-left p-3 rounded-xl glass-subtle border border-emerald-500/20 bg-emerald-500/[0.04] hover:border-emerald-500/40 transition-colors"
+            >
               <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 mb-1">
                 <CheckCircle className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase">Paid</span>
@@ -397,9 +401,14 @@ export const DashboardPage = () => {
               <p className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100">
                 {formatCurrency(invoiceSummary.paid, currency)}
               </p>
-            </div>
+              <span className="text-[10px] text-slate-500">{invoiceSummary.paidCount || 0} inv</span>
+            </button>
 
-            <div className="p-3 rounded-xl glass-subtle border border-amber-500/20 bg-amber-500/[0.04]">
+            <button
+              type="button"
+              onClick={() => navigate('/invoices')}
+              className="text-left p-3 rounded-xl glass-subtle border border-amber-500/20 bg-amber-500/[0.04] hover:border-amber-500/40 transition-colors"
+            >
               <div className="flex items-center gap-1 text-amber-600 dark:text-amber-400 mb-1">
                 <Clock className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase">Pending</span>
@@ -407,9 +416,14 @@ export const DashboardPage = () => {
               <p className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100">
                 {formatCurrency(invoiceSummary.pending, currency)}
               </p>
-            </div>
+              <span className="text-[10px] text-slate-500">{invoiceSummary.pendingCount || 0} inv</span>
+            </button>
 
-            <div className="p-3 rounded-xl glass-subtle border border-rose-500/20 bg-rose-500/[0.04]">
+            <button
+              type="button"
+              onClick={() => navigate('/invoices')}
+              className="text-left p-3 rounded-xl glass-subtle border border-rose-500/20 bg-rose-500/[0.04] hover:border-rose-500/40 transition-colors"
+            >
               <div className="flex items-center gap-1 text-rose-600 dark:text-rose-400 mb-1">
                 <AlertCircle className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase">Overdue</span>
@@ -417,7 +431,8 @@ export const DashboardPage = () => {
               <p className="text-sm font-bold font-mono text-rose-600 dark:text-rose-300">
                 {formatCurrency(invoiceSummary.overdue, currency)}
               </p>
-            </div>
+              <span className="text-[10px] text-slate-500">{invoiceSummary.overdueCount || 0} inv</span>
+            </button>
           </div>
 
           {(() => {
