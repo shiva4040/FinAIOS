@@ -409,7 +409,7 @@ export const UdhaarPage = () => {
                       <div className="flex items-center gap-2.5 flex-wrap">
                         {createdLabel && (
                           <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                            <Calendar className="w-3 h-3 text-indigo-500" /> {createdLabel}
+                            <Calendar className="w-3 h-3 text-indigo-500" /> Added: {createdLabel}
                           </span>
                         )}
                         {entry.due_date && (
@@ -560,6 +560,23 @@ export const UdhaarPage = () => {
               </button>
             </div>
             <form onSubmit={handleCreate} className="space-y-4">
+              {(() => {
+                const matched = groupedPersons.find(
+                  (p) => p.key === form.customer_name.trim().toLowerCase()
+                );
+                if (!matched) return null;
+                return (
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-emerald-700 dark:text-emerald-300 font-medium">
+                      Existing Khata: <span className="font-bold">{matched.name}</span>
+                      {matched.phone ? ` · ${matched.phone}` : ''}
+                    </div>
+                    <div className="font-mono text-emerald-700 dark:text-emerald-300">
+                      Current Due: {formatCurrency(matched.totalRemaining, currency)}
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -568,11 +585,28 @@ export const UdhaarPage = () => {
                   <input
                     required
                     type="text"
+                    list="udhaar-existing-persons"
                     placeholder={language === 'hi' ? 'जैसे: राहुल शर्मा' : 'e.g. Rahul Sharma'}
                     value={form.customer_name}
-                    onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      const matched = groupedPersons.find(
+                        (p) => p.key === nextName.trim().toLowerCase()
+                      );
+                      setForm((prev) => ({
+                        ...prev,
+                        customer_name: nextName,
+                        customer_phone: matched?.phone ? matched.phone : prev.customer_phone,
+                        customer_email: matched?.email ? matched.email : prev.customer_email,
+                      }));
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                   />
+                  <datalist id="udhaar-existing-persons">
+                    {groupedPersons.map((p) => (
+                      <option key={p.key} value={p.name} />
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">

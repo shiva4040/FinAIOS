@@ -483,12 +483,42 @@ class FinancialAssistant:
                     "content": json.dumps(result)
                 })
 
+            # Instant conversational response for direct write/edit tools (skips 2nd LLM round-trip for speed)
+            if len(tools_called) == 1 and tools_called[0]["tool"] in ("record_transaction", "record_udhaar", "update_udhaar", "update_transaction"):
+                t_name = tools_called[0]["tool"]
+                res = tools_called[0]["result"] or {}
+                is_hi = any("\u0900" <= ch <= "\u097f" for ch in (past_messages[-1].content if past_messages else ""))
+                if t_name == "record_transaction" and res.get("recorded"):
+                    if is_hi:
+                        fast_msg = f"जी, {res.get('formatted_amount')} की {res.get('type')} एंट्री ({res.get('description')}) आपके खाते में जोड़ दी है। नया बैलेंस {res.get('formatted_new_balance')} है।"
+                    else:
+                        fast_msg = f"Done! Added {res.get('formatted_amount')} {res.get('type')} for {res.get('description')}. Your new balance is {res.get('formatted_new_balance')}."
+                    return fast_msg, tools_called, max(tokens_spent, 20)
+                if t_name == "record_udhaar" and res.get("recorded"):
+                    if is_hi:
+                        fast_msg = f"जी, {res.get('customer_name')} के उधार खाते में {res.get('formatted_amount')} ({res.get('item_name')}) जोड़ दिए हैं। कुल बकाया {res.get('formatted_remaining')} है।"
+                    else:
+                        fast_msg = f"Done! Recorded {res.get('formatted_amount')} Udhaar for {res.get('customer_name')} ({res.get('item_name')}). Remaining due: {res.get('formatted_remaining')}."
+                    return fast_msg, tools_called, max(tokens_spent, 20)
+                if t_name == "update_udhaar" and res.get("updated"):
+                    if is_hi:
+                        fast_msg = f"जी, {res.get('customer_name')} का उधार खाता अपडेट कर दिया है। अब बकाया {res.get('formatted_remaining')} है।"
+                    else:
+                        fast_msg = f"Updated {res.get('customer_name')}'s Udhaar account. Remaining balance: {res.get('formatted_remaining')}."
+                    return fast_msg, tools_called, max(tokens_spent, 20)
+                if t_name == "update_transaction" and res.get("updated"):
+                    if is_hi:
+                        fast_msg = f"जी, ट्रांजेक्शन ({res.get('description')}, {res.get('formatted_amount')}) अपडेट कर दिया है।"
+                    else:
+                        fast_msg = f"Updated transaction: {res.get('description')} ({res.get('formatted_amount')})."
+                    return fast_msg, tools_called, max(tokens_spent, 20)
+
             # Get final answer from model
             second_resp = await self.client.chat.completions.create(
                 model=self.model_name,
                 messages=msgs,
                 temperature=0.35,
-                max_tokens=1024,
+                max_tokens=512,
             )
             tokens_spent += int(getattr(getattr(second_resp, "usage", None), "total_tokens", 0) or 0)
             final_text = (second_resp.choices[0].message.content or "").strip() or "I have processed your request."
