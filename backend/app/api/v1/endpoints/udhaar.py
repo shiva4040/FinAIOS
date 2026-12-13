@@ -249,6 +249,48 @@ async def create_udhaar(
         notes=(payload.notes or "").strip() or None,
     )
     session.add(entry)
+    await session.flush()
+    try:
+        from datetime import date as _date
+        from app.services.transaction_service import TransactionService
+        from app.schemas.transaction import TransactionCreate
+        from app.repositories.category_repo import CategoryRepository
+
+        cat_repo = CategoryRepository(session)
+        cats = await cat_repo.get_all_for_user(current_user.id)
+        udhaar_cat = next((c for c in cats if c.name.lower() == "udhaar" and c.type == "expense"), None)
+        tx_svc = TransactionService(session)
+        item_summary = ", ".join(i.name for i in payload.items[:3])
+        await tx_svc.create_transaction(
+            user_id=current_user.id,
+            data=TransactionCreate(
+                type="expense",
+                amount=total,
+                currency="INR",
+                description=f"Udhaar: {payload.customer_name.strip()} ({item_summary})"[:180],
+                transaction_date=_date.today(),
+                payment_method="Udhaar",
+                category_id=udhaar_cat.id if udhaar_cat else None,
+                notes="Synced from Udhaar Khata",
+            ),
+        )
+        if paid > Decimal("0.00"):
+            rec_cat = next((c for c in cats if c.name.lower() == "udhaar recovery" and c.type == "income"), None)
+            await tx_svc.create_transaction(
+                user_id=current_user.id,
+                data=TransactionCreate(
+                    type="income",
+                    amount=paid,
+                    currency="INR",
+                    description=f"Udhaar Deposit: {payload.customer_name.strip()}"[:180],
+                    transaction_date=_date.today(),
+                    payment_method="Cash/UPI",
+                    category_id=rec_cat.id if rec_cat else None,
+                    notes="Synced from Udhaar Khata deposit",
+                ),
+            )
+    except Exception:
+        pass
     await session.commit()
     await session.refresh(entry)
     return _serialize_udhaar(entry)
@@ -287,6 +329,31 @@ async def record_udhaar_payment(
     )
     entry.paid_amount = Decimal(str(new_paid))
     entry.payments_json = json.dumps(payments)
+    try:
+        from datetime import date as _date
+        from app.services.transaction_service import TransactionService
+        from app.schemas.transaction import TransactionCreate
+        from app.repositories.category_repo import CategoryRepository
+
+        cat_repo = CategoryRepository(session)
+        cats = await cat_repo.get_all_for_user(current_user.id)
+        rec_cat = next((c for c in cats if c.name.lower() == "udhaar recovery" and c.type == "income"), None)
+        tx_svc = TransactionService(session)
+        await tx_svc.create_transaction(
+            user_id=current_user.id,
+            data=TransactionCreate(
+                type="income",
+                amount=Decimal(str(added)),
+                currency="INR",
+                description=f"Udhaar Received: {entry.customer_name}"[:180],
+                transaction_date=_date.today(),
+                payment_method=payload.method or "UPI / Cash",
+                category_id=rec_cat.id if rec_cat else None,
+                notes="Synced from Udhaar Khata payment",
+            ),
+        )
+    except Exception:
+        pass
     await session.commit()
     await session.refresh(entry)
     return _serialize_udhaar(entry)

@@ -261,12 +261,51 @@ FINANCIAL_TOOLS_SCHEMA = [
                 "properties": {
                     "customer_name": {"type": "string", "description": "Customer full name"},
                     "customer_phone": {"type": "string", "description": "Customer phone number (or 'N/A' if not given)"},
+                    "customer_email": {"type": "string", "description": "Optional customer email"},
                     "item_name": {"type": "string", "description": "Item or reason for udhaar"},
                     "amount": {"type": "number", "description": "Total udhaar amount"},
                     "paid_amount": {"type": "number", "default": 0, "description": "Initial deposit paid"},
-                    "due_date": {"type": "string", "description": "Optional YYYY-MM-DD due date"}
+                    "due_date": {"type": "string", "description": "Optional YYYY-MM-DD due date"},
+                    "notes": {"type": "string", "description": "Optional notes"}
                 },
                 "required": ["customer_name", "item_name", "amount"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_udhaar",
+            "description": "Edits an existing Udhaar person/entry or records a payment/deposit against their Udhaar account.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "customer_name": {"type": "string", "description": "Customer name to match"},
+                    "udhaar_id": {"type": "string", "description": "Optional exact Udhaar entry ID"},
+                    "add_payment": {"type": "number", "description": "Optional payment/deposit amount received from this customer"},
+                    "customer_phone": {"type": "string", "description": "Updated phone number"},
+                    "customer_email": {"type": "string", "description": "Updated email"},
+                    "due_date": {"type": "string", "description": "Updated YYYY-MM-DD due date"},
+                    "notes": {"type": "string", "description": "Updated notes"}
+                },
+                "required": ["customer_name"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "update_transaction",
+            "description": "Edits an existing income or expense transaction in the SQL ledger.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "transaction_id": {"type": "string", "description": "Optional transaction ID (if omitted, updates the latest matching transaction)"},
+                    "match_description": {"type": "string", "description": "Description keyword to find the latest transaction to edit"},
+                    "amount": {"type": "number", "description": "New amount"},
+                    "description": {"type": "string", "description": "New description"},
+                    "type": {"type": "string", "enum": ["income", "expense"], "description": "New transaction type"}
+                }
             }
         }
     }
@@ -641,8 +680,28 @@ class FinancialToolExecutor:
 
             cust_name = str(args.get("customer_name") or "Customer").strip()[:140]
             cust_phone = str(args.get("customer_phone") or "N/A").strip()[:40]
+            cust_email = str(args.get("customer_email") or "").strip()[:140] or None
             item_name = str(args.get("item_name") or "Udhaar Item").strip()[:140]
             due_date = str(args.get("due_date") or "").strip()[:20] or None
+            notes_text = str(args.get("notes") or f"Added via FinAIOS Copilot ({self.input_channel})").strip()[:400]
+
+            # Reuse existing person's contact details if they already have an Udhaar account
+            existing_person = (
+                await self.session.execute(
+                    select(UdhaarEntry)
+                    .where(
+                        UdhaarEntry.user_id == self.user_id,
+                        func.lower(UdhaarEntry.customer_name) == cust_name.lower(),
+                    )
+                    .order_by(desc(UdhaarEntry.created_at))
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_person:
+                if (not cust_phone or cust_phone == "N/A") and existing_person.customer_phone and existing_person.customer_phone != "N/A":
+                    cust_phone = existing_person.customer_phone
+                if not cust_email and existing_person.customer_email:
+                    cust_email = existing_person.customer_email
 
             items = [{
                 "name": item_name,
@@ -665,6 +724,7 @@ class FinancialToolExecutor:
                 user_id=self.user_id,
                 customer_name=cust_name,
                 customer_phone=cust_phone,
+                customer_email=cust_email,
                 items_json=json.dumps(items),
                 payments_json=json.dumps(payments),
                 subtotal=amt,
@@ -672,19 +732,157 @@ class FinancialToolExecutor:
                 total_amount=amt,
                 paid_amount=paid_amt,
                 due_date=due_date,
-                notes=f"Added via FinAIOS Copilot ({self.input_channel})",
+                notes=notes_text,
             )
             self.session.add(entry)
             await self.session.flush()
+
+            # Sync Udhaar into Expenses/Dashboard ledger
+            tx_service = TransactionService(self.session)
+            udhaar_cat = await self._find_or_create_category("Udhaar", "expense")
+            await tx_service.create_transaction(
+                user_id=self.user_id,
+                data=TransactionCreate(
+                    type="expense",
+                    amount=amt,
+                    currency="INR",
+                    description=f"Udhaar: {cust_name} ({item_name})",
+                    transaction_date=date.today(),
+                    payment_method="Udhaar",
+                    category_id=udhaar_cat.id if udhaar_cat else None,
+                    notes=f"Synced from Udhaar Khata ({self.input_channel})",
+                ),
+            )
+            if paid_amt > Decimal("0.00"):
+                rec_cat = await self._find_or_create_category("Udhaar Recovery", "income")
+                await tx_service.create_transaction(
+                    user_id=self.user_id,
+                    data=TransactionCreate(
+                        type="income",
+                        amount=paid_amt,
+                        currency="INR",
+                        description=f"Udhaar Deposit: {cust_name}",
+                        transaction_date=date.today(),
+                        payment_method="Cash/UPI",
+                        category_id=rec_cat.id if rec_cat else None,
+                        notes="Synced from Udhaar Khata initial deposit",
+                    ),
+                )
             remaining = max(Decimal("0.00"), amt - paid_amt)
             return {
                 "recorded": True,
+                "is_new_person": existing_person is None,
                 "udhaar_id": entry.id,
                 "customer_name": cust_name,
+                "customer_phone": cust_phone,
                 "item_name": item_name,
                 "formatted_amount": format_currency_inr(amt),
                 "formatted_remaining": format_currency_inr(remaining),
                 "due_date": due_date,
+            }
+
+        elif tool_name == "update_udhaar":
+            uid = str(args.get("udhaar_id") or "").strip()
+            cust_name = str(args.get("customer_name") or "").strip()
+            stmt = select(UdhaarEntry).where(UdhaarEntry.user_id == self.user_id)
+            if uid:
+                stmt = stmt.where(UdhaarEntry.id == uid)
+            elif cust_name:
+                stmt = stmt.where(func.lower(UdhaarEntry.customer_name) == cust_name.lower())
+            stmt = stmt.order_by(desc(UdhaarEntry.created_at)).limit(1)
+            entry = (await self.session.execute(stmt)).scalar_one_or_none()
+            if not entry:
+                return {"updated": False, "error": f"No Udhaar entry found for '{cust_name or uid}'."}
+
+            if args.get("customer_phone"):
+                entry.customer_phone = str(args["customer_phone"]).strip()[:40]
+            if args.get("customer_email"):
+                entry.customer_email = str(args["customer_email"]).strip()[:140]
+            if args.get("due_date"):
+                entry.due_date = str(args["due_date"]).strip()[:20]
+            if args.get("notes"):
+                entry.notes = str(args["notes"]).strip()[:400]
+
+            add_pay = Decimal("0.00")
+            if args.get("add_payment") is not None:
+                try:
+                    add_pay = max(Decimal("0.00"), money_decimal(args["add_payment"]))
+                except Exception:
+                    add_pay = Decimal("0.00")
+            if add_pay > Decimal("0.00"):
+                try:
+                    payments = json.loads(entry.payments_json or "[]")
+                except Exception:
+                    payments = []
+                payments.append({
+                    "amount": float(add_pay),
+                    "method": "Copilot Update",
+                    "note": f"Updated via FinAIOS Copilot ({self.input_channel})",
+                    "date": datetime.now(timezone.utc).isoformat(),
+                })
+                entry.payments_json = json.dumps(payments)
+                entry.paid_amount = min(entry.total_amount, money_decimal(entry.paid_amount) + add_pay)
+                tx_service = TransactionService(self.session)
+                rec_cat = await self._find_or_create_category("Udhaar Recovery", "income")
+                await tx_service.create_transaction(
+                    user_id=self.user_id,
+                    data=TransactionCreate(
+                        type="income",
+                        amount=add_pay,
+                        currency="INR",
+                        description=f"Udhaar Received: {entry.customer_name}",
+                        transaction_date=date.today(),
+                        payment_method="UPI / Cash",
+                        category_id=rec_cat.id if rec_cat else None,
+                        notes="Synced from Udhaar payment",
+                    ),
+                )
+
+            await self.session.flush()
+            remaining = max(Decimal("0.00"), money_decimal(entry.total_amount) - money_decimal(entry.paid_amount))
+            return {
+                "updated": True,
+                "udhaar_id": entry.id,
+                "customer_name": entry.customer_name,
+                "customer_phone": entry.customer_phone,
+                "formatted_paid": format_currency_inr(entry.paid_amount),
+                "formatted_remaining": format_currency_inr(remaining),
+            }
+
+        elif tool_name == "update_transaction":
+            tid = str(args.get("transaction_id") or "").strip()
+            match_desc = str(args.get("match_description") or "").strip()
+            stmt = select(Transaction).where(
+                Transaction.user_id == self.user_id,
+                Transaction.is_deleted == False,
+            )
+            if tid:
+                stmt = stmt.where(Transaction.id == tid)
+            elif match_desc:
+                stmt = stmt.where(func.lower(Transaction.description).contains(match_desc.lower()))
+            stmt = stmt.order_by(desc(Transaction.created_at)).limit(1)
+            tx = (await self.session.execute(stmt)).scalar_one_or_none()
+            if not tx:
+                return {"updated": False, "error": "Matching transaction not found."}
+
+            if args.get("amount") is not None:
+                try:
+                    new_amt = money_decimal(args["amount"])
+                    if new_amt > Decimal("0.00"):
+                        tx.amount = new_amt
+                except Exception:
+                    pass
+            if args.get("description"):
+                tx.description = str(args["description"]).strip()[:200]
+            if args.get("type") in ("income", "expense"):
+                tx.type = args["type"]
+            await self.session.flush()
+            return {
+                "updated": True,
+                "transaction_id": tx.id,
+                "type": tx.type,
+                "formatted_amount": format_currency_inr(tx.amount),
+                "description": tx.description,
             }
 
         return {"error": f"Unknown tool: {tool_name}"}

@@ -17,6 +17,10 @@ import {
   X,
   Phone,
   Calendar,
+  ArrowLeft,
+  Mail,
+  User,
+  ChevronRight,
 } from 'lucide-react';
 
 const UDHAAR_CACHE_KEY = 'finaios_udhaar_cache';
@@ -43,6 +47,7 @@ export const UdhaarPage = () => {
   const [paymentProfile, setPaymentProfile] = useState({ upi_id: '', payee_name: '' });
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [selectedPersonKey, setSelectedPersonKey] = useState(null);
 
   // Create Udhaar Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -206,8 +211,64 @@ export const UdhaarPage = () => {
   const filtered = entries.filter((e) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
-    return e.customer_name.toLowerCase().includes(q) || e.customer_phone.toLowerCase().includes(q);
+    return (
+      e.customer_name.toLowerCase().includes(q) ||
+      (e.customer_phone || '').toLowerCase().includes(q) ||
+      (e.customer_email || '').toLowerCase().includes(q)
+    );
   });
+
+  const groupedPersons = useMemo(() => {
+    const map = new Map();
+    for (const entry of filtered) {
+      const nameClean = (entry.customer_name || 'Customer').trim();
+      const key = nameClean.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          name: nameClean,
+          phone: entry.customer_phone && entry.customer_phone !== 'N/A' ? entry.customer_phone : '',
+          email: entry.customer_email || '',
+          entries: [],
+          totalAmount: 0,
+          totalPaid: 0,
+          totalRemaining: 0,
+          overdueCount: 0,
+          latestDate: entry.created_at || entry.due_date || '',
+        });
+      }
+      const p = map.get(key);
+      if (!p.phone && entry.customer_phone && entry.customer_phone !== 'N/A') p.phone = entry.customer_phone;
+      if (!p.email && entry.customer_email) p.email = entry.customer_email;
+      p.entries.push(entry);
+      p.totalAmount += Number(entry.total_amount) || 0;
+      p.totalPaid += Number(entry.paid_amount) || 0;
+      p.totalRemaining += Number(entry.remaining_amount) || 0;
+      if (entry.status === 'overdue') p.overdueCount += 1;
+      if (entry.created_at && (!p.latestDate || entry.created_at > p.latestDate)) {
+        p.latestDate = entry.created_at;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.totalRemaining - a.totalRemaining);
+  }, [filtered]);
+
+  const activePerson = useMemo(
+    () => (selectedPersonKey ? groupedPersons.find((p) => p.key === selectedPersonKey) || null : null),
+    [groupedPersons, selectedPersonKey]
+  );
+
+  const openAddForPerson = (person) => {
+    setForm({
+      customer_name: person?.name || '',
+      customer_phone: person?.phone || '',
+      customer_email: person?.email || '',
+      due_date: '',
+      paid_amount: '',
+      notes: '',
+      items: [{ name: '', qty: 1, rate: '', tax_percent: 0 }],
+    });
+    setCreateOpen(true);
+  };
 
   const receiptQrSrc = useMemo(() => {
     if (!receiptTarget || !paymentProfile?.upi_id || receiptTarget.remaining_amount <= 0) return '';
@@ -265,106 +326,226 @@ export const UdhaarPage = () => {
       </div>
 
       {/* Search */}
-      <input
-        type="text"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search by customer name or mobile number..."
-        className="w-full sm:max-w-sm px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 text-xs"
-      />
+      {!activePerson && (
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search person by name, mobile number, or email..."
+          className="w-full sm:max-w-sm px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 text-xs"
+        />
+      )}
 
-      {/* Entries List */}
+      {/* Person-wise Khata Directory OR Selected Person Ledger */}
       <div className="space-y-3">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-400">Loading Udhaar Khata...</div>
-        ) : filtered.length === 0 ? (
-          <div className="p-8 text-center rounded-2xl border border-dashed border-slate-300 dark:border-white/15 text-sm text-slate-400">
-            No Udhaar entries yet. Click &quot;Add Udhaar Entry&quot; to record itemized customer credit.
-          </div>
-        ) : (
-          filtered.map((entry) => {
-            const digits = entry.customer_phone.replace(/\D/g, '');
-            const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(buildReminderText(entry))}`;
-            return (
-              <div
-                key={entry.id}
-                className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        ) : activePerson ? (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setSelectedPersonKey(null)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-500/40"
               >
+                <ArrowLeft className="w-3.5 h-3.5" /> Back to All Persons
+              </button>
+              <Button size="sm" variant="primary" icon={Plus} onClick={() => openAddForPerson(activePerson)}>
+                Add Udhaar for {activePerson.name}
+              </Button>
+            </div>
+
+            {/* Person Profile Card */}
+            <div className="rounded-2xl border border-indigo-500/25 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <User className="w-5 h-5" />
+                </div>
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{entry.customer_name}</span>
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                      <Phone className="w-3 h-3" /> {entry.customer_phone}
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">{activePerson.name}</h2>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="w-3 h-3" /> {activePerson.phone || 'No phone added'}
                     </span>
-                    {entry.due_date && (
-                      <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                        <Calendar className="w-3 h-3" /> Due: {entry.due_date}
+                    {activePerson.email && (
+                      <span className="inline-flex items-center gap-1">
+                        <Mail className="w-3 h-3" /> {activePerson.email}
                       </span>
                     )}
-                    <span
-                      className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
-                        entry.status === 'paid'
-                          ? 'bg-emerald-500/15 text-emerald-600'
-                          : entry.status === 'overdue'
-                          ? 'bg-rose-500/15 text-rose-600'
-                          : 'bg-amber-500/15 text-amber-600'
-                      }`}
-                    >
-                      {entry.status}
-                    </span>
+                    <span>{activePerson.entries.length} {activePerson.entries.length === 1 ? 'entry' : 'entries'}</span>
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Items: {(entry.items || []).map((i) => `${i.name} (₹${i.rate} + ${i.tax_percent}% tax)`).join(', ')}
-                  </p>
-                  <p className="text-xs font-mono text-slate-700 dark:text-slate-300">
-                    Total: {formatCurrency(entry.total_amount, currency)} · Paid: {formatCurrency(entry.paid_amount, currency)} ·{' '}
-                    <span className="font-bold text-rose-600 dark:text-rose-400">
-                      Balance: {formatCurrency(entry.remaining_amount, currency)}
-                    </span>
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {entry.remaining_amount > 0 && (
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={IndianRupee}
-                      onClick={() => {
-                        setPayTarget(entry);
-                        setPayAmount(String(entry.remaining_amount));
-                      }}
-                    >
-                      Record Payment
-                    </Button>
-                  )}
-                  <Button size="sm" variant="secondary" icon={QrCode} onClick={() => setReceiptTarget(entry)}>
-                    Receipt &amp; QR
-                  </Button>
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-500/10"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    Remind
-                  </a>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await udhaarApi.deleteUdhaar(entry.id);
-                      await loadData();
-                    }}
-                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10"
-                    title="Delete Udhaar"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
                 </div>
               </div>
-            );
-          })
+              <div className="flex items-center gap-5 text-xs font-mono">
+                <div>
+                  <span className="block text-[10px] text-slate-500">Total Udhaar</span>
+                  <span className="font-bold text-slate-900 dark:text-slate-100">{formatCurrency(activePerson.totalAmount, currency)}</span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-slate-500">Paid</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(activePerson.totalPaid, currency)}</span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-slate-500">Balance Due</span>
+                  <span className="font-bold text-rose-600 dark:text-rose-400">{formatCurrency(activePerson.totalRemaining, currency)}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Person's Entries */}
+            <div className="space-y-3">
+              {activePerson.entries.map((entry) => {
+                const digits = (entry.customer_phone || '').replace(/\D/g, '');
+                const waUrl = `https://wa.me/${digits}?text=${encodeURIComponent(buildReminderText(entry))}`;
+                const createdLabel = entry.created_at
+                  ? new Date(entry.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                  : '';
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        {createdLabel && (
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            <Calendar className="w-3 h-3 text-indigo-500" /> {createdLabel}
+                          </span>
+                        )}
+                        {entry.due_date && (
+                          <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                            Due: {entry.due_date}
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
+                            entry.status === 'paid'
+                              ? 'bg-emerald-500/15 text-emerald-600'
+                              : entry.status === 'overdue'
+                              ? 'bg-rose-500/15 text-rose-600'
+                              : 'bg-amber-500/15 text-amber-600'
+                          }`}
+                        >
+                          {entry.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        Items: {(entry.items || []).map((i) => `${i.name} (₹${i.rate}${i.tax_percent ? ` + ${i.tax_percent}% tax` : ''})`).join(', ')}
+                      </p>
+                      {entry.notes && (
+                        <p className="text-[11px] text-slate-400">{entry.notes}</p>
+                      )}
+                      <p className="text-xs font-mono text-slate-700 dark:text-slate-300">
+                        Total: {formatCurrency(entry.total_amount, currency)} · Paid: {formatCurrency(entry.paid_amount, currency)} ·{' '}
+                        <span className="font-bold text-rose-600 dark:text-rose-400">
+                          Balance: {formatCurrency(entry.remaining_amount, currency)}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {entry.remaining_amount > 0 && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={IndianRupee}
+                          onClick={() => {
+                            setPayTarget(entry);
+                            setPayAmount(String(entry.remaining_amount));
+                          }}
+                        >
+                          Record Payment
+                        </Button>
+                      )}
+                      <Button size="sm" variant="secondary" icon={QrCode} onClick={() => setReceiptTarget(entry)}>
+                        Receipt &amp; QR
+                      </Button>
+                      {digits && (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-500/10"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          Remind
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await udhaarApi.deleteUdhaar(entry.id);
+                          await loadData();
+                        }}
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10"
+                        title="Delete Udhaar"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : groupedPersons.length === 0 ? (
+          <div className="p-8 text-center rounded-2xl border border-dashed border-slate-300 dark:border-white/15 text-sm text-slate-400">
+            No Udhaar accounts yet. Click &quot;Add Udhaar Entry&quot; or tell FinAIOS Copilot to add one.
+          </div>
+        ) : (
+          groupedPersons.map((person) => (
+            <button
+              key={person.key}
+              type="button"
+              onClick={() => setSelectedPersonKey(person.key)}
+              className="w-full text-left rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 hover:border-indigo-500/40 transition-colors p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <User className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{person.name}</span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300">
+                      {person.entries.length} {person.entries.length === 1 ? 'entry' : 'entries'}
+                    </span>
+                    {person.overdueCount > 0 && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600">
+                        {person.overdueCount} overdue
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="w-3 h-3" /> {person.phone || 'N/A'}
+                    </span>
+                    {person.email && (
+                      <span className="inline-flex items-center gap-1">
+                        <Mail className="w-3 h-3" /> {person.email}
+                      </span>
+                    )}
+                    {person.latestDate && (
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="w-3 h-3" /> Last: {new Date(person.latestDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-4 shrink-0">
+                <div className="text-right font-mono">
+                  <div className="text-xs text-slate-500">
+                    Total {formatCurrency(person.totalAmount, currency)} · Paid {formatCurrency(person.totalPaid, currency)}
+                  </div>
+                  <div className={`text-sm font-bold ${person.totalRemaining > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                    {person.totalRemaining > 0 ? `Due: ${formatCurrency(person.totalRemaining, currency)}` : 'Settled'}
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400" />
+              </div>
+            </button>
+          ))
         )}
       </div>
 
