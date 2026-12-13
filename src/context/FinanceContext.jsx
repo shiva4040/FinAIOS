@@ -11,6 +11,7 @@ import { financeApi } from '../api/finance';
 import { settingsApi } from '../api/settings';
 import { systemApi } from '../api/system';
 import { useAuth } from './AuthContext';
+import { enqueueOfflineAction, flushOfflineQueue } from '../utils/offlineQueue';
 
 const FinanceContext = createContext();
 
@@ -452,6 +453,27 @@ export const FinanceProvider = ({ children }) => {
     fetchAllData();
   }, [fetchAllData]);
 
+  // Auto-sync any offline-queued Transactions & Udhaar entries when internet reconnects
+  const syncOfflineQueueNow = useCallback(async () => {
+    if (!isAuthenticated) return;
+    const { udhaarApi } = await import('../api/udhaar');
+    const res = await flushOfflineQueue({
+      transaction: (p) => financeApi.createTransaction(p),
+      udhaar: (p) => udhaarApi.createUdhaar(p),
+      udhaar_payment: ({ id, payload }) => udhaarApi.recordPayment(id, payload),
+    });
+    if (res.synced > 0) {
+      fetchAllData();
+    }
+  }, [isAuthenticated, fetchAllData]);
+
+  useEffect(() => {
+    if (!isAuthenticated || typeof window === 'undefined') return;
+    syncOfflineQueueNow();
+    window.addEventListener('online', syncOfflineQueueNow);
+    return () => window.removeEventListener('online', syncOfflineQueueNow);
+  }, [isAuthenticated, syncOfflineQueueNow]);
+
   // Automated 29-day Gmail statement & vault backup check
   useEffect(() => {
     if (!isAuthenticated || !user?.id || !user?.email) return;
@@ -703,13 +725,41 @@ export const FinanceProvider = ({ children }) => {
       notes: buildNotesWithEntity(txData.notes, txData.entityName),
     };
 
-    const created = await financeApi.createTransaction(payload);
-    await Promise.all([
-      fetchTransactions(),
-      fetchFinancialSummary(),
-      fetchNotifications(),
-    ]);
-    return normalizeTransaction(created);
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const saveOfflineTx = () => {
+      enqueueOfflineAction('transaction', payload);
+      const localTx = normalizeTransaction({
+        id: `offline-${Date.now()}`,
+        ...payload,
+        category_name: txData.category || 'General',
+        status: 'pending_sync',
+      });
+      setTransactions((prev) => {
+        const next = [localTx, ...prev];
+        writeLocalCache(CACHE_KEYS.tx, next);
+        return next;
+      });
+      return localTx;
+    };
+
+    if (isOffline) {
+      return saveOfflineTx();
+    }
+
+    try {
+      const created = await financeApi.createTransaction(payload);
+      await Promise.all([
+        fetchTransactions(),
+        fetchFinancialSummary(),
+        fetchNotifications(),
+      ]);
+      return normalizeTransaction(created);
+    } catch (err) {
+      if (!err?.status || err.status >= 500) {
+        return saveOfflineTx();
+      }
+      throw err;
+    }
   };
 
   const updateTransaction = async (id, updatedData) => {

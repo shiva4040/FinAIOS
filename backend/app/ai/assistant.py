@@ -259,7 +259,9 @@ class FinancialAssistant:
                         "parts": [
                             {
                                 "text": (
-                                    "Transcribe the spoken user audio verbatim into clear natural text. "
+                                    "Transcribe the spoken user audio verbatim. "
+                                    "If the user speaks Hindi, write it in Devanagari Hindi script (हिन्दी). "
+                                    "If the user speaks English, write it in English. "
                                     "Return ONLY the spoken words (no quotes, prefixes, or commentary)."
                                 )
                             },

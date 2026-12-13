@@ -84,6 +84,7 @@ export const AIAssistantPage = () => {
   const [voiceStatus, setVoiceStatus] = useState(''); // '' | 'listening' | 'transcribing'
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [voiceLang, setVoiceLang] = useState(() => (language === 'hi' ? 'hi-IN' : 'en-IN'));
 
   // History Drawer (3-line toggle) & 3-dot per-conversation action menu
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
@@ -415,14 +416,24 @@ export const AIAssistantPage = () => {
     const utterance = new SpeechSynthesisUtterance(cleanText);
     const voices = window.speechSynthesis.getVoices?.() || [];
     const hasDevanagari = /[\u0900-\u097F]/.test(cleanText);
-    const preferredVoice = voices.find((v) =>
-      hasDevanagari
-        ? /hi-IN|Hindi|Swara|Heera|Lekha/i.test(`${v.lang} ${v.name}`)
-        : /Swara|Heera|Samantha|Google|Natural|Aria|Jenny/i.test(v.name)
-    );
-    if (preferredVoice) utterance.voice = preferredVoice;
-    utterance.rate = 0.96;
-    utterance.pitch = 1.03;
+    const pickBestVoice = (list) => {
+      if (!list.length) return null;
+      const hiNatural = list.find((v) => /Swara|Madhur|Google.*हिन्दी|Google.*Hindi/i.test(v.name) && /Natural|Online|Google/i.test(v.name));
+      const hiAny = list.find((v) => /hi-IN|Hindi|Swara|Lekha|Heera|Kalpana/i.test(`${v.lang} ${v.name}`));
+      const enNatural = list.find((v) => /Neerja|Aria|Jenny|Guy|Samantha|Google US English|Google UK English/i.test(v.name));
+      const enAny = list.find((v) => /en-IN|en-US|en-GB/i.test(v.lang));
+      if (hasDevanagari) return hiNatural || hiAny || enNatural || enAny;
+      return enNatural || hiNatural || enAny || hiAny;
+    };
+    const preferredVoice = pickBestVoice(voices);
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+      utterance.lang = preferredVoice.lang;
+    } else {
+      utterance.lang = hasDevanagari ? 'hi-IN' : 'en-IN';
+    }
+    utterance.rate = 0.98;
+    utterance.pitch = 1.02;
     utterance.onend = () => setSpeakingMsgId(null);
     utterance.onerror = () => setSpeakingMsgId(null);
     setSpeakingMsgId(msgId);
@@ -537,12 +548,15 @@ export const AIAssistantPage = () => {
               trial_exhausted: Boolean(response.trial_exhausted),
             }));
           }
-          if (response.tools_called?.some((tc) => tc.tool === 'record_transaction' && tc.result?.recorded)) {
+          if (response.tools_called?.some((tc) => (tc.tool === 'record_transaction' || tc.tool === 'record_udhaar') && tc.result?.recorded)) {
             Promise.allSettled([
               fetchTransactions?.(),
               fetchFinancialSummary?.(),
               fetchNotifications?.(),
             ]);
+          }
+          if (response.message) {
+            handleSpeakMessage(assistantMsg.id, response.message);
           }
           await loadConversations();
         } catch (err) {
@@ -578,11 +592,7 @@ export const AIAssistantPage = () => {
       return;
     }
 
-    // Embedded Desktop WebView2 (PyWebView) does not support Google Web Speech backend reliably;
-    // use real MediaRecorder + Gemini/OpenAI transcription directly for dependable voice-to-text.
-    const isEmbeddedDesktop = typeof window !== 'undefined' && Boolean(window.pywebview);
     const SpeechRecognitionCtor =
-      !isEmbeddedDesktop &&
       typeof window !== 'undefined' &&
       (window.SpeechRecognition || window.webkitSpeechRecognition);
 
@@ -599,7 +609,7 @@ export const AIAssistantPage = () => {
       recognitionRef.current = recognition;
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.lang = language === 'hi' ? 'hi-IN' : (navigator.language || 'en-IN');
+      recognition.lang = voiceLang || (language === 'hi' ? 'hi-IN' : 'en-IN');
 
       recognition.onstart = () => {
         setIsRecording(true);
@@ -1286,6 +1296,16 @@ export const AIAssistantPage = () => {
                 disabled={isSubmitting}
                 className="flex-1 resize-none max-h-32 min-h-[44px] py-2.5 px-3.5 rounded-xl glass-input text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 transition-colors"
               />
+
+              <button
+                type="button"
+                onClick={() => setVoiceLang((prev) => (prev === 'hi-IN' ? 'en-IN' : 'hi-IN'))}
+                disabled={isRecording || isSubmitting}
+                className="h-[44px] px-2.5 shrink-0 flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-indigo-500/40 disabled:opacity-50"
+                title="Switch live voice language (Hindi Devanagari / English)"
+              >
+                {voiceLang === 'hi-IN' ? 'हिन्दी' : 'EN'}
+              </button>
 
               <button
                 type="button"

@@ -6,6 +6,45 @@ import { apiClient } from '../api/client';
 const AuthContext = createContext();
 
 const CACHED_USER_KEY = 'finaios_cached_user';
+const OFFLINE_VAULT_KEY = 'finaios_offline_auth_vault';
+
+async function hashCredential(email, password) {
+  const input = `${String(email || '').trim().toLowerCase()}::${String(password || '')}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return btoa(unescape(encodeURIComponent(input)));
+}
+
+function readOfflineVault() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_VAULT_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function saveOfflineCredential(email, password, userObj, tokens) {
+  try {
+    const norm = String(email || '').trim().toLowerCase();
+    if (!norm || !password || !userObj) return;
+    const vault = readOfflineVault();
+    vault[norm] = {
+      hash: await hashCredential(norm, password),
+      user: userObj,
+      access_token: tokens?.access_token || null,
+      refresh_token: tokens?.refresh_token || null,
+      savedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(OFFLINE_VAULT_KEY, JSON.stringify(vault));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function readCachedUser() {
   try {
@@ -94,16 +133,48 @@ export const AuthProvider = ({ children }) => {
       throw new Error('Please enter both email and password');
     }
 
-    const res = await authApi.login(email, password, rememberMe);
-    if (!res?.tokens?.access_token) {
-      throw new Error('Authentication failed: no access token returned');
+    const normEmail = email.trim().toLowerCase();
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+    if (!isOffline) {
+      try {
+        const res = await authApi.login(email.trim(), password, rememberMe);
+        if (!res?.tokens?.access_token) {
+          throw new Error('Authentication failed: no access token returned');
+        }
+        apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token, rememberMe);
+        writeCachedUser(res.user);
+        await saveOfflineCredential(normEmail, password, res.user, res.tokens);
+        setUser(res.user);
+        setIsAuthenticated(true);
+        return res.user;
+      } catch (err) {
+        // Only reject immediately on real server auth failure (401/403/400)
+        if (err?.status && err.status >= 400 && err.status < 500) {
+          throw err;
+        }
+        // Otherwise fall through to offline credential verification
+      }
     }
 
-    apiClient.setTokens(res.tokens.access_token, res.tokens.refresh_token, rememberMe);
-    writeCachedUser(res.user);
-    setUser(res.user);
-    setIsAuthenticated(true);
-    return res.user;
+    // Offline Login: verify against locally cached credential hash
+    const vault = readOfflineVault();
+    const record = vault[normEmail];
+    if (record) {
+      const digest = await hashCredential(normEmail, password);
+      if (digest !== record.hash) {
+        throw new Error('Incorrect password for offline login.');
+      }
+      if (record.access_token) {
+        apiClient.setTokens(record.access_token, record.refresh_token, rememberMe);
+      }
+      writeCachedUser(record.user);
+      setUser(record.user);
+      setIsAuthenticated(true);
+      return record.user;
+    }
+
+    throw new Error('First-time login requires internet once. After signing in once, you can log in offline anytime.');
   };
 
   const loginWithGoogle = async ({ idToken = null, accessToken = null, rememberMe = true }) => {

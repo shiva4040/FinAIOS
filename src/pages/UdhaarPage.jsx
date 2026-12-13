@@ -116,16 +116,43 @@ export const UdhaarPage = () => {
       return;
     }
     setSubmitting(true);
+    const payload = {
+      customer_name: form.customer_name.trim(),
+      customer_phone: form.customer_phone.trim(),
+      customer_email: form.customer_email.trim() || null,
+      due_date: form.due_date || null,
+      paid_amount: Number(form.paid_amount) || 0,
+      notes: form.notes.trim() || null,
+      items: validItems,
+    };
+    const saveUdhaarOffline = () => {
+      enqueueOfflineAction('udhaar', payload);
+      const total = validItems.reduce((acc, it) => acc + it.qty * it.rate * (1 + it.tax_percent / 100), 0);
+      const paid = Math.min(total, Number(payload.paid_amount) || 0);
+      const localEntry = {
+        id: `offline-${Date.now()}`,
+        ...payload,
+        items: validItems.map((it) => ({ ...it, line_total: it.qty * it.rate * (1 + it.tax_percent / 100) })),
+        total_amount: total,
+        paid_amount: paid,
+        remaining_amount: Math.max(0, total - paid),
+        status: total - paid <= 0 ? 'paid' : 'pending',
+      };
+      const nextEntries = [localEntry, ...entries];
+      setEntries(nextEntries);
+      try {
+        localStorage.setItem(UDHAAR_CACHE_KEY, JSON.stringify({ entries: nextEntries, summary }));
+      } catch {}
+      showToast({ title: 'Saved Offline', message: 'Udhaar saved locally and will auto-upload when online.', type: 'info' });
+      setCreateOpen(false);
+    };
+
     try {
-      await udhaarApi.createUdhaar({
-        customer_name: form.customer_name.trim(),
-        customer_phone: form.customer_phone.trim(),
-        customer_email: form.customer_email.trim() || null,
-        due_date: form.due_date || null,
-        paid_amount: Number(form.paid_amount) || 0,
-        notes: form.notes.trim() || null,
-        items: validItems,
-      });
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        saveUdhaarOffline();
+        return;
+      }
+      await udhaarApi.createUdhaar(payload);
       showToast({ title: 'Udhaar Added', message: 'Customer credit entry saved with itemized rates & tax.', type: 'success' });
       setCreateOpen(false);
       setForm({
@@ -139,7 +166,11 @@ export const UdhaarPage = () => {
       });
       await loadData();
     } catch (err) {
-      showToast({ title: 'Failed', message: err?.message || 'Could not save Udhaar entry.', type: 'error' });
+      if (!err?.status || err.status >= 500) {
+        saveUdhaarOffline();
+      } else {
+        showToast({ title: 'Failed', message: err?.message || 'Could not save Udhaar entry.', type: 'error' });
+      }
     } finally {
       setSubmitting(false);
     }
