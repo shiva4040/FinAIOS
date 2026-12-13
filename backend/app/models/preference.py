@@ -21,7 +21,7 @@ class UserPreference(Base):
     currency: Mapped[str] = mapped_column(String(3), default="INR", nullable=False)
     date_format: Mapped[str] = mapped_column(String(20), default="YYYY-MM-DD", nullable=False)
     language: Mapped[str] = mapped_column(String(10), default="en", nullable=False)
-    theme: Mapped[str] = mapped_column(String(10), default="dark", nullable=False)
+    theme: Mapped[str] = mapped_column(String(10), default="light", nullable=False)
     notification_preferences: Mapped[str] = mapped_column(Text, default='{"email": true, "push": true, "invoice_reminders": true}', nullable=False)
     ai_provider: Mapped[str] = mapped_column(String(20), default="auto", nullable=False)
     ai_model: Mapped[str | None] = mapped_column(String(100), nullable=True)

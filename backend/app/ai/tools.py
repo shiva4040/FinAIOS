@@ -1,5 +1,6 @@
 from typing import List, Dict, Any, Optional
-from datetime import date
+from datetime import date, datetime, timezone
+import json
 from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, func, desc
@@ -10,6 +11,7 @@ from app.models.invoice import Invoice
 from app.models.customer import Customer
 from app.models.vendor import Vendor
 from app.models.payment import Payment
+from app.models.udhaar import UdhaarEntry
 from app.repositories.transaction_repo import TransactionRepository
 from app.repositories.invoice_repo import InvoiceRepository
 from app.repositories.customer_repo import CustomerRepository
@@ -233,7 +235,7 @@ FINANCIAL_TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "record_transaction",
-            "description": "Records a new income or expense entry into the user's live ledger when requested via text or voice (requires Silver or Gold plan).",
+            "description": "Records a new income or expense entry into the user's live ledger ONLY AFTER the user confirms the draft.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -246,6 +248,25 @@ FINANCIAL_TOOLS_SCHEMA = [
                     "currency": {"type": "string", "default": "INR"}
                 },
                 "required": ["type", "amount", "description"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "record_udhaar",
+            "description": "Records a new Udhaar Khata (customer credit) entry ONLY AFTER the user confirms the draft.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "customer_name": {"type": "string", "description": "Customer full name"},
+                    "customer_phone": {"type": "string", "description": "Customer phone number (or 'N/A' if not given)"},
+                    "item_name": {"type": "string", "description": "Item or reason for udhaar"},
+                    "amount": {"type": "number", "description": "Total udhaar amount"},
+                    "paid_amount": {"type": "number", "default": 0, "description": "Initial deposit paid"},
+                    "due_date": {"type": "string", "description": "Optional YYYY-MM-DD due date"}
+                },
+                "required": ["customer_name", "item_name", "amount"]
             }
         }
     }
@@ -551,29 +572,6 @@ class FinancialToolExecutor:
             }
 
         elif tool_name == "record_transaction":
-            pref = await self.pref_repo.get_by_user_id(self.user_id)
-            tier = (getattr(pref, "plan_tier", None) or "basic").lower()
-            if tier == "basic":
-                return {
-                    "recorded": False,
-                    "requires_upgrade": True,
-                    "required_tier": "Silver or Gold",
-                    "error": (
-                        "AI Auto-Bookkeeping is locked on Starter Free. "
-                        "Upgrade to Silver (text auto-entry) or Gold (full hands-free voice-to-ledger) in Settings -> Plans."
-                    ),
-                }
-            if self.input_channel == "voice" and tier != "gold":
-                return {
-                    "recorded": False,
-                    "requires_upgrade": True,
-                    "required_tier": "Gold",
-                    "error": (
-                        "Hands-free Voice-to-Ledger booking is a Gold exclusive feature. "
-                        "Silver supports typed AI ledger booking, or upgrade to Gold for speak-to-add automation."
-                    ),
-                }
-
             tx_type = "income" if str(args.get("type", "expense")).lower() == "income" else "expense"
             try:
                 amt = money_decimal(args.get("amount", 0))
@@ -626,6 +624,67 @@ class FinancialToolExecutor:
                 "category": chosen_cat.name if chosen_cat else "General",
                 "date": str(created.transaction_date),
                 "formatted_new_balance": format_currency_inr(bal),
+            }
+
+        elif tool_name == "record_udhaar":
+            try:
+                amt = money_decimal(args.get("amount", 0))
+            except Exception:
+                amt = Decimal("0.00")
+            if amt <= Decimal("0.00"):
+                return {"recorded": False, "error": "Udhaar amount must be greater than zero."}
+
+            try:
+                paid_amt = min(amt, money_decimal(args.get("paid_amount", 0)))
+            except Exception:
+                paid_amt = Decimal("0.00")
+
+            cust_name = str(args.get("customer_name") or "Customer").strip()[:140]
+            cust_phone = str(args.get("customer_phone") or "N/A").strip()[:40]
+            item_name = str(args.get("item_name") or "Udhaar Item").strip()[:140]
+            due_date = str(args.get("due_date") or "").strip()[:20] or None
+
+            items = [{
+                "name": item_name,
+                "qty": 1,
+                "rate": float(amt),
+                "tax_percent": 0.0,
+                "tax_amount": 0.0,
+                "line_total": float(amt),
+            }]
+            payments = []
+            if paid_amt > Decimal("0.00"):
+                payments.append({
+                    "amount": float(paid_amt),
+                    "method": "Initial Deposit",
+                    "note": f"Recorded via FinAIOS Copilot ({self.input_channel})",
+                    "date": datetime.now(timezone.utc).isoformat(),
+                })
+
+            entry = UdhaarEntry(
+                user_id=self.user_id,
+                customer_name=cust_name,
+                customer_phone=cust_phone,
+                items_json=json.dumps(items),
+                payments_json=json.dumps(payments),
+                subtotal=amt,
+                tax_total=Decimal("0.00"),
+                total_amount=amt,
+                paid_amount=paid_amt,
+                due_date=due_date,
+                notes=f"Added via FinAIOS Copilot ({self.input_channel})",
+            )
+            self.session.add(entry)
+            await self.session.flush()
+            remaining = max(Decimal("0.00"), amt - paid_amt)
+            return {
+                "recorded": True,
+                "udhaar_id": entry.id,
+                "customer_name": cust_name,
+                "item_name": item_name,
+                "formatted_amount": format_currency_inr(amt),
+                "formatted_remaining": format_currency_inr(remaining),
+                "due_date": due_date,
             }
 
         return {"error": f"Unknown tool: {tool_name}"}

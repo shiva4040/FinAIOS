@@ -351,7 +351,7 @@ class FinancialAssistant:
         elif not is_in_finai_domain(message, has_prior_context=len(past_messages) > 1):
             assistant_reply = OFF_TOPIC_REFUSAL_TEXT
         elif self.trial_exhausted:
-            assistant_reply, tools_called = await self._run_deterministic_flow(message, currency)
+            assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
             assistant_reply = (
                 f"{assistant_reply}\n\n---\n"
                 f"**Free Starter Trial Completed (0 / {self.free_tokens_limit:,} tokens remaining).** "
@@ -363,20 +363,22 @@ class FinancialAssistant:
                 assistant_reply, tools_called, tokens_spent = await self._run_openai_flow(past_messages, currency)
                 assistant_reply = (assistant_reply or "").strip()
                 if not assistant_reply:
-                    assistant_reply, det_tools = await self._run_deterministic_flow(message, currency)
+                    assistant_reply, det_tools = await self._run_deterministic_flow(message, currency, past_messages)
                     tools_called = tools_called or det_tools
                 provider_used = self.active_provider
-                if self.key_source == "environment" and tokens_spent > 0:
-                    pref.ai_free_tokens_used = self.free_tokens_used + tokens_spent
+                # Voice uses higher token weight than text chat + tracks weekly voice quota
+                effective_tokens = max(tokens_spent * 2, 120) if self.input_channel == "voice" else max(tokens_spent, 10)
+                if self.key_source == "environment" and effective_tokens > 0:
+                    pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
                     await self.session.flush()
                     self.free_tokens_used = int(pref.ai_free_tokens_used)
                     self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
                     self.trial_exhausted = self.free_tokens_remaining <= 0
             except Exception as e:
                 logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
-                assistant_reply, tools_called = await self._run_deterministic_flow(message, currency)
+                assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
         else:
-            assistant_reply, tools_called = await self._run_deterministic_flow(message, currency)
+            assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
 
         # 4. Save assistant message
         await self.repo.add_message(conv.id, "assistant", assistant_reply)
@@ -399,7 +401,18 @@ class FinancialAssistant:
         )
 
     async def _run_openai_flow(self, messages_history: list, currency: str) -> tuple[str, list, int]:
-        msgs: list[Any] = [{"role": "system", "content": SYSTEM_FINANCIAL_ASSISTANT_PROMPT}]
+        from datetime import date as _date
+        today_str = _date.today().isoformat()
+        sys_prompt = (
+            f"{SYSTEM_FINANCIAL_ASSISTANT_PROMPT}\n\n"
+            f"Today's date is {today_str}. "
+            "Be warm, friendly, and conversational (understand English, Hindi, and Hinglish naturally, including 'kal'/yesterday, 'parso'/2 days ago, 'aaj'/today). "
+            "IMPORTANT: Whenever the user asks to add/record an Expense, Income, or Udhaar entry, FIRST summarize the exact details "
+            "(Type, Amount, Description/Customer, Date) and warmly ask for confirmation ('Kya main ise add kar doon? Yes ya Haan bolein.') "
+            "BEFORE calling `record_transaction` or `record_udhaar`. Only execute the write tool after the user confirms ('yes', 'haan', 'ok', 'confirm', 'save', 'kar do'). "
+            "If an essential detail like amount is missing, warmly ask for it."
+        )
+        msgs: list[Any] = [{"role": "system", "content": sys_prompt}]
         for m in messages_history:
             msgs.append({"role": m.role, "content": m.content})
 
@@ -474,7 +487,7 @@ class FinancialAssistant:
             tokens_spent = max(1, (char_sum + len(final_text)) // 4)
         return final_text, tools_called, tokens_spent
 
-    async def _run_deterministic_flow(self, user_query: str, currency: str) -> tuple[str, list]:
+    async def _run_deterministic_flow(self, user_query: str, currency: str, past_messages: list = None) -> tuple[str, list]:
         """
         Deterministic, typo-tolerant fallback analyzer that handles introductions, greetings,
         and natural language intents using real database calculations when offline or exhausted.
@@ -508,55 +521,134 @@ class FinancialAssistant:
             )
             return reply, tools_called
 
-        # 0C. Natural-Language Ledger Booking (Silver Text / Gold Voice + Text)
+        # 0C. Conversational Confirmation & Natural-Language Ledger / Udhaar Booking
         import re as _re
+        from datetime import date as _date, timedelta as _td
+
+        confirm_words = {"yes", "yeah", "yep", "ok", "okay", "confirm", "save", "haan", "ha", "han", "kar do", "kardo", "add kar do", "thik hai", "theek hai", "sahi hai"}
+        cancel_words = {"no", "nahi", "cancel", "mat karo", "mat", "rehne do"}
+
+        # Check if previous assistant message proposed a <!--DRAFT:{...}-->
+        last_draft = None
+        if past_messages:
+            for prev_m in reversed(past_messages):
+                if getattr(prev_m, "role", "") == "assistant":
+                    m_draft = _re.search(r"<!--DRAFT:(\{.*?\})-->", getattr(prev_m, "content", "") or "")
+                    if m_draft:
+                        try:
+                            last_draft = json.loads(m_draft.group(1))
+                        except Exception:
+                            last_draft = None
+                    break
+
+        if last_draft and (q.strip() in confirm_words or any(w in q for w in ("haan", "yes", "confirm", "kar do", "kardo", "save"))):
+            tool_name = last_draft.get("tool", "record_transaction")
+            tool_args = last_draft.get("args", {})
+            res = await self.executor.execute_tool(tool_name, tool_args)
+            tools_called.append({"tool": tool_name, "result": res})
+            if res.get("recorded"):
+                if tool_name == "record_udhaar":
+                    reply = (
+                        f"Ji bilkul! Maine **{res['customer_name']}** ke naam **{res['formatted_amount']}** ka Udhaar "
+                        f"(*{res['item_name']}*) save kar diya hai."
+                    )
+                else:
+                    reply = (
+                        f"Ji bilkul! Maine **{res['formatted_amount']}** ka **{res['type'].capitalize()}** "
+                        f"(*{res['description']}*, {res['date']}) add kar diya hai.\n\n"
+                        f"Aapka naya net balance **{res['formatted_new_balance']}** hai."
+                    )
+            else:
+                reply = res.get("error") or "Maaf kijiye, abhi entry save nahi ho paayi. Kripya dobara koshish karein."
+            return reply, tools_called
+
+        if last_draft and q.strip() in cancel_words:
+            return "Theek hai, maine yeh entry cancel kar di hai. Jab chahein nayi entry bol sakte hain!", tools_called
+
         amt_match = _re.search(r"(?:₹|\$|rs\.?|inr|usd)?\s*(\d[\d,]*(?:\.\d{1,2})?)", q)
         has_write_intent = any(
             kw in q
             for kw in (
-                "add ", "record ", "log ", "spent ", "spend ", "paid ", "bought ",
-                "earned ", "received ", "income ", "kharch", "kharcha", "mila", "mile", "dala", "kamai",
+                "add", "record", "log", "spent", "spend", "paid", "bought", "le gaya", "liya", "diya",
+                "kharida", "earned", "received", "income", "kharch", "kharcha", "mila", "mile", "dala",
+                "kamai", "udhaar", "udhar", "baaki", "baki",
             )
         )
         is_question_query = any(w in q for w in ("how much", "total", "what is", "show", "kitna", "kitne", "?"))
-        if amt_match and has_write_intent and not is_question_query:
+        if has_write_intent and not is_question_query:
+            if not amt_match:
+                return (
+                    "Main yeh entry add karne ke liye taiyaar hoon, bas **amount (राशि)** batayein — jaise *'20 rupaye'* ya *'₹500'*.",
+                    tools_called,
+                )
             raw_num = amt_match.group(1).replace(",", "")
             try:
                 parsed_amt = float(raw_num)
             except ValueError:
                 parsed_amt = 0.0
             if parsed_amt > 0:
+                tx_date = _date.today()
+                if any(w in q for w in ("parso", "day before yesterday")):
+                    tx_date = tx_date - _td(days=2)
+                elif any(w in q for w in ("kal", "yesterday")):
+                    tx_date = tx_date - _td(days=1)
+
+                is_udhaar = any(kw in q for kw in ("udhaar", "udhar", "baaki", "baki", "credit khata"))
                 is_income_entry = any(
                     kw in q
                     for kw in ("income", "earn", "earned", "salary", "received", "client", "retainer", "mila", "mile", "kamai", "revenue")
                 )
-                tx_type = "income" if is_income_entry else "expense"
                 clean_desc = _re.sub(
-                    r"\b(please|add|record|log|today|aaj|maine|i|spent|paid|bought|earned|received|an|a|the|for|on|of|rupees|rs|inr|usd)\b",
+                    r"\b(please|add|record|log|today|aaj|kal|parso|yesterday|raat|ko|ne|ka|ki|ke|mein|me|maine|i|spent|paid|bought|earned|received|le|gaya|tha|liya|diya|kar|do|kardo|an|a|the|for|on|of|rupees|rupaye|rs|inr|usd|udhaar|udhar)\b",
                     " ",
                     q,
                 )
-                clean_desc = _re.sub(r"[₹$,]", " ", clean_desc)
-                clean_desc = _re.sub(r"\s+", " ", clean_desc).strip() or f"Copilot {tx_type.capitalize()}"
-                res = await self.executor.execute_tool(
-                    "record_transaction",
-                    {
-                        "type": tx_type,
-                        "amount": parsed_amt,
-                        "description": clean_desc[:120].title(),
-                        "category_name": clean_desc,
-                        "currency": currency,
-                    },
-                )
-                tools_called.append({"tool": "record_transaction", "result": res})
-                if res.get("recorded"):
+                clean_desc = _re.sub(r"[₹$,\d]", " ", clean_desc)
+                clean_desc = _re.sub(r"\s+", " ", clean_desc).strip()
+
+                if is_udhaar:
+                    cust_name = (clean_desc.split()[0].title() if clean_desc else "Customer")
+                    item_name = clean_desc.title() or "Udhaar Item"
+                    draft_payload = {
+                        "tool": "record_udhaar",
+                        "args": {
+                            "customer_name": cust_name,
+                            "customer_phone": "N/A",
+                            "item_name": item_name[:120],
+                            "amount": parsed_amt,
+                            "paid_amount": 0,
+                        },
+                    }
                     reply = (
-                        f"Added **{res['type'].capitalize()}** of **{res['formatted_amount']}** "
-                        f"under **{res['category']}** (*{res['description']}*, {res['date']}).\n\n"
-                        f"Your updated net balance is **{res['formatted_new_balance']}**."
+                        f"Main aapke liye **Udhaar Khata** mein yeh entry add karne ja raha hoon:\n"
+                        f"- **Customer:** {cust_name}\n"
+                        f"- **Item:** {item_name}\n"
+                        f"- **Amount:** ₹{parsed_amt:,.2f}\n\n"
+                        f"Kya yeh sab sahi hai? **Haan / Yes** bolein ya **Confirm** dabayein."
+                        f"<!--DRAFT:{json.dumps(draft_payload)}-->"
                     )
                 else:
-                    reply = res.get("error") or "Unable to record transaction right now."
+                    tx_type = "income" if is_income_entry else "expense"
+                    desc_final = (clean_desc[:120].title() if clean_desc else f"Copilot {tx_type.capitalize()}")
+                    draft_payload = {
+                        "tool": "record_transaction",
+                        "args": {
+                            "type": tx_type,
+                            "amount": parsed_amt,
+                            "description": desc_final,
+                            "category_name": desc_final,
+                            "transaction_date": tx_date.isoformat(),
+                            "currency": currency,
+                        },
+                    }
+                    reply = (
+                        f"Main aapke liye **{tx_type.capitalize()}** add karne ja raha hoon:\n"
+                        f"- **Description:** {desc_final}\n"
+                        f"- **Amount:** ₹{parsed_amt:,.2f}\n"
+                        f"- **Date:** {tx_date.isoformat()}\n\n"
+                        f"Kya main ise save kar doon? **Haan / Yes** bolein ya **Confirm** dabayein."
+                        f"<!--DRAFT:{json.dumps(draft_payload)}-->"
+                    )
                 return reply, tools_called
 
         # 1. Transactions List (e.g. "Show my five latest transactions")

@@ -49,6 +49,11 @@ export const ThemeProvider = ({ children }) => {
 
   const [theme, setTheme] = useState(() => {
     try {
+      if (!sessionStorage.getItem('finaios_session_started')) {
+        sessionStorage.setItem('finaios_session_started', '1');
+        localStorage.setItem('finai_theme', 'light');
+        return 'light';
+      }
       const stored = localStorage.getItem('finai_theme');
       if (stored === 'light' || stored === 'dark' || stored === 'system') {
         return stored;

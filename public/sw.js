@@ -38,25 +38,27 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // Navigation requests: fast 2s network race so slow connections still open cached shell immediately
+  // Navigation requests: instant cache-first when shell is cached (0ms offline first-page load) + background refresh
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_VERSION).then(async (cache) => {
         const cached =
           (await cache.match('/index.html')) || (await cache.match(request));
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 2000);
-        try {
-          const net = await fetch(request, { signal: controller.signal });
-          clearTimeout(timer);
-          if (net && net.ok) {
-            cache.put('/index.html', net.clone()).catch(() => {});
-          }
-          return net;
-        } catch {
-          clearTimeout(timer);
-          return cached || new Response('Offline', { status: 503 });
+        const netPromise = fetch(request)
+          .then((net) => {
+            if (net && net.ok) {
+              cache.put('/index.html', net.clone()).catch(() => {});
+            }
+            return net;
+          })
+          .catch(() => null);
+
+        if (cached) {
+          event.waitUntil(netPromise);
+          return cached;
         }
+        const net = await netPromise;
+        return net || new Response('Offline', { status: 503 });
       })
     );
     return;

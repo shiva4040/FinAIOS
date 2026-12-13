@@ -21,14 +21,15 @@
           if (window.location.search.indexOf('desktop=1') !== -1) {
             sessionStorage.setItem('finaios_desktop', '1');
           }
+          if (!sessionStorage.getItem('finaios_session_started')) {
+            sessionStorage.setItem('finaios_session_started', '1');
+            localStorage.setItem('finai_theme', 'light');
+          }
           var storedTheme = localStorage.getItem('finai_theme') || 'light';
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var useNight = storedTheme === 'night';
-          var useDark = useNight || storedTheme === 'dark' || (storedTheme === 'system' && prefersDark);
+          var useDark = storedTheme === 'dark' || (storedTheme === 'system' && prefersDark);
           document.documentElement.classList.remove('light', 'dark', 'night');
-          if (useNight) {
-            document.documentElement.classList.add('dark', 'night');
-          } else if (useDark) {
+          if (useDark) {
             document.documentElement.classList.add('dark');
           } else {
             document.documentElement.classList.add('light');

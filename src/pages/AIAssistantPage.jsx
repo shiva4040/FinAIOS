@@ -102,6 +102,7 @@ export const AIAssistantPage = () => {
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const mediaStreamRef = useRef(null);
+  const skipVoiceAutoSendRef = useRef(false);
 
   // Load conversations on mount cleanly WITHOUT snapping back when New Chat resets activeConvId to null
   const loadConversations = useCallback(async () => {
@@ -192,9 +193,15 @@ export const AIAssistantPage = () => {
   }, [location.state]);
 
   // Send message
-  const handleSendMessage = async (textToSend) => {
+  const handleSendMessage = async (textToSend, { fromVoice = false } = {}) => {
     const text = (textToSend || inputMessage).trim();
     if (!text || isSubmitting) return;
+
+    // Auto-stop active microphone / speech recognition when user clicks Send
+    if (isRecording || recognitionRef.current || (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive')) {
+      skipVoiceAutoSendRef.current = true;
+      stopVoiceCapture();
+    }
 
     setErrorState(null);
     setInputMessage('');
@@ -233,12 +240,20 @@ export const AIAssistantPage = () => {
         setActiveConvId(response.conversation_id);
       }
 
-      if (response.tools_called?.some((tc) => tc.tool === 'record_transaction' && tc.result?.recorded)) {
+      if (
+        response.tools_called?.some(
+          (tc) => (tc.tool === 'record_transaction' || tc.tool === 'record_udhaar') && tc.result?.recorded
+        )
+      ) {
         Promise.allSettled([
           fetchTransactions?.(),
           fetchFinancialSummary?.(),
           fetchNotifications?.(),
         ]);
+      }
+
+      if (fromVoice && response.message) {
+        handleSpeakMessage(assistantMsg.id, response.message);
       }
 
       if (typeof response.free_tokens_remaining === 'number') {
@@ -393,11 +408,21 @@ export const AIAssistantPage = () => {
     }
     window.speechSynthesis.cancel();
     const cleanText = String(content || '')
+      .replace(/<!--DRAFT:\{.*?\}-->/g, '')
       .replace(/[*_`#>-]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.rate = 1.02;
+    const voices = window.speechSynthesis.getVoices?.() || [];
+    const hasDevanagari = /[\u0900-\u097F]/.test(cleanText);
+    const preferredVoice = voices.find((v) =>
+      hasDevanagari
+        ? /hi-IN|Hindi|Swara|Heera|Lekha/i.test(`${v.lang} ${v.name}`)
+        : /Swara|Heera|Samantha|Google|Natural|Aria|Jenny/i.test(v.name)
+    );
+    if (preferredVoice) utterance.voice = preferredVoice;
+    utterance.rate = 0.96;
+    utterance.pitch = 1.03;
     utterance.onend = () => setSpeakingMsgId(null);
     utterance.onerror = () => setSpeakingMsgId(null);
     setSpeakingMsgId(msgId);
@@ -454,6 +479,12 @@ export const AIAssistantPage = () => {
         stream.getTracks().forEach((t) => t.stop());
         mediaStreamRef.current = null;
         setIsRecording(false);
+        if (skipVoiceAutoSendRef.current) {
+          skipVoiceAutoSendRef.current = false;
+          audioChunksRef.current = [];
+          setVoiceStatus('');
+          return;
+        }
         const chunks = audioChunksRef.current;
         if (!chunks.length) {
           setVoiceStatus('');
@@ -612,9 +643,13 @@ export const AIAssistantPage = () => {
         stopVoiceTimer();
         setIsRecording(false);
         setVoiceStatus('');
+        if (skipVoiceAutoSendRef.current) {
+          skipVoiceAutoSendRef.current = false;
+          return;
+        }
         const spoken = (finalTranscript || latestTranscript).trim();
         if (spoken) {
-          handleSendMessage(spoken);
+          handleSendMessage(spoken, { fromVoice: true });
         } else {
           await startAudioRecorderFallback();
         }
@@ -1107,7 +1142,29 @@ export const AIAssistantPage = () => {
                       {isUser ? (
                         <p className="text-sm whitespace-pre-wrap leading-relaxed">{msg.content}</p>
                       ) : (
-                        <MarkdownRenderer content={msg.content} />
+                        <>
+                          <MarkdownRenderer content={String(msg.content || '').replace(/<!--DRAFT:\{.*?\}-->/g, '').trim()} />
+                          {String(msg.content || '').includes('<!--DRAFT:') && index === messages.length - 1 && (
+                            <div className="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-slate-200/70 dark:border-white/10">
+                              <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => handleSendMessage('Yes, confirm and save')}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                              >
+                                Confirm &amp; Save (हाँ)
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSubmitting}
+                                onClick={() => handleSendMessage('No, cancel')}
+                                className="px-3 py-1.5 rounded-xl bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
 
                       {/* Copy & Meta Footer */}
