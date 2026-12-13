@@ -525,8 +525,15 @@ class FinancialAssistant:
         import re as _re
         from datetime import date as _date, timedelta as _td
 
-        confirm_words = {"yes", "yeah", "yep", "ok", "okay", "confirm", "save", "haan", "ha", "han", "kar do", "kardo", "add kar do", "thik hai", "theek hai", "sahi hai"}
-        cancel_words = {"no", "nahi", "cancel", "mat karo", "mat", "rehne do"}
+        # Normalize Devanagari numerals (०-९) to ASCII digits so voice transcripts always parse
+        q_norm = q.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
+
+        confirm_words = {
+            "yes", "yeah", "yep", "ok", "okay", "confirm", "save", "haan", "ha", "han",
+            "kar do", "kardo", "add kar do", "thik hai", "theek hai", "sahi hai",
+            "हाँ", "हां", "जी", "जी हाँ", "ठीक है", "कर दो", "सेव करो", "सेव कर दो", "जोड़ दो", "सही है",
+        }
+        cancel_words = {"no", "nahi", "cancel", "mat karo", "mat", "rehne do", "नहीं", "मत करो", "रद्द"}
 
         # Check if previous assistant message proposed a <!--DRAFT:{...}-->
         last_draft = None
@@ -541,7 +548,7 @@ class FinancialAssistant:
                             last_draft = None
                     break
 
-        if last_draft and (q.strip() in confirm_words or any(w in q for w in ("haan", "yes", "confirm", "kar do", "kardo", "save"))):
+        if last_draft and (q_norm.strip() in confirm_words or any(w in q_norm for w in ("haan", "yes", "confirm", "kar do", "kardo", "save", "हाँ", "हां", "कर दो", "जोड़ दो", "सेव"))):
             tool_name = last_draft.get("tool", "record_transaction")
             tool_args = last_draft.get("args", {})
             res = await self.executor.execute_tool(tool_name, tool_args)
@@ -562,19 +569,20 @@ class FinancialAssistant:
                 reply = res.get("error") or "Maaf kijiye, abhi entry save nahi ho paayi. Kripya dobara koshish karein."
             return reply, tools_called
 
-        if last_draft and q.strip() in cancel_words:
+        if last_draft and q_norm.strip() in cancel_words:
             return "Theek hai, maine yeh entry cancel kar di hai. Jab chahein nayi entry bol sakte hain!", tools_called
 
-        amt_match = _re.search(r"(?:₹|\$|rs\.?|inr|usd)?\s*(\d[\d,]*(?:\.\d{1,2})?)", q)
+        amt_match = _re.search(r"(?:₹|\$|rs\.?|inr|usd)?\s*(\d[\d,]*(?:\.\d{1,2})?)", q_norm)
         has_write_intent = any(
-            kw in q
+            kw in q_norm
             for kw in (
                 "add", "record", "log", "spent", "spend", "paid", "bought", "le gaya", "liya", "diya",
                 "kharida", "earned", "received", "income", "kharch", "kharcha", "mila", "mile", "dala",
                 "kamai", "udhaar", "udhar", "baaki", "baki",
+                "जोड़", "जोड", "डाल", "खर्च", "खर्चा", "उधार", "बाकी", "लिया", "दिया", "ले गया", "खरीदा", "मिला", "कमाई", "आय",
             )
         )
-        is_question_query = any(w in q for w in ("how much", "total", "what is", "show", "kitna", "kitne", "?"))
+        is_question_query = any(w in q_norm for w in ("how much", "total", "what is", "show", "kitna", "kitne", "कितना", "कितने", "?"))
         if has_write_intent and not is_question_query:
             if not amt_match:
                 return (
@@ -588,21 +596,23 @@ class FinancialAssistant:
                 parsed_amt = 0.0
             if parsed_amt > 0:
                 tx_date = _date.today()
-                if any(w in q for w in ("parso", "day before yesterday")):
+                if any(w in q_norm for w in ("parso", "day before yesterday", "परसों")):
                     tx_date = tx_date - _td(days=2)
-                elif any(w in q for w in ("kal", "yesterday")):
+                elif any(w in q_norm for w in ("kal", "yesterday", "कल")):
                     tx_date = tx_date - _td(days=1)
 
-                is_udhaar = any(kw in q for kw in ("udhaar", "udhar", "baaki", "baki", "credit khata"))
+                is_udhaar = any(kw in q_norm for kw in ("udhaar", "udhar", "baaki", "baki", "credit khata", "उधार", "बाकी"))
                 is_income_entry = any(
-                    kw in q
-                    for kw in ("income", "earn", "earned", "salary", "received", "client", "retainer", "mila", "mile", "kamai", "revenue")
+                    kw in q_norm
+                    for kw in ("income", "earn", "earned", "salary", "received", "client", "retainer", "mila", "mile", "kamai", "revenue", "आय", "मिला", "कमाई")
                 )
                 clean_desc = _re.sub(
                     r"\b(please|add|record|log|today|aaj|kal|parso|yesterday|raat|ko|ne|ka|ki|ke|mein|me|maine|i|spent|paid|bought|earned|received|le|gaya|tha|liya|diya|kar|do|kardo|an|a|the|for|on|of|rupees|rupaye|rs|inr|usd|udhaar|udhar)\b",
                     " ",
-                    q,
+                    q_norm,
                 )
+                for hi_stop in ("जोड़ दो", "जोड़", "कर दो", "रुपये", "रुपए", "कल", "आज", "परसों", "रात", "को", "ने", "का", "की", "के", "ले गया", "लिया", "दिया", "था", "उधार"):
+                    clean_desc = clean_desc.replace(hi_stop, " ")
                 clean_desc = _re.sub(r"[₹$,\d]", " ", clean_desc)
                 clean_desc = _re.sub(r"\s+", " ", clean_desc).strip()
 

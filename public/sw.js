@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'finaios-shell-v4';
+const CACHE_VERSION = 'finaios-shell-v5';
 const SHELL_URLS = [
   '/',
   '/login',
@@ -38,27 +38,25 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // Navigation requests: instant cache-first when shell is cached (0ms offline first-page load) + background refresh
+  // Navigation requests: network-first (2.5s timeout) so updates never serve stale HTML/missing JS chunks, instant offline fallback
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_VERSION).then(async (cache) => {
         const cached =
           (await cache.match('/index.html')) || (await cache.match(request));
-        const netPromise = fetch(request)
-          .then((net) => {
-            if (net && net.ok) {
-              cache.put('/index.html', net.clone()).catch(() => {});
-            }
-            return net;
-          })
-          .catch(() => null);
-
-        if (cached) {
-          event.waitUntil(netPromise);
-          return cached;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        try {
+          const net = await fetch(request, { signal: controller.signal, cache: 'no-store' });
+          clearTimeout(timer);
+          if (net && net.ok) {
+            cache.put('/index.html', net.clone()).catch(() => {});
+          }
+          return net;
+        } catch {
+          clearTimeout(timer);
+          return cached || new Response('Offline', { status: 503 });
         }
-        const net = await netPromise;
-        return net || new Response('Offline', { status: 503 });
       })
     );
     return;

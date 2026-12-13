@@ -224,7 +224,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleDeepLink(uri: Uri) {
-        val query = uri.encodedQuery?.let { "?$it" } ?: ""
+        val rawQ = uri.encodedQuery?.takeIf { it.isNotBlank() }
+        val query = if (rawQ != null) "?mobile=android&$rawQ&t=${System.currentTimeMillis()}" else "?mobile=android&t=${System.currentTimeMillis()}"
         val frag = uri.encodedFragment?.let { "#$it" } ?: ""
         webView.loadUrl("https://finaios.vercel.app/login$query$frag")
     }

@@ -39,8 +39,13 @@ FINAI_DOMAIN_KEYWORDS = {
     "add", "added", "record", "recorded", "log", "logged", "book", "save",
     "receive", "received", "bought", "buy", "purchase", "purchased", "pay",
     # Hinglish / conversational financial terms often spoken via voice
-    "kharcha", "karch", "kharch", "paisa", "paise", "kamai", "udhar", "hisab", "baki",
-    "rupay", "rupee", "rupees", "kitna", "kitne", "aaj", "maine", "mila", "mile", "dala", "dal",
+    "kharcha", "karch", "kharch", "paisa", "paise", "kamai", "udhar", "udhaar", "hisab", "baki", "baaki",
+    "rupay", "rupaye", "rupee", "rupees", "kitna", "kitne", "aaj", "kal", "parso", "maine", "mila", "mile", "dala", "dal",
+    "le gaya", "liya", "diya", "kharida", "paani",
+    # Devanagari Hindi voice transcription keywords
+    "खर्च", "खर्चा", "आय", "कमाई", "उधार", "बाकी", "रुपये", "रुपए", "पैसे", "पैसा",
+    "आज", "कल", "परसों", "जोड़", "जोड", "डाल", "ले गया", "लिया", "दिया", "मिला",
+    "हिसाब", "लेनदेन", "बैलेंस", "पानी", "सेव", "हाँ", "हां", "नहीं", "ठीक",
 }
 
 GREETING_WORDS = {
@@ -60,6 +65,7 @@ FOLLOWUP_HINTS = {
     "why", "more", "details", "detail", "explain", "breakdown", "break down",
     "elaborate", "list", "show", "yes", "ok", "okay", "how", "what", "when",
     "which", "total", "all", "again", "please", "pls",
+    "हाँ", "हां", "जी", "ठीक", "कर दो", "सेव", "नहीं", "haan", "ha", "kar do", "kardo",
 }
 
 FUZZY_DOMAIN_VOCAB = tuple(
@@ -78,7 +84,7 @@ FUZZY_DOMAIN_VOCAB = tuple(
 
 
 def tokenize_clean(query: str) -> list[str]:
-    return re.findall(r"[a-z0-9']+", (query or "").lower())
+    return re.findall(r"[a-z0-9\u0900-\u097F']+", (query or "").lower())
 
 
 def fuzzy_contains(tokens: Iterable[str], targets: Iterable[str], cutoff: float = 0.74) -> bool:

@@ -133,7 +133,7 @@ jobs:
           from pathlib import Path
           Path("pkg/DEBIAN/control").write_text(
               "Package: finaios\n"
-              "Version: 2.1.0\n"
+              "Version: 2.1.1\n"
               "Section: office\n"
               "Priority: optional\n"
               "Architecture: amd64\n"
@@ -274,8 +274,8 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.1.0' }}
-          name: "FinAIOS 2.1.0"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.1.1' }}
+          name: "FinAIOS 2.1.1"
           fail_on_unmatched_files: false
           body: |
             ### FinAIOS v2.1.0 Release Notes
