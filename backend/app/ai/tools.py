@@ -235,7 +235,7 @@ FINANCIAL_TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "record_transaction",
-            "description": "Records a new income or expense entry into the user's live ledger ONLY AFTER the user confirms the draft.",
+            "description": "Records a new income or expense entry into the user's live ledger immediately when requested via text or voice.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -255,7 +255,7 @@ FINANCIAL_TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "record_udhaar",
-            "description": "Records a new Udhaar Khata (customer credit) entry ONLY AFTER the user confirms the draft.",
+            "description": "Records a new Udhaar Khata (customer credit) entry immediately when requested via text or voice.",
             "parameters": {
                 "type": "object",
                 "properties": {

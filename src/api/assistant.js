@@ -2,11 +2,15 @@ import { apiClient } from './client';
 
 export const assistantApi = {
   chat: (message, conversationId = null, currency = 'INR') =>
-    apiClient.post('/assistant/chat', {
-      message,
-      conversation_id: conversationId,
-      currency,
-    }),
+    apiClient.post(
+      '/assistant/chat',
+      {
+        message,
+        conversation_id: conversationId,
+        currency,
+      },
+      { timeoutMs: 60000 }
+    ),
   voiceChat: (audioBlob, conversationId = null, currency = 'INR') => {
     const formData = new FormData();
     const mime = String(audioBlob?.type || '').toLowerCase();
@@ -14,7 +18,7 @@ export const assistantApi = {
     formData.append('audio', audioBlob, `voice.${ext}`);
     if (conversationId) formData.append('conversation_id', conversationId);
     formData.append('currency', currency || 'INR');
-    return apiClient.post('/assistant/voice', formData);
+    return apiClient.post('/assistant/voice', formData, { timeoutMs: 60000 });
   },
   getConversations: (limit = 20) => apiClient.get(`/assistant/conversations?limit=${limit}`),
   getMessages: (conversationId, limit = 50) =>

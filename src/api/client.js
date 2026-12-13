@@ -129,7 +129,7 @@ class ApiClient {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const timeoutMs = options.timeoutMs || 25000;
+    const timeoutMs = options.timeoutMs || 45000;
     const maxAttempts = options.retries ?? 2;
     let response;
     let lastErr;

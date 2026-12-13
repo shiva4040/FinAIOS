@@ -409,10 +409,10 @@ class FinancialAssistant:
             f"{SYSTEM_FINANCIAL_ASSISTANT_PROMPT}\n\n"
             f"Today's date is {today_str}. "
             "Be warm, friendly, and conversational (understand English, Hindi, and Hinglish naturally, including 'kal'/yesterday, 'parso'/2 days ago, 'aaj'/today). "
-            "IMPORTANT: Whenever the user asks to add/record an Expense, Income, or Udhaar entry, FIRST summarize the exact details "
-            "(Type, Amount, Description/Customer, Date) and warmly ask for confirmation ('Kya main ise add kar doon? Yes ya Haan bolein.') "
-            "BEFORE calling `record_transaction` or `record_udhaar`. Only execute the write tool after the user confirms ('yes', 'haan', 'ok', 'confirm', 'save', 'kar do'). "
-            "If an essential detail like amount is missing, warmly ask for it."
+            "IMPORTANT: Whenever the user asks to add/record an Expense, Income, or Udhaar entry with an amount, "
+            "IMMEDIATELY call `record_transaction` or `record_udhaar` to save it right away without asking for extra confirmation, "
+            "and warmly confirm what was saved (Type, Amount, Description/Customer, Date). "
+            "Only ask a question if the amount itself is missing."
         )
         msgs: list[Any] = [{"role": "system", "content": sys_prompt}]
         for m in messages_history:
@@ -621,30 +621,30 @@ class FinancialAssistant:
                 if is_udhaar:
                     cust_name = (clean_desc.split()[0].title() if clean_desc else "Customer")
                     item_name = clean_desc.title() or "Udhaar Item"
-                    draft_payload = {
-                        "tool": "record_udhaar",
-                        "args": {
+                    res = await self.executor.execute_tool(
+                        "record_udhaar",
+                        {
                             "customer_name": cust_name,
                             "customer_phone": "N/A",
                             "item_name": item_name[:120],
                             "amount": parsed_amt,
                             "paid_amount": 0,
                         },
-                    }
-                    reply = (
-                        f"Main aapke liye **Udhaar Khata** mein yeh entry add karne ja raha hoon:\n"
-                        f"- **Customer:** {cust_name}\n"
-                        f"- **Item:** {item_name}\n"
-                        f"- **Amount:** ₹{parsed_amt:,.2f}\n\n"
-                        f"Kya yeh sab sahi hai? **Haan / Yes** bolein ya **Confirm** dabayein."
-                        f"<!--DRAFT:{json.dumps(draft_payload)}-->"
                     )
+                    tools_called.append({"tool": "record_udhaar", "result": res})
+                    if res.get("recorded"):
+                        reply = (
+                            f"Ji bilkul! Maine **{res['customer_name']}** ke naam **{res['formatted_amount']}** ka Udhaar "
+                            f"(*{res['item_name']}*) turant add kar diya hai."
+                        )
+                    else:
+                        reply = res.get("error") or "Maaf kijiye, abhi Udhaar save nahi ho paaya."
                 else:
                     tx_type = "income" if is_income_entry else "expense"
                     desc_final = (clean_desc[:120].title() if clean_desc else f"Copilot {tx_type.capitalize()}")
-                    draft_payload = {
-                        "tool": "record_transaction",
-                        "args": {
+                    res = await self.executor.execute_tool(
+                        "record_transaction",
+                        {
                             "type": tx_type,
                             "amount": parsed_amt,
                             "description": desc_final,
@@ -652,15 +652,16 @@ class FinancialAssistant:
                             "transaction_date": tx_date.isoformat(),
                             "currency": currency,
                         },
-                    }
-                    reply = (
-                        f"Main aapke liye **{tx_type.capitalize()}** add karne ja raha hoon:\n"
-                        f"- **Description:** {desc_final}\n"
-                        f"- **Amount:** ₹{parsed_amt:,.2f}\n"
-                        f"- **Date:** {tx_date.isoformat()}\n\n"
-                        f"Kya main ise save kar doon? **Haan / Yes** bolein ya **Confirm** dabayein."
-                        f"<!--DRAFT:{json.dumps(draft_payload)}-->"
                     )
+                    tools_called.append({"tool": "record_transaction", "result": res})
+                    if res.get("recorded"):
+                        reply = (
+                            f"Ji bilkul! Maine **{res['formatted_amount']}** ka **{res['type'].capitalize()}** "
+                            f"(*{res['description']}*, {res['date']}) turant add kar diya hai.\n\n"
+                            f"Aapka naya net balance **{res['formatted_new_balance']}** hai."
+                        )
+                    else:
+                        reply = res.get("error") or "Maaf kijiye, abhi entry save nahi ho paayi."
                 return reply, tools_called
 
         # 1. Transactions List (e.g. "Show my five latest transactions")
