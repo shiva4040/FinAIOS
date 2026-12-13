@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { authApi } from '../api/auth';
+import { apiClient } from '../api/client';
 import { Input } from '../components/common/Input';
 import { Button } from '../components/common/Button';
 import { GoogleSignInButton } from '../components/common/GoogleSignInButton';
@@ -28,6 +29,11 @@ export const LoginPage = () => {
   const { login } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+
+  // Pre-warm cloud backend in background so login & OAuth respond faster on slow networks
+  useEffect(() => {
+    apiClient.warmUp?.();
+  }, []);
 
   const validate = () => {
     const errs = {};
@@ -238,7 +244,7 @@ export const LoginPage = () => {
             <GoogleSignInButton rememberMe={rememberMe} label="Continue with Google Account" />
           </form>
 
-          <div className="mt-6 pt-5 border-t border-white/10 text-center space-y-2">
+          <div className="mt-6 pt-5 border-t border-white/10 text-center">
             <p className="text-xs text-slate-400">
               Don&apos;t have a FinAIOS workspace yet?{' '}
               <Link
@@ -246,11 +252,6 @@ export const LoginPage = () => {
                 className="text-indigo-400 hover:text-indigo-300 font-semibold transition-colors"
               >
                 Create Account
-              </Link>
-            </p>
-            <p className="text-[11px] text-slate-500">
-              <Link to="/" className="hover:text-slate-300 transition-colors">
-                ← Project Overview &amp; Software Download
               </Link>
             </p>
           </div>

@@ -9,13 +9,11 @@ import { routeImporters } from './utils/routePrefetch';
 
 // Layout
 import { AppLayout } from './components/layout/AppLayout';
+import { LoginPage } from './pages/LoginPage';
 
 // Route-level lazy code splitting for fast initial load across desktop & mobile
 const LandingPage = lazy(() =>
   import('./pages/LandingPage').then((m) => ({ default: m.LandingPage }))
-);
-const LoginPage = lazy(() =>
-  import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
 );
 const SignupPage = lazy(() =>
   import('./pages/SignupPage').then((m) => ({ default: m.SignupPage }))
@@ -67,8 +65,16 @@ function isDesktopAppEnvironment() {
   }
 }
 
+function isDirectLoginEnvironment() {
+  if (typeof window === 'undefined') return false;
+  if (isDesktopAppEnvironment()) return true;
+  if (import.meta.env.DEV) return true;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1';
+}
+
 export function App() {
-  const isDesktopApp = isDesktopAppEnvironment();
+  const startAtLogin = isDirectLoginEnvironment();
 
   return (
     <ThemeProvider>
@@ -79,10 +85,10 @@ export function App() {
               <ErrorBoundary>
                 <Suspense fallback={<RouteLoader />}>
                   <Routes>
-                  {/* Public Project Info & Download Page (inside Desktop Software, jump straight into app) */}
+                  {/* Open straight to Login inside Desktop App & local npm run dev; public web keeps LandingPage */}
                   <Route
                     path="/"
-                    element={isDesktopApp ? <Navigate to="/login" replace /> : <LandingPage />}
+                    element={startAtLogin ? <Navigate to="/login" replace /> : <LandingPage />}
                   />
                   <Route path="/download" element={<LandingPage />} />
 

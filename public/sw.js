@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'finaios-shell-v2';
+const CACHE_VERSION = 'finaios-shell-v3';
 const SHELL_URLS = [
   '/',
   '/login',
@@ -38,19 +38,23 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // Navigation requests: network-first when online so new deploys show immediately, instant cache fallback when offline
+  // Navigation requests: fast 2s network race so slow connections still open cached shell immediately
   if (request.mode === 'navigate') {
     event.respondWith(
       caches.open(CACHE_VERSION).then(async (cache) => {
+        const cached =
+          (await cache.match('/index.html')) || (await cache.match(request));
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2000);
         try {
-          const net = await fetch(request);
+          const net = await fetch(request, { signal: controller.signal });
+          clearTimeout(timer);
           if (net && net.ok) {
             cache.put('/index.html', net.clone()).catch(() => {});
           }
           return net;
         } catch {
-          const cached =
-            (await cache.match('/index.html')) || (await cache.match(request));
+          clearTimeout(timer);
           return cached || new Response('Offline', { status: 503 });
         }
       })

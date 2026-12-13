@@ -214,18 +214,18 @@ export const AccountStatementPage = () => {
               type="email"
               value={gmailLookup}
               onChange={(e) => setGmailLookup(e.target.value)}
-              placeholder="Gmail ID for statement & 29-day backup..."
+              placeholder="Enter Gmail ID to send statement..."
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
             />
           </div>
           <Button
             variant="secondary"
             size="sm"
-            icon={ShieldCheck}
+            icon={Mail}
             isLoading={emailing}
             onClick={handleEmailBackup}
           >
-            Send 29-Day Backup to Gmail
+            Email Statement
           </Button>
         </div>
       </div>

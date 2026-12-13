@@ -535,6 +535,14 @@ class DesktopBridge:
     def start_google_oauth(self, auth_url: str) -> bool:
         """Open Google OAuth in the user's normal default browser via a local loopback callback."""
         try:
+            prev_server = getattr(self, "_oauth_server", None)
+            if prev_server is not None:
+                try:
+                    prev_server.shutdown()
+                    prev_server.server_close()
+                except Exception:
+                    pass
+                self._oauth_server = None
             tok_file = self._data_dir / "oauth_tokens.json"
             if tok_file.exists():
                 tok_file.unlink()
@@ -543,7 +551,7 @@ class DesktopBridge:
 
         target_url = str(auth_url or "")
         try:
-            from http.server import BaseHTTPRequestHandler, HTTPServer
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
             from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
             data_dir = self._data_dir
@@ -554,6 +562,10 @@ class DesktopBridge:
                     return
 
                 def do_GET(self):
+                    if self.path.startswith("/favicon.ico"):
+                        self.send_response(204)
+                        self.end_headers()
+                        return
                     html = (
                         "<!doctype html><html><head><meta charset='utf-8'/>"
                         "<title>FinAIOS — Signed in</title>"
@@ -569,11 +581,13 @@ class DesktopBridge:
                         "var payload={access_token:h.get('google_access_token')||q.get('google_access_token'),"
                         "refresh_token:h.get('google_refresh_token')||q.get('google_refresh_token'),"
                         "error:h.get('google_error')||q.get('google_error')};"
-                        "fetch('/oauth-save',{method:'POST',headers:{'Content-Type':'application/json'},"
-                        "body:JSON.stringify(payload)}).then(function(){"
+                        "var body=JSON.stringify(payload);"
+                        "fetch('/oauth-save',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},"
+                        "body:body}).catch(function(){if(navigator.sendBeacon){navigator.sendBeacon('/oauth-save',new Blob([body],{type:'application/json'}));}})"
+                        ".finally(function(){"
                         "document.getElementById('t').textContent=payload.error?'Sign-in cancelled':'Signed in with Google!';"
                         "document.getElementById('s').textContent='Returning to FinAIOS... You can close this tab.';"
-                        "setTimeout(function(){window.close();},400);});})();</script></body></html>"
+                        "setTimeout(function(){window.close();},450);});})();</script></body></html>"
                     ).encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -597,9 +611,17 @@ class DesktopBridge:
                     self.end_headers()
                     self.wfile.write(b'{"ok":true}')
                     threading.Thread(target=bridge_ref._bring_to_front, daemon=True).start()
-                    threading.Thread(target=self.server.shutdown, daemon=True).start()
+                    def _delayed_stop(srv):
+                        time.sleep(0.5)
+                        try:
+                            srv.shutdown()
+                            srv.server_close()
+                        except Exception:
+                            pass
+                    threading.Thread(target=_delayed_stop, args=(self.server,), daemon=True).start()
 
-            server = HTTPServer(("127.0.0.1", 0), _OAuthCallbackHandler)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), _OAuthCallbackHandler)
+            self._oauth_server = server
             port = server.server_address[1]
             threading.Thread(target=server.serve_forever, daemon=True).start()
 

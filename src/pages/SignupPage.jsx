@@ -211,7 +211,7 @@ export const SignupPage = () => {
             <GoogleSignInButton rememberMe label="Sign up with Google Account" />
           </form>
 
-          <div className="mt-5 pt-4 border-t border-white/10 text-center space-y-2">
+          <div className="mt-5 pt-4 border-t border-white/10 text-center">
             <p className="text-xs text-slate-400">
               Already have an account?{' '}
               <Link
@@ -219,11 +219,6 @@ export const SignupPage = () => {
                 className="text-indigo-400 hover:text-indigo-300 font-semibold transition-colors"
               >
                 Sign In
-              </Link>
-            </p>
-            <p className="text-[11px] text-slate-500">
-              <Link to="/" className="hover:text-slate-300 transition-colors">
-                ← Project Overview &amp; Software Download
               </Link>
             </p>
           </div>

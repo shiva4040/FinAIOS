@@ -20,6 +20,18 @@ function resolveApiBaseUrl() {
 class ApiClient {
   constructor() {
     this.defaultBaseUrl = DEFAULT_API_BASE_URL;
+    this._warmedAt = 0;
+  }
+
+  /**
+   * Fire-and-forget health ping to wake up Render Free Tier before login/OAuth.
+   */
+  warmUp() {
+    const now = Date.now();
+    if (now - this._warmedAt < 45000) return;
+    this._warmedAt = now;
+    const origin = this.getServerOrigin();
+    fetch(`${origin}/health`, { method: 'GET', mode: 'cors', keepalive: true }).catch(() => {});
   }
 
   get baseUrl() {
@@ -117,26 +129,45 @@ class ApiClient {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const config = {
-      ...options,
-      headers,
-    };
-
+    const timeoutMs = options.timeoutMs || 25000;
+    const maxAttempts = options.retries ?? 2;
     let response;
-    try {
-      response = await fetch(url, config);
-    } catch (networkErr) {
-      // Retry once after 1.5s if Render Free Tier is cold-starting
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+    let lastErr;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
       try {
-        response = await fetch(url, config);
-      } catch {
+        response = await fetch(url, {
+          ...options,
+          headers,
+          signal: options.signal || controller?.signal,
+        });
+        if (timer) clearTimeout(timer);
+        if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+          continue;
+        }
+        break;
+      } catch (networkErr) {
+        if (timer) clearTimeout(timer);
+        lastErr = networkErr;
+        if (attempt < maxAttempts) {
+          await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+          continue;
+        }
         throw new Error(
-          networkErr?.message && networkErr.message !== 'Failed to fetch'
+          networkErr?.name === 'AbortError'
+            ? 'Server took too long to respond on slow network. Please retry.'
+            : networkErr?.message && networkErr.message !== 'Failed to fetch'
             ? networkErr.message
-            : 'Unable to reach FinAIOS cloud server (https://finaios.onrender.com). Please verify Render service & database status.'
+            : 'Unable to reach FinAIOS cloud server (https://finaios.onrender.com). Please check your internet connection and retry.'
         );
       }
+    }
+
+    if (!response) {
+      throw lastErr || new Error('Network request failed');
     }
 
     // Auto token refresh if 401 and refresh token exists

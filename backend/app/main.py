@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from fastapi import FastAPI, status, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
@@ -56,6 +57,9 @@ async def security_headers_middleware(request, call_next):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+
+# GZip compression reduces JSON/AI/ledger payload sizes by ~70-85% on slow networks
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 # CORS Configuration (registered after http middleware so it wraps outermost)
 app.add_middleware(

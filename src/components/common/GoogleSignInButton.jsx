@@ -191,6 +191,7 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
         : `${window.location.origin}/login`;
 
     let activeProviders = providers;
+    let providerFetchFailed = false;
     if (!activeProviders.google_oauth_redirect_enabled && !activeProviders.google_client_id) {
       setLoading(true);
       try {
@@ -204,29 +205,47 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
           setProviders(activeProviders);
         }
       } catch {
-        // ignore transient network check error
+        providerFetchFailed = true;
       } finally {
         setLoading(false);
       }
     }
 
-    if (activeProviders.google_oauth_redirect_enabled) {
+    if (activeProviders.google_oauth_redirect_enabled || providerFetchFailed) {
       const authUrl = `${apiClient.baseUrl}/auth/google/login?redirect_to=${encodeURIComponent(redirectTarget)}`;
       if (isDesktopApp) {
         setLoading(true);
-        await desktopBridge.start_google_oauth(authUrl);
+        try {
+          const launched = await desktopBridge.start_google_oauth(authUrl);
+          if (!launched) {
+            throw new Error('Could not open default browser for Google Sign-In.');
+          }
+        } catch (err) {
+          setLoading(false);
+          showToast({
+            title: 'Google Sign-In Launch Failed',
+            message: err?.message || 'Unable to open browser. Please click Continue with Google again.',
+            type: 'error',
+          });
+          return;
+        }
         showToast({
           title: 'Opened Google Sign-In in Browser',
-          message: 'Complete Google sign-in in Chrome and allow FinAIOS to reopen automatically.',
+          message: 'Complete Google sign-in in your browser to return automatically.',
           type: 'info',
         });
         if (oauthPollRef.current) clearInterval(oauthPollRef.current);
         let ticks = 0;
-        oauthPollRef.current = setInterval(async () => {
+        const pollOnce = async () => {
           ticks += 1;
-          if (ticks > 200) {
+          if (ticks > 150) {
             clearInterval(oauthPollRef.current);
             setLoading(false);
+            showToast({
+              title: 'Google Sign-In Timed Out',
+              message: 'Please click Continue with Google to retry.',
+              type: 'warning',
+            });
             return;
           }
           try {
@@ -256,7 +275,8 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
           } catch {
             // keep polling
           }
-        }, 600);
+        };
+        oauthPollRef.current = setInterval(pollOnce, 600);
         return;
       }
       window.location.href = authUrl;
