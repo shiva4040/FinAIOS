@@ -791,8 +791,14 @@ export const AIAssistantPage = () => {
         const spoken = (accumulatedTranscriptRef.current || latestTranscript).trim();
         if (spoken) {
           handleSendMessage(spoken, { fromVoice: true });
-        } else {
+        } else if (!manualStopRef.current) {
           await startAudioRecorderFallback();
+        } else {
+          showToast({
+            title: 'No Speech Detected',
+            message: 'Tap the mic and speak clearly, then tap Stop to send.',
+            type: 'info',
+          });
         }
       };
       recognition.start();

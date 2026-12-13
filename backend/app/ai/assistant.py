@@ -250,7 +250,9 @@ class FinancialAssistant:
         if self.trial_exhausted or not self._active_api_key:
             raise ValueError("Voice transcription requires an active Gemini or OpenAI API key.")
 
-        clean_mime = (mime_type or "audio/webm").split(";")[0].strip() or "audio/webm"
+        clean_mime = (mime_type or "audio/webm").split(";")[0].strip().lower() or "audio/webm"
+        if clean_mime in ("audio/x-m4a", "audio/m4a"):
+            clean_mime = "audio/mp4"
 
         if self.active_provider == "gemini":
             b64 = base64.b64encode(audio_bytes).decode("ascii")
@@ -309,6 +311,17 @@ class FinancialAssistant:
                     )
                     if not should_retry:
                         break
+            if settings.OPENAI_API_KEY and not is_placeholder_key(settings.OPENAI_API_KEY):
+                try:
+                    oai_client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+                    ext = "webm" if "webm" in clean_mime else ("mp4" if "mp4" in clean_mime else ("wav" if "wav" in clean_mime else "mp3"))
+                    resp = await oai_client.audio.transcriptions.create(
+                        model="whisper-1",
+                        file=(f"voice.{ext}", audio_bytes, clean_mime),
+                    )
+                    return (getattr(resp, "text", None) or "").strip()
+                except Exception:
+                    pass
             if "quota" in last_error.lower() or "rate-limit" in last_error.lower():
                 raise ValueError(
                     "Your Gemini Free Tier daily quota is exhausted for this API key. "
