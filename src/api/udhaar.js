@@ -1,10 +1,10 @@
 import { apiClient } from './client';
 
 export const udhaarApi = {
-  getPaymentProfile: () => apiClient.get('/payment-profile'),
+  getPaymentProfile: (options) => apiClient.get('/payment-profile', options),
   savePaymentProfile: (payload) => apiClient.put('/payment-profile', payload),
 
-  listUdhaar: () => apiClient.get('/udhaar'),
+  listUdhaar: (options) => apiClient.get('/udhaar', options),
   createUdhaar: (payload) => apiClient.post('/udhaar', payload),
   recordPayment: (id, payload) => apiClient.post(`/udhaar/${id}/payments`, payload),
   deleteUdhaar: (id) => apiClient.delete(`/udhaar/${id}`),

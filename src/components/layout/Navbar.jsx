@@ -23,10 +23,9 @@ import {
   Download,
   ChevronLeft,
   ChevronRight,
-  Eye,
 } from 'lucide-react';
 
-export const Navbar = ({ onToggleMobile }) => {
+export const Navbar = () => {
   const { user } = useAuth();
   const { resolvedTheme, toggleTheme, t } = useTheme();
   const { notifications, userSettings } = useFinance();
@@ -80,18 +79,10 @@ export const Navbar = ({ onToggleMobile }) => {
     <>
       <header className="shrink-0 z-30 w-full glass-panel border-b border-slate-200/80 dark:border-white/10 px-4 sm:px-6 lg:px-8 py-3.5 backdrop-blur-md">
         <div className="flex items-center justify-between gap-3 sm:gap-4">
-          {/* Left: Mobile hamburger, Back/Forward navigation & Global Search Trigger */}
+          {/* Left: Desktop Back/Forward & Global Search Trigger (hidden on mobile for compact app UI) */}
           <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-xl">
-            <button
-              onClick={onToggleMobile}
-              className="lg:hidden p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors shrink-0"
-              aria-label="Open sidebar"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-
-            {/* Back / Forward Corner Navigation Buttons */}
-            <div className="flex items-center gap-1 shrink-0">
+            {/* Back / Forward Corner Navigation Buttons (Desktop only) */}
+            <div className="hidden lg:flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => navigate(-1)}
@@ -220,22 +211,14 @@ export const Navbar = ({ onToggleMobile }) => {
               <span>{t('copilotPill')}</span>
             </NavLink>
 
-            {/* Triple-State Theme Switch: Light -> Pure Obsidian -> Night Vision */}
+            {/* Dual-State Theme Switch: Light <-> Pure Obsidian */}
             <button
               onClick={toggleTheme}
               className="p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
-              title={`Theme: ${
-                resolvedTheme === 'night'
-                  ? 'Night Vision (click for Light)'
-                  : resolvedTheme === 'dark'
-                    ? 'Pure Obsidian (click for Night Vision)'
-                    : 'Light Mode (click for Pure Obsidian)'
-              }`}
+              title={`Theme: ${resolvedTheme === 'dark' ? 'Obsidian Dark (click for Light)' : 'Light Mode (click for Obsidian)'}`}
               aria-label="Toggle theme"
             >
-              {resolvedTheme === 'night' ? (
-                <Eye className="w-4 h-4 text-emerald-400" />
-              ) : resolvedTheme === 'dark' ? (
+              {resolvedTheme === 'dark' ? (
                 <Moon className="w-4 h-4 text-zinc-200" />
               ) : (
                 <Sun className="w-4 h-4 text-amber-500" />

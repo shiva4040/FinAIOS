@@ -17,14 +17,27 @@ import {
   Calendar,
 } from 'lucide-react';
 
+const UDHAAR_CACHE_KEY = 'finaios_udhaar_cache';
+
 export const UdhaarPage = () => {
   const { currency } = useFinance();
   const { showToast } = useToast();
 
-  const [entries, setEntries] = useState([]);
-  const [summary, setSummary] = useState({ total_udhaar: 0, total_paid: 0, total_remaining: 0, overdue_count: 0 });
+  const cached = (() => {
+    try {
+      const raw = localStorage.getItem(UDHAAR_CACHE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [entries, setEntries] = useState(cached?.entries || []);
+  const [summary, setSummary] = useState(
+    cached?.summary || { total_udhaar: 0, total_paid: 0, total_remaining: 0, overdue_count: 0 }
+  );
   const [paymentProfile, setPaymentProfile] = useState({ upi_id: '', payee_name: '' });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
 
   // Create Udhaar Modal
@@ -48,11 +61,16 @@ export const UdhaarPage = () => {
   const loadData = useCallback(async () => {
     try {
       const [udhaarRes, profRes] = await Promise.all([
-        udhaarApi.listUdhaar(),
-        udhaarApi.getPaymentProfile().catch(() => null),
+        udhaarApi.listUdhaar({ timeoutMs: 8000, retries: 1 }),
+        udhaarApi.getPaymentProfile({ timeoutMs: 8000, retries: 1 }).catch(() => null),
       ]);
-      setEntries(udhaarRes?.entries || []);
-      setSummary(udhaarRes?.summary || { total_udhaar: 0, total_paid: 0, total_remaining: 0, overdue_count: 0 });
+      const nextEntries = udhaarRes?.entries || [];
+      const nextSummary = udhaarRes?.summary || { total_udhaar: 0, total_paid: 0, total_remaining: 0, overdue_count: 0 };
+      setEntries(nextEntries);
+      setSummary(nextSummary);
+      try {
+        localStorage.setItem(UDHAAR_CACHE_KEY, JSON.stringify({ entries: nextEntries, summary: nextSummary }));
+      } catch {}
       if (profRes) setPaymentProfile(profRes);
     } catch {
       // ignore transient load errors

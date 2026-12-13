@@ -59,8 +59,6 @@ export const SettingsPage = () => {
   const {
     theme,
     setTheme,
-    nightWarmth,
-    setNightWarmth,
     setAppLanguage,
     t,
     systemProfile,
@@ -1059,63 +1057,6 @@ export const SettingsPage = () => {
                 Rich charcoal-gray obsidian surface with balanced contrast and zero blue glare.
               </p>
             </div>
-
-            <div
-              onClick={() => handleThemeSelect('night')}
-              className={`p-5 rounded-2xl border cursor-pointer transition-all ${
-                theme === 'night'
-                  ? 'border-amber-500 bg-amber-950/30 shadow-glass-glow ring-1 ring-amber-500'
-                  : 'glass-subtle hover:border-white/20'
-              }`}
-            >
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Eye className="w-5 h-5 text-amber-400" />
-                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Night Vision
-                  </h4>
-                </div>
-                {theme === 'night' && <Badge variant="purple" size="sm">Active</Badge>}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Warm amber blue-light filter for comfortable late-night reading.
-              </p>
-            </div>
-          </div>
-
-          {/* Customizable Night Vision Warmth Slider */}
-          <div className="p-4 rounded-2xl border border-amber-500/20 bg-amber-500/[0.05] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <Eye className="w-4 h-4 text-amber-500" />
-                <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                  Night Vision Warmth Intensity
-                </span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300">
-                  {nightWarmth}%
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Adjust the warm yellow tint strength when Night Vision mode is active.
-              </p>
-            </div>
-            <div className="flex items-center gap-3 w-full sm:w-64">
-              <span className="text-[10px] font-mono text-slate-400">10%</span>
-              <input
-                type="range"
-                min={10}
-                max={100}
-                step={5}
-                value={nightWarmth}
-                onChange={(e) => {
-                  setNightWarmth(Number(e.target.value));
-                  if (theme !== 'night') handleThemeSelect('night');
-                }}
-                aria-label="Night Vision warmth intensity"
-                className="flex-1 accent-amber-500 cursor-pointer"
-              />
-              <span className="text-[10px] font-mono text-slate-400">100%</span>
-            </div>
           </div>
 
           <div className="pt-4 border-t border-slate-200/70 dark:border-white/10 space-y-5">
@@ -2043,6 +1984,33 @@ export const SettingsPage = () => {
           </div>
         </GlassCard>
       )}
+
+      {/* Built-in User Guide */}
+      <GlassCard>
+        <div className="space-y-3">
+          <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            FinAIOS Quick User Guide
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300">
+            <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02]">
+              <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">1. Payment Profile &amp; QR</p>
+              <p>Open <strong>Payment Profile</strong> to save your own UPI ID (Google Pay / PhonePe), Gmail, Bank Accounts, and Cards. Your UPI QR appears automatically on Udhaar receipts.</p>
+            </div>
+            <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02]">
+              <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">2. Udhaar Khata &amp; Receipts</p>
+              <p>Open <strong>Udhaar Khata</strong> to add customer credit with itemized rates, taxes, deposits, due dates, 1-click WhatsApp reminders, and downloadable PDF receipts.</p>
+            </div>
+            <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02]">
+              <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">3. History &amp; 29-Day Auto Backup</p>
+              <p>Your ledger &amp; account statement syncs automatically every 29 days to your connected Gmail, and can be exported anytime as CSV or Vault JSON.</p>
+            </div>
+            <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02]">
+              <p className="font-semibold text-slate-900 dark:text-slate-100 mb-1">4. Mobile &amp; Desktop Modes</p>
+              <p>On Desktop, use the full sidebar. On Mobile, tap the bottom bar (<strong>More</strong> opens a compact module grid including Settings).</p>
+            </div>
+          </div>
+        </div>
+      </GlassCard>
     </div>
   );
 };

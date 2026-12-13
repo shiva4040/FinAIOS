@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'finaios-shell-v3';
+const CACHE_VERSION = 'finaios-shell-v4';
 const SHELL_URLS = [
   '/',
   '/login',

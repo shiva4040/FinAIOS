@@ -13,16 +13,26 @@ import {
   Save,
 } from 'lucide-react';
 
+const CACHE_KEY = 'finaios_payment_profile_cache';
+
 export const PaymentMethodsPage = () => {
   const { showToast } = useToast();
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [upiId, setUpiId] = useState('');
-  const [payeeName, setPayeeName] = useState('');
-  const [paymentGmail, setPaymentGmail] = useState('');
-  const [bankAccounts, setBankAccounts] = useState([]);
-  const [cards, setCards] = useState([]);
+  const cached = (() => {
+    try {
+      const raw = localStorage.getItem(CACHE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const [upiId, setUpiId] = useState(cached?.upi_id || '');
+  const [payeeName, setPayeeName] = useState(cached?.payee_name || '');
+  const [paymentGmail, setPaymentGmail] = useState(cached?.payment_gmail || '');
+  const [bankAccounts, setBankAccounts] = useState(Array.isArray(cached?.bank_accounts) ? cached.bank_accounts : []);
+  const [cards, setCards] = useState(Array.isArray(cached?.cards) ? cached.cards : []);
 
   const [newBank, setNewBank] = useState({
     bank_name: '',
@@ -41,7 +51,7 @@ export const PaymentMethodsPage = () => {
   useEffect(() => {
     let active = true;
     udhaarApi
-      .getPaymentProfile()
+      .getPaymentProfile({ timeoutMs: 8000, retries: 1 })
       .then((res) => {
         if (!active || !res) return;
         setUpiId(res.upi_id || '');
@@ -49,11 +59,11 @@ export const PaymentMethodsPage = () => {
         setPaymentGmail(res.payment_gmail || '');
         setBankAccounts(Array.isArray(res.bank_accounts) ? res.bank_accounts : []);
         setCards(Array.isArray(res.cards) ? res.cards : []);
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify(res));
+        } catch {}
       })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -74,6 +84,9 @@ export const PaymentMethodsPage = () => {
       setPaymentGmail(saved.payment_gmail || '');
       setBankAccounts(saved.bank_accounts || []);
       setCards(saved.cards || []);
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(saved));
+      } catch {}
       showToast({
         title: 'Payment Profile Saved',
         message: 'Your UPI QR, Gmail, Bank & Card details are updated for Udhaar receipts.',
@@ -120,14 +133,6 @@ export const PaymentMethodsPage = () => {
   const qrSrc = upiUri
     ? `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiUri)}`
     : '';
-
-  if (loading) {
-    return (
-      <div className="p-8 text-center text-sm text-slate-400">
-        Loading Payment Profile...
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">

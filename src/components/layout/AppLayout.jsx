@@ -65,7 +65,7 @@ export const AppLayout = () => {
 
       {/* Main Content Area: pinned Navbar + internally scrollable/swipeable viewport */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full z-10">
-        <Navbar onToggleMobile={() => setMobileOpen(true)} />
+        <Navbar />
         <div
           ref={scrollContainerRef}
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y"
@@ -89,7 +89,7 @@ export const AppLayout = () => {
             </ErrorBoundary>
           </main>
         </div>
-        <BottomNav onOpenMore={() => setMobileOpen(true)} />
+        <BottomNav />
       </div>
     </div>
   );

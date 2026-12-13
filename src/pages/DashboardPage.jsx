@@ -289,17 +289,23 @@ export const DashboardPage = () => {
             <span className="text-xs text-indigo-400 font-medium">This Month</span>
           </div>
 
-          <div className="h-48 w-full relative flex items-center justify-center">
+          <div className="h-56 w-full relative flex items-center justify-center">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={pieChartData}
                   cx="50%"
                   cy="50%"
-                  innerRadius={50}
-                  outerRadius={75}
+                  innerRadius={44}
+                  outerRadius={66}
                   paddingAngle={hasExpenseSlices ? 3 : 0}
                   dataKey="value"
+                  labelLine={hasExpenseSlices}
+                  label={
+                    hasExpenseSlices
+                      ? ({ name, percentage }) => `${name} (${percentage}%)`
+                      : false
+                  }
                 >
                   {pieChartData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
@@ -348,59 +354,79 @@ export const DashboardPage = () => {
         <GlassCard>
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">Invoice Status</h3>
-              <p className="text-xs text-slate-400 mt-0.5">Accounts Receivable pipeline</p>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">Invoice Status</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Accounts Receivable pipeline</p>
             </div>
             <NavLink
               to="/invoices"
-              className="text-xs text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-medium transition-colors"
+              className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 flex items-center gap-1 font-medium transition-colors"
             >
               All Invoices
               <ArrowRight className="w-3 h-3" />
             </NavLink>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 mb-6">
-            <div className="p-3 rounded-xl glass-subtle border border-emerald-500/20 bg-emerald-500/[0.03]">
-              <div className="flex items-center gap-1 text-emerald-400 mb-1">
+          <div className="grid grid-cols-3 gap-3 mb-4">
+            <div className="p-3 rounded-xl glass-subtle border border-emerald-500/20 bg-emerald-500/[0.04]">
+              <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 mb-1">
                 <CheckCircle className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase">Paid</span>
               </div>
-              <p className="text-sm font-bold font-mono text-slate-100">
+              <p className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100">
                 {formatCurrency(invoiceSummary.paid, currency)}
               </p>
             </div>
 
-            <div className="p-3 rounded-xl glass-subtle border border-amber-500/20 bg-amber-500/[0.03]">
-              <div className="flex items-center gap-1 text-amber-400 mb-1">
+            <div className="p-3 rounded-xl glass-subtle border border-amber-500/20 bg-amber-500/[0.04]">
+              <div className="flex items-center gap-1 text-amber-600 dark:text-amber-400 mb-1">
                 <Clock className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase">Pending</span>
               </div>
-              <p className="text-sm font-bold font-mono text-slate-100">
+              <p className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100">
                 {formatCurrency(invoiceSummary.pending, currency)}
               </p>
             </div>
 
-            <div className="p-3 rounded-xl glass-subtle border border-rose-500/20 bg-rose-500/[0.03]">
-              <div className="flex items-center gap-1 text-rose-400 mb-1">
+            <div className="p-3 rounded-xl glass-subtle border border-rose-500/20 bg-rose-500/[0.04]">
+              <div className="flex items-center gap-1 text-rose-600 dark:text-rose-400 mb-1">
                 <AlertCircle className="w-3.5 h-3.5" />
                 <span className="text-[10px] font-bold uppercase">Overdue</span>
               </div>
-              <p className="text-sm font-bold font-mono text-rose-300">
+              <p className="text-sm font-bold font-mono text-rose-600 dark:text-rose-300">
                 {formatCurrency(invoiceSummary.overdue, currency)}
               </p>
             </div>
           </div>
 
+          {(() => {
+            const arTotal = (invoiceSummary.paid || 0) + (invoiceSummary.pending || 0) + (invoiceSummary.overdue || 0);
+            const paidPct = arTotal > 0 ? Math.round((invoiceSummary.paid / arTotal) * 100) : 0;
+            const pendPct = arTotal > 0 ? Math.round((invoiceSummary.pending / arTotal) * 100) : 0;
+            const overPct = arTotal > 0 ? Math.max(0, 100 - paidPct - pendPct) : 0;
+            return (
+              <div className="mb-4 space-y-1.5">
+                <div className="flex justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  <span>Collection Rate: {paidPct}%</span>
+                  <span>Total: {formatCurrency(arTotal, currency)}</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden flex">
+                  {paidPct > 0 && <div className="bg-emerald-500 h-full" style={{ width: `${paidPct}%` }} />}
+                  {pendPct > 0 && <div className="bg-amber-500 h-full" style={{ width: `${pendPct}%` }} />}
+                  {overPct > 0 && <div className="bg-rose-500 h-full" style={{ width: `${overPct}%` }} />}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Quick Invoice AI insight */}
-          <div className="p-3.5 rounded-xl glass-panel border border-amber-500/30 bg-amber-500/[0.04] text-xs">
-            <div className="flex items-center justify-between text-amber-400 font-semibold mb-1">
+          <div className="p-3.5 rounded-xl glass-panel border border-amber-500/30 bg-amber-500/[0.05] text-xs">
+            <div className="flex items-center justify-between text-amber-600 dark:text-amber-400 font-semibold mb-1">
               <span>Collection Health</span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20">
                 {invoiceSummary.overdueCount > 0 ? 'Attention' : 'Healthy'}
               </span>
             </div>
-            <p className="text-slate-300 leading-relaxed text-xs">
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed text-xs">
               {invoiceSummary.overdueCount > 0
                 ? `${invoiceSummary.overdueCount} overdue invoice${invoiceSummary.overdueCount > 1 ? 's' : ''} totaling ${formatCurrency(invoiceSummary.overdue, currency)} require follow-up.`
                 : 'No overdue invoices on record.'}
