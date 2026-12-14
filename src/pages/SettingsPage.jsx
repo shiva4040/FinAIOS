@@ -126,6 +126,20 @@ export const SettingsPage = () => {
   const [execPack, setExecPack] = useState(null);
 
   const [cloudServerUrl, setCloudServerUrl] = useState(() => apiClient.getServerOrigin());
+  const [lockOnClose, setLockOnClose] = useState(() => {
+    try {
+      return localStorage.getItem('finaios_lock_on_close') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [lockOnScreenLock, setLockOnScreenLock] = useState(() => {
+    try {
+      return localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [exportingCloud, setExportingCloud] = useState(false);
   const [importingCloud, setImportingCloud] = useState(false);
 
@@ -843,6 +857,81 @@ export const SettingsPage = () => {
                 </Button>
               </div>
             </form>
+          </GlassCard>
+
+          <GlassCard className="space-y-4">
+            <div className="border-b border-slate-200/70 dark:border-white/10 pb-3">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                App &amp; Screen Lock Re-Authentication
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Control when FinAIOS requires you to sign in again for extra security.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <label className="flex items-center justify-between gap-4 p-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] cursor-pointer">
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Require Login after Screen Lock / Background
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    When your phone/PC screen locks and unlocks, FinAIOS asks for login again.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={lockOnScreenLock}
+                  onChange={(e) => {
+                    const val = e.target.checked;
+                    setLockOnScreenLock(val);
+                    try {
+                      localStorage.setItem('finaios_lock_on_screen_lock', String(val));
+                      sessionStorage.removeItem('finaios_locked_pending');
+                    } catch {}
+                    showToast({
+                      title: val ? 'Screen Lock Auth Enabled' : 'Screen Lock Auth Disabled',
+                      message: val
+                        ? 'FinAIOS will ask for login after screen lock.'
+                        : 'FinAIOS will stay signed in after screen lock.',
+                      type: 'success',
+                    });
+                  }}
+                  className="w-4 h-4 accent-indigo-600"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-4 p-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] cursor-pointer">
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Require Login when App is Closed
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Swiping away or closing FinAIOS clears the active session until next sign-in.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={lockOnClose}
+                  onChange={(e) => {
+                    const val = e.target.checked;
+                    setLockOnClose(val);
+                    try {
+                      localStorage.setItem('finaios_lock_on_close', String(val));
+                      if (val) sessionStorage.setItem('finaios_session_alive', '1');
+                    } catch {}
+                    showToast({
+                      title: val ? 'App-Close Auth Enabled' : 'App-Close Auth Disabled',
+                      message: val
+                        ? 'FinAIOS will ask for login whenever reopened after closing.'
+                        : 'FinAIOS will remember your session across restarts.',
+                      type: 'success',
+                    });
+                  }}
+                  className="w-4 h-4 accent-indigo-600"
+                />
+              </label>
+            </div>
           </GlassCard>
 
           <GlassCard className="space-y-4">

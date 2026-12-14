@@ -110,6 +110,9 @@ export const AIAssistantPage = () => {
   const isMicMutedRef = useRef(false);
   const accumulatedTranscriptRef = useRef('');
   const speechRecBrokenRef = useRef(false);
+  const silenceTimeoutRef = useRef(null);
+  const handsFreeVoiceRef = useRef(false);
+  const vadCleanupRef = useRef(null);
 
   // Load conversations on mount cleanly WITHOUT snapping back when New Chat resets activeConvId to null
   const loadConversations = useCallback(async () => {
@@ -452,6 +455,13 @@ export const AIAssistantPage = () => {
         URL.revokeObjectURL(audioUrl);
         ttsAudioRef.current = null;
         setSpeakingMsgId((cur) => (cur === msgId ? null : cur));
+        if (handsFreeVoiceRef.current && !manualStopRef.current && !isMicMutedRef.current) {
+          setTimeout(() => {
+            if (handsFreeVoiceRef.current && !manualStopRef.current && !isMicMutedRef.current) {
+              handleToggleVoice();
+            }
+          }, 220);
+        }
       };
       audio.onerror = () => {
         URL.revokeObjectURL(audioUrl);
@@ -513,9 +523,18 @@ export const AIAssistantPage = () => {
   };
 
   const stopVoiceCapture = () => {
+    handsFreeVoiceRef.current = false;
     manualStopRef.current = true;
     isMicMutedRef.current = false;
     setIsMicMuted(false);
+    if (silenceTimeoutRef.current) {
+      clearTimeout(silenceTimeoutRef.current);
+      silenceTimeoutRef.current = null;
+    }
+    try {
+      vadCleanupRef.current?.();
+      vadCleanupRef.current = null;
+    } catch {}
     stopVoiceTimer();
     try {
       recognitionRef.current?.stop?.();
@@ -588,6 +607,10 @@ export const AIAssistantPage = () => {
         if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
       recorder.onstop = async () => {
+        try {
+          vadCleanupRef.current?.();
+          vadCleanupRef.current = null;
+        } catch {}
         stopVoiceTimer();
         stream.getTracks().forEach((t) => t.stop());
         mediaStreamRef.current = null;
@@ -676,6 +699,49 @@ export const AIAssistantPage = () => {
       setIsRecording(true);
       setVoiceStatus('listening');
       startVoiceTimer();
+
+      // Voice Activity Detection (auto-stop & send after ~1.6s silence once user has spoken)
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+          src.connect(analyser);
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          let spokeAtLeastOnce = false;
+          let lastSpeechTs = Date.now();
+          let active = true;
+          const iv = setInterval(() => {
+            if (!active || isMicMutedRef.current || recorder.state !== 'recording') return;
+            analyser.getByteTimeDomainData(dataArr);
+            let sumSq = 0;
+            for (let i = 0; i < dataArr.length; i += 1) {
+              const v = (dataArr[i] - 128) / 128;
+              sumSq += v * v;
+            }
+            const rms = Math.sqrt(sumSq / dataArr.length);
+            if (rms > 0.03) {
+              spokeAtLeastOnce = true;
+              lastSpeechTs = Date.now();
+            } else if (spokeAtLeastOnce && Date.now() - lastSpeechTs > 1600) {
+              active = false;
+              clearInterval(iv);
+              try {
+                if (recorder.state === 'recording') recorder.stop();
+              } catch {}
+            }
+          }, 180);
+          vadCleanupRef.current = () => {
+            active = false;
+            clearInterval(iv);
+            try {
+              ctx.close();
+            } catch {}
+          };
+        }
+      } catch {}
     } catch (err) {
       stopVoiceTimer();
       setIsRecording(false);
@@ -695,6 +761,7 @@ export const AIAssistantPage = () => {
     }
 
     manualStopRef.current = false;
+    handsFreeVoiceRef.current = true;
     accumulatedTranscriptRef.current = '';
 
     const isDesktopShell = typeof window !== 'undefined' && Boolean(window.pywebview);
@@ -739,6 +806,26 @@ export const AIAssistantPage = () => {
         const combined = `${accumulatedTranscriptRef.current} ${fullFinal}${interim}`.replace(/\s+/g, ' ').trim();
         latestTranscript = combined;
         setInputMessage(combined);
+
+        if (silenceTimeoutRef.current) {
+          clearTimeout(silenceTimeoutRef.current);
+          silenceTimeoutRef.current = null;
+        }
+        if (combined && !isMicMutedRef.current && !manualStopRef.current) {
+          silenceTimeoutRef.current = setTimeout(() => {
+            const toSend = (accumulatedTranscriptRef.current || latestTranscript).trim();
+            if (toSend && !isMicMutedRef.current && !manualStopRef.current) {
+              accumulatedTranscriptRef.current = '';
+              finalTranscript = '';
+              latestTranscript = '';
+              skipVoiceAutoSendRef.current = true;
+              try {
+                recognition.stop();
+              } catch {}
+              handleSendMessage(toSend, { fromVoice: true });
+            }
+          }, 1500);
+        }
       };
       recognition.onerror = async (event) => {
         if (event.error === 'no-speech' && !manualStopRef.current) {
@@ -1491,10 +1578,50 @@ export const AIAssistantPage = () => {
                 aiConfig?.free_tokens_remaining ?? totalLimit - usedTokens
               );
               const weeklyPctLeft = Math.max(0, Math.min(100, Math.round((remainingTokens / totalLimit) * 100)));
-              const dailyQuota = Math.max(500, Math.round(totalLimit / 7));
-              const sessionTokens = messages.reduce((sum, m) => sum + (m.tokens_used || 0), 0) || lastTurnTokens;
-              const dailyUsed = Math.min(dailyQuota, sessionTokens || (usedTokens % dailyQuota));
-              const dailyPctLeft = Math.max(0, Math.min(100, Math.round(((dailyQuota - dailyUsed) / dailyQuota) * 100)));
+              const isPremiumTier = currentTier === 'pro' || currentTier === 'gold';
+              const nowMs = Date.now();
+              const BURST_MS = 3 * 3600 * 1000;
+              const PLAN_MS = (isPremiumTier ? 7 * 24 : 24) * 3600 * 1000;
+
+              let burstResetAt = nowMs + BURST_MS;
+              let burstOffset = 0;
+              let planResetAt = nowMs + PLAN_MS;
+              try {
+                const storedBurstAt = Number(localStorage.getItem('finaios_burst_reset_at') || 0);
+                if (!storedBurstAt || storedBurstAt <= nowMs) {
+                  burstResetAt = nowMs + BURST_MS;
+                  burstOffset = usedTokens;
+                  localStorage.setItem('finaios_burst_reset_at', String(burstResetAt));
+                  localStorage.setItem('finaios_burst_offset', String(burstOffset));
+                } else {
+                  burstResetAt = storedBurstAt;
+                  burstOffset = Number(localStorage.getItem('finaios_burst_offset') || 0);
+                }
+                const storedPlanAt = Number(localStorage.getItem('finaios_plan_reset_at') || 0);
+                if (!storedPlanAt || storedPlanAt <= nowMs) {
+                  planResetAt = nowMs + PLAN_MS;
+                  localStorage.setItem('finaios_plan_reset_at', String(planResetAt));
+                } else {
+                  planResetAt = storedPlanAt;
+                }
+              } catch {}
+
+              const formatResetIn = (targetMs) => {
+                const diff = Math.max(0, targetMs - nowMs);
+                const totalMins = Math.floor(diff / 60000);
+                const days = Math.floor(totalMins / (24 * 60));
+                const hrs = Math.floor((totalMins % (24 * 60)) / 60);
+                const mins = totalMins % 60;
+                if (days > 0) return `Resets in ${days}d ${hrs}h`;
+                if (hrs > 0) return `Resets in ${hrs}h ${mins}m`;
+                return `Resets in ${Math.max(1, mins)}m`;
+              };
+
+              const burstQuota = Math.max(250, Math.round(totalLimit * 0.25));
+              const burstUsed = Math.min(burstQuota, Math.max(0, usedTokens - burstOffset));
+              const dailyPctLeft = Math.max(0, Math.min(100, Math.round(((burstQuota - burstUsed) / burstQuota) * 100)));
+              const planResetLabel = formatResetIn(planResetAt);
+              const burstResetLabel = formatResetIn(burstResetAt);
 
               const modelCatalog = [
                 { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', badge: 'Free Default', provider: 'gemini', locked: false },
@@ -1650,9 +1777,11 @@ export const AIAssistantPage = () => {
                               <div className="space-y-2.5 text-xs">
                                 <div className="flex items-center justify-between gap-2">
                                   <div>
-                                    <div className="font-medium text-slate-800 dark:text-slate-200">Plan / Weekly limit</div>
+                                    <div className="font-medium text-slate-800 dark:text-slate-200">
+                                      {isPremiumTier ? 'Weekly limit' : 'Daily limit'}
+                                    </div>
                                     <div className="text-[10px] text-slate-500 font-mono">
-                                      {100 - weeklyPctLeft}% used
+                                      {planResetLabel}
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-slate-100">
@@ -1662,9 +1791,9 @@ export const AIAssistantPage = () => {
                                 </div>
                                 <div className="flex items-center justify-between gap-2">
                                   <div>
-                                    <div className="font-medium text-slate-800 dark:text-slate-200">Daily quota</div>
+                                    <div className="font-medium text-slate-800 dark:text-slate-200">3-hour limit</div>
                                     <div className="text-[10px] text-slate-500 font-mono">
-                                      {100 - dailyPctLeft}% used
+                                      {burstResetLabel}
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-1.5 font-mono font-semibold text-slate-900 dark:text-slate-100">

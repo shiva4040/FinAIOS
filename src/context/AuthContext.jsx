@@ -95,6 +95,21 @@ export const AuthProvider = ({ children }) => {
 
   const loadCurrentUser = useCallback(async () => {
     purgeLegacyLocalStorage();
+    try {
+      const lockOnClose = localStorage.getItem('finaios_lock_on_close') === 'true';
+      const lockPending = sessionStorage.getItem('finaios_locked_pending') === '1';
+      const sessionAlive = sessionStorage.getItem('finaios_session_alive') === '1';
+      if (lockPending || (lockOnClose && !sessionAlive)) {
+        sessionStorage.removeItem('finaios_locked_pending');
+        apiClient.clearTokens();
+        writeCachedUser(null);
+        setUser(null);
+        setIsAuthenticated(false);
+        setIsLoading(false);
+        return;
+      }
+      sessionStorage.setItem('finaios_session_alive', '1');
+    } catch {}
     const token = apiClient.getToken();
     if (!token || token === 'null' || token === 'mock_jwt_token_finai_2026') {
       apiClient.clearTokens();
@@ -127,6 +142,31 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     loadCurrentUser();
   }, [loadCurrentUser]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      try {
+        const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
+        if (!lockOnScreen) return;
+        if (document.visibilityState === 'hidden') {
+          if (apiClient.getToken()) {
+            sessionStorage.setItem('finaios_locked_pending', '1');
+          }
+        } else if (document.visibilityState === 'visible') {
+          if (sessionStorage.getItem('finaios_locked_pending') === '1') {
+            sessionStorage.removeItem('finaios_locked_pending');
+            sessionStorage.removeItem('finaios_session_alive');
+            apiClient.clearTokens();
+            writeCachedUser(null);
+            setUser(null);
+            setIsAuthenticated(false);
+          }
+        }
+      } catch {}
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   const login = async (email, password, rememberMe = true) => {
     if (!email || !password) {
