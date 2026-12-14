@@ -5,15 +5,69 @@ extension Notification.Name {
     static let finaiosDeepLink = Notification.Name("finaiosDeepLinkNotification")
 }
 
+private final class FinaiosBundleSchemeHandler: NSObject, WKURLSchemeHandler {
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url,
+              let distRoot = Bundle.main.resourceURL?.appendingPathComponent("dist", isDirectory: true) else {
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        var relPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if relPath.isEmpty || !relPath.contains(".") {
+            relPath = "index.html"
+        }
+        var fileURL = distRoot.appendingPathComponent(relPath)
+        if !FileManager.default.fileExists(atPath: fileURL.path) {
+            fileURL = distRoot.appendingPathComponent("index.html")
+        }
+        guard let data = try? Data(contentsOf: fileURL) else {
+            urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        let ext = fileURL.pathExtension.lowercased()
+        let mime: String = {
+            switch ext {
+            case "html": return "text/html"
+            case "js", "mjs": return "application/javascript"
+            case "css": return "text/css"
+            case "json": return "application/json"
+            case "svg": return "image/svg+xml"
+            case "png": return "image/png"
+            case "jpg", "jpeg": return "image/jpeg"
+            case "webp": return "image/webp"
+            case "ico": return "image/x-icon"
+            case "woff2": return "font/woff2"
+            case "woff": return "font/woff"
+            default: return "application/octet-stream"
+            }
+        }()
+        let response = URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: "utf-8")
+        urlSchemeTask.didReceive(response)
+        urlSchemeTask.didReceive(data)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
 class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHandler {
     private var webView: WKWebView!
+    private let localLoginURL = "finaios-app://local/login?mobile=ios"
     private let cloudLoginURL = "https://finaios.vercel.app/login?mobile=ios"
+
+    private var hasBundledDist: Bool {
+        guard let distIndex = Bundle.main.resourceURL?.appendingPathComponent("dist/index.html") else {
+            return false
+        }
+        return FileManager.default.fileExists(atPath: distIndex.path)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
 
         let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(FinaiosBundleSchemeHandler(), forURLScheme: "finaios-app")
         config.websiteDataStore = .default()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.allowsInlineMediaPlayback = true
@@ -43,7 +97,8 @@ class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHan
             object: nil
         )
 
-        if let url = URL(string: cloudLoginURL) {
+        let startURL = hasBundledDist ? localLoginURL : cloudLoginURL
+        if let url = URL(string: startURL) {
             webView.load(URLRequest(url: url))
         }
     }
@@ -54,7 +109,8 @@ class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHan
     }
 
     func handleDeepLink(url: URL) {
-        var components = URLComponents(string: "https://finaios.vercel.app/login")
+        let base = hasBundledDist ? "finaios-app://local/login" : "https://finaios.vercel.app/login"
+        var components = URLComponents(string: base)
         let incoming = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.percentEncodedQuery = incoming?.percentEncodedQuery
         components?.percentEncodedFragment = incoming?.percentEncodedFragment
