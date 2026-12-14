@@ -475,7 +475,52 @@ export const SettingsPage = () => {
 
   const handleInstallUpdate = async () => {
     const desktopBridge = window.pywebview?.api;
+    const nativeApkUpdater = window.FinaiosNative;
     const isDesktopApp = Boolean(desktopBridge?.install_update) || Boolean(updateInfo?.can_auto_install);
+
+    if (nativeApkUpdater?.downloadAndInstallApk && updateInfo?.download_url) {
+      setInstallingUpdate(true);
+      setUpdateProgress({
+        status: 'downloading',
+        progress: 0,
+        downloaded_bytes: 0,
+        total_bytes: 0,
+        target_version: updateInfo.latest_version || '',
+        message: `Downloading FinAIOS v${updateInfo.latest_version || ''} in-app...`,
+        error: null,
+      });
+      try {
+        nativeApkUpdater.downloadAndInstallApk(updateInfo.download_url);
+        const poll = setInterval(() => {
+          try {
+            const raw = nativeApkUpdater.getApkUpdateStatus?.();
+            const st = raw ? JSON.parse(raw) : null;
+            if (!st) return;
+            setUpdateProgress((prev) => ({
+              ...(prev || {}),
+              status: st.status === 'permission_required' ? 'failed' : st.status,
+              progress: typeof st.progress === 'number' ? st.progress : 0,
+              downloaded_bytes: st.downloaded_bytes || 0,
+              total_bytes: st.total_bytes || 0,
+              target_version: updateInfo.latest_version || '',
+              message: st.message || '',
+            }));
+            if (st.status === 'failed' || st.status === 'permission_required' || st.status === 'installing') {
+              clearInterval(poll);
+              if (st.status !== 'installing') setInstallingUpdate(false);
+            }
+          } catch {}
+        }, 500);
+      } catch (err) {
+        setInstallingUpdate(false);
+        showToast({
+          title: 'In-App Update Failed',
+          message: err?.message || 'Could not start in-app APK download.',
+          type: 'error',
+        });
+      }
+      return;
+    }
 
     if (!isDesktopApp && updateInfo?.download_url) {
       openDownloadLink(updateInfo.download_url);

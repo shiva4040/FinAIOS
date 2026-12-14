@@ -4,8 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.content.BroadcastReceiver
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
@@ -14,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.view.Gravity
@@ -23,7 +27,9 @@ import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
@@ -33,16 +39,66 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        private const val LOCAL_APP_ORIGIN = "https://appassets.androidplatform.net"
+        private const val LOCAL_LOGIN_URL = "$LOCAL_APP_ORIGIN/login?mobile=android"
         private const val CLOUD_LOGIN_URL = "https://finaios.vercel.app/login?mobile=android"
+    }
+
+    private fun hasBundledDist(): Boolean {
+        return try {
+            assets.open("dist/index.html").use { true }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun appStartUrl(): String = if (hasBundledDist()) LOCAL_LOGIN_URL else CLOUD_LOGIN_URL
+
+    private fun mimeTypeFor(path: String): String {
+        val lower = path.lowercase()
+        return when {
+            lower.endsWith(".html") -> "text/html"
+            lower.endsWith(".js") || lower.endsWith(".mjs") -> "application/javascript"
+            lower.endsWith(".css") -> "text/css"
+            lower.endsWith(".json") -> "application/json"
+            lower.endsWith(".svg") -> "image/svg+xml"
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".webp") -> "image/webp"
+            lower.endsWith(".ico") -> "image/x-icon"
+            lower.endsWith(".woff2") -> "font/woff2"
+            lower.endsWith(".woff") -> "font/woff"
+            else -> "application/octet-stream"
+        }
+    }
+
+    private fun serveBundledAsset(urlPath: String): WebResourceResponse? {
+        val clean = urlPath.trimStart('/')
+        val candidate = if (clean.isEmpty() || !clean.contains('.')) "dist/index.html" else "dist/$clean"
+        return try {
+            val stream = assets.open(candidate)
+            WebResourceResponse(mimeTypeFor(candidate), "UTF-8", stream)
+        } catch (_: Exception) {
+            if (clean.contains('.')) null else try {
+                WebResourceResponse("text/html", "UTF-8", assets.open("dist/index.html"))
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 
     private lateinit var webView: WebView
@@ -52,6 +108,13 @@ class MainActivity : AppCompatActivity() {
     private var pendingSpeechLang: String = "en-IN"
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermissionRequest: PermissionRequest? = null
+    private var screenOffReceiver: BroadcastReceiver? = null
+    @Volatile private var apkUpdateState: String = "idle"
+    @Volatile private var apkUpdateProgress: Int = 0
+    @Volatile private var apkDownloadedBytes: Long = 0L
+    @Volatile private var apkTotalBytes: Long = 0L
+    @Volatile private var apkUpdateMessage: String = ""
+    @Volatile private var pendingApkFile: File? = null
 
     private val audioPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -117,6 +180,111 @@ class MainActivity : AppCompatActivity() {
         fun isSignatureValid(): Boolean {
             val current = getAppSignature()
             return current.isNotBlank() && current.equals(BuildConfig.EXPECTED_CERT_SHA256, ignoreCase = true)
+        }
+
+        @JavascriptInterface
+        fun getApkUpdateStatus(): String {
+            return JSONObject().apply {
+                put("status", apkUpdateState)
+                put("progress", apkUpdateProgress)
+                put("downloaded_bytes", apkDownloadedBytes)
+                put("total_bytes", apkTotalBytes)
+                put("message", apkUpdateMessage)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallApk(apkUrl: String): String {
+            if (apkUrl.isBlank()) {
+                return JSONObject().apply {
+                    put("started", false)
+                    put("message", "Invalid APK download URL.")
+                }.toString()
+            }
+            if (apkUpdateState == "downloading") {
+                return JSONObject().apply {
+                    put("started", true)
+                    put("message", apkUpdateMessage)
+                }.toString()
+            }
+            apkUpdateState = "downloading"
+            apkUpdateProgress = 0
+            apkDownloadedBytes = 0L
+            apkTotalBytes = 0L
+            apkUpdateMessage = "Downloading FinAIOS update..."
+
+            Thread {
+                try {
+                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                    val outFile = File(updatesDir, "FinAIOS-Update.apk")
+                    if (outFile.exists()) outFile.delete()
+
+                    var currentUrl = apkUrl
+                    var conn: HttpURLConnection? = null
+                    var redirects = 0
+                    while (redirects < 6) {
+                        val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            connectTimeout = 20000
+                            readTimeout = 30000
+                            setRequestProperty("User-Agent", "FinAIOS-Android/${BuildConfig.VERSION_NAME}")
+                        }
+                        val code = c.responseCode
+                        if (code in 300..399) {
+                            val loc = c.getHeaderField("Location")
+                            c.disconnect()
+                            if (loc.isNullOrBlank()) throw IllegalStateException("Redirect missing location")
+                            currentUrl = loc
+                            redirects++
+                        } else {
+                            conn = c
+                            break
+                        }
+                    }
+
+                    val activeConn = conn ?: throw IllegalStateException("Too many redirects")
+                    if (activeConn.responseCode !in 200..299) {
+                        throw IllegalStateException("HTTP ${activeConn.responseCode}")
+                    }
+                    val total = activeConn.contentLengthLong
+                    apkTotalBytes = if (total > 0) total else 0L
+
+                    activeConn.inputStream.use { input ->
+                        FileOutputStream(outFile).use { output ->
+                            val buf = ByteArray(16384)
+                            var read: Int
+                            var downloaded = 0L
+                            while (input.read(buf).also { read = it } != -1) {
+                                output.write(buf, 0, read)
+                                downloaded += read
+                                apkDownloadedBytes = downloaded
+                                if (total > 0) {
+                                    apkUpdateProgress = ((downloaded * 100L) / total).toInt().coerceIn(0, 99)
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                    activeConn.disconnect()
+
+                    if (!outFile.exists() || outFile.length() < 200_000L) {
+                        throw IllegalStateException("Downloaded APK appears incomplete.")
+                    }
+
+                    apkUpdateProgress = 100
+                    apkUpdateState = "installing"
+                    apkUpdateMessage = "Opening Android package installer..."
+                    runOnUiThread { launchApkInstaller(outFile) }
+                } catch (e: Exception) {
+                    apkUpdateState = "failed"
+                    apkUpdateMessage = "Update download failed: ${e.message ?: "Network error"}"
+                }
+            }.start()
+
+            return JSONObject().apply {
+                put("started", true)
+                put("message", apkUpdateMessage)
+            }.toString()
         }
 
         @JavascriptInterface
@@ -271,6 +439,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                val uri = request?.url ?: return null
+                if (uri.host == "appassets.androidplatform.net") {
+                    return serveBundledAsset(uri.path ?: "")
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 val s = uri.toString()
@@ -285,7 +464,47 @@ class MainActivity : AppCompatActivity() {
                 }
                 return false
             }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                if (request?.isForMainFrame == true) {
+                    val offlineHtml = """
+                        <!DOCTYPE html>
+                        <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+                        <style>
+                          body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#09090b;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center}
+                          .card{max-width:340px;background:#141417;border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:28px 22px}
+                          h2{margin:0 0 8px;font-size:20px}
+                          p{margin:0 0 20px;font-size:14px;color:#94a3b8;line-height:1.5}
+                          button{background:#4f46e5;color:#fff;border:0;border-radius:12px;padding:12px 20px;font-size:14px;font-weight:600;width:100%}
+                        </style></head>
+                        <body><div class="card">
+                          <h2>FinAIOS Offline</h2>
+                          <p>इंटरनेट बंद है। आपका डेटा क्लाउड से सिंक करने के लिए इंटरनेट चालू करें और फिर से कोशिश करें।</p>
+                          <button onclick="location.href='$CLOUD_LOGIN_URL'">फिर से कनेक्ट करें</button>
+                        </div></body></html>
+                    """.trimIndent()
+                    view?.loadDataWithBaseURL(null, offlineHtml, "text/html", "UTF-8", null)
+                }
+            }
         }
+
+        screenOffReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                    runOnUiThread {
+                        webView.evaluateJavascript(
+                            "window.__finaiosImmediateLockLogout && window.__finaiosImmediateLockLogout()",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+        registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -298,7 +517,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         if (!handleIntentDeepLink(intent)) {
-            webView.loadUrl(CLOUD_LOGIN_URL)
+            webView.loadUrl(appStartUrl())
         }
     }
 
@@ -401,12 +620,58 @@ class MainActivity : AppCompatActivity() {
         val rawQ = uri.encodedQuery?.takeIf { it.isNotBlank() }
         val query = if (rawQ != null) "?mobile=android&$rawQ&t=${System.currentTimeMillis()}" else "?mobile=android&t=${System.currentTimeMillis()}"
         val frag = uri.encodedFragment?.let { "#$it" } ?: ""
-        webView.loadUrl("https://finaios.vercel.app/login$query$frag")
+        val baseOrigin = if (hasBundledDist()) LOCAL_APP_ORIGIN else "https://finaios.vercel.app"
+        webView.loadUrl("$baseOrigin/login$query$frag")
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         syncSystemThemeWithWebView()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val pending = pendingApkFile
+        if (pending != null && pending.exists() && packageManager.canRequestPackageInstalls()) {
+            pendingApkFile = null
+            launchApkInstaller(pending)
+        }
+    }
+
+    override fun onDestroy() {
+        try {
+            screenOffReceiver?.let { unregisterReceiver(it) }
+        } catch (_: Exception) {
+        }
+        screenOffReceiver = null
+        super.onDestroy()
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                pendingApkFile = apkFile
+                apkUpdateState = "permission_required"
+                apkUpdateMessage = "Allow 'Install unknown apps' for FinAIOS to complete the in-app update."
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                startActivity(permIntent)
+                return
+            }
+            val apkUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            apkUpdateState = "installing"
+            apkUpdateMessage = "Installer opened. Tap Install to finish."
+            startActivity(installIntent)
+        } catch (e: Exception) {
+            apkUpdateState = "failed"
+            apkUpdateMessage = "Could not open installer: ${e.message ?: "Error"}"
+        }
     }
 
     private fun syncSystemThemeWithWebView() {

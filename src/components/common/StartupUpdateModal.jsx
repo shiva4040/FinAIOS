@@ -81,6 +81,37 @@ export const StartupUpdateModal = () => {
       (isAndroid && latestVer
         ? `https://github.com/shiva4040/finAI/releases/download/v${latestVer}/FinAIOS-Android.apk`
         : `https://github.com/shiva4040/finAI/releases/tag/v${latestVer}`);
+
+    const nativeApkUpdater = window.FinaiosNative;
+    if (nativeApkUpdater?.downloadAndInstallApk && targetUrl) {
+      setInstalling(true);
+      setProgress(0);
+      setStatusMsg(`Downloading FinAIOS v${latestVer} in-app...`);
+      try {
+        nativeApkUpdater.downloadAndInstallApk(targetUrl);
+        const poll = setInterval(() => {
+          try {
+            const raw = nativeApkUpdater.getApkUpdateStatus?.();
+            const st = raw ? JSON.parse(raw) : null;
+            if (!st) return;
+            if (typeof st.progress === 'number') setProgress(st.progress);
+            if (st.message) setStatusMsg(st.message);
+            if (st.status === 'failed' || st.status === 'permission_required') {
+              clearInterval(poll);
+              setInstalling(false);
+            } else if (st.status === 'installing') {
+              clearInterval(poll);
+              setProgress(100);
+            }
+          } catch {}
+        }, 500);
+      } catch {
+        setInstalling(false);
+        setStatusMsg('Could not start in-app APK download.');
+      }
+      return;
+    }
+
     window.location.href = targetUrl;
     setVisible(false);
   };

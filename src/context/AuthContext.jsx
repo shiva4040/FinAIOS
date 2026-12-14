@@ -144,28 +144,39 @@ export const AuthProvider = ({ children }) => {
   }, [loadCurrentUser]);
 
   useEffect(() => {
-    let hiddenAt = 0;
-    const onVisibility = () => {
+    const immediateLockLogout = () => {
       try {
         const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
         if (!lockOnScreen) return;
-        if (document.visibilityState === 'hidden') {
-          hiddenAt = Date.now();
-        } else if (document.visibilityState === 'visible') {
-          if (hiddenAt > 0 && Date.now() - hiddenAt >= 8000 && apiClient.getToken()) {
-            sessionStorage.removeItem('finaios_locked_pending');
-            sessionStorage.removeItem('finaios_session_alive');
-            apiClient.clearTokens();
-            writeCachedUser(null);
-            setUser(null);
-            setIsAuthenticated(false);
-          }
-          hiddenAt = 0;
+        sessionStorage.removeItem('finaios_locked_pending');
+        sessionStorage.removeItem('finaios_session_alive');
+        apiClient.clearTokens();
+        writeCachedUser(null);
+        setUser(null);
+        setIsAuthenticated(false);
+      } catch {}
+    };
+
+    window.__finaiosImmediateLockLogout = immediateLockLogout;
+
+    const onVisibility = () => {
+      try {
+        // Android APK uses native ACTION_SCREEN_OFF -> __finaiosImmediateLockLogout so app-switching isn't broken.
+        if (window.FinaiosNative) return;
+        const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
+        if (!lockOnScreen) return;
+        if (document.visibilityState === 'hidden' && apiClient.getToken()) {
+          immediateLockLogout();
         }
       } catch {}
     };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (window.__finaiosImmediateLockLogout === immediateLockLogout) {
+        delete window.__finaiosImmediateLockLogout;
+      }
+    };
   }, []);
 
   const login = async (email, password, rememberMe = true) => {
@@ -312,19 +323,16 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
-    try {
-      const refreshToken = apiClient.getRefreshToken();
-      if (refreshToken) {
-        await authApi.logout(refreshToken);
-      }
-    } catch (e) {
-      console.warn('Backend logout failed:', e);
-    } finally {
-      apiClient.clearTokens();
-      writeCachedUser(null);
-      purgeLegacyLocalStorage();
-      setUser(null);
-      setIsAuthenticated(false);
+    const refreshToken = apiClient.getRefreshToken();
+    apiClient.clearTokens();
+    writeCachedUser(null);
+    purgeLegacyLocalStorage();
+    setUser(null);
+    setIsAuthenticated(false);
+    if (refreshToken) {
+      authApi.logout(refreshToken).catch((e) => {
+        console.warn('Backend logout failed:', e);
+      });
     }
   };
 
