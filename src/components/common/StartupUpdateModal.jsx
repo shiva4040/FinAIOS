@@ -112,8 +112,23 @@ export const StartupUpdateModal = () => {
       return;
     }
 
-    window.location.href = targetUrl;
-    setVisible(false);
+    setInstalling(true);
+    setProgress(25);
+    setStatusMsg(`Downloading FinAIOS v${latestVer} in-app...`);
+    try {
+      const a = document.createElement('a');
+      a.href = targetUrl;
+      a.download = updateInfo.asset_name || `FinAIOS-${latestVer}`;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 1000);
+      setProgress(100);
+      setStatusMsg('Download started inside app. Open the downloaded file to finish installing.');
+    } catch {
+      setInstalling(false);
+      setStatusMsg('Could not start download.');
+    }
   };
 
   return (
