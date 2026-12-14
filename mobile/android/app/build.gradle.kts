@@ -11,7 +11,7 @@ android {
         applicationId = "in.finaios.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
+        versionCode = 32
         versionName = "2.2.4"
         buildConfigField(
             "String",
@@ -63,7 +63,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
-    implementation("org.mozilla.geckoview:geckoview:133.0.20241209150345")
+    implementation("androidx.webkit:webkit:1.11.0")
     implementation("androidx.browser:browser:1.8.0")
     testImplementation("junit:junit:4.13.2")
 }
