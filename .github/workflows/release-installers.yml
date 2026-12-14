@@ -242,6 +242,7 @@ jobs:
   build-ios:
     needs: build-frontend
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -265,7 +266,7 @@ jobs:
           path: release-ios/FinAIOS-iOS.ipa
 
   publish-release:
-    needs: [build-windows, build-linux, build-macos, build-android, build-ios]
+    needs: [build-windows, build-linux, build-macos, build-android]
     if: ${{ !cancelled() && needs.build-windows.result == 'success' && needs.build-linux.result == 'success' && needs.build-android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -293,5 +294,23 @@ jobs:
             - **iOS (Swift):** `FinAIOS-iOS.ipa`
           files: |
             artifacts/FinAIOS-*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  attach-ios-release:
+    needs: [publish-release, build-ios]
+    if: ${{ !cancelled() && needs.build-ios.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-ios
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.4' }}
+          fail_on_unmatched_files: false
+          files: |
+            artifacts/FinAIOS-iOS.ipa
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
