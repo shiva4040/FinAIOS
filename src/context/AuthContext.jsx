@@ -146,14 +146,10 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const onVisibility = () => {
       try {
-        const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
+        const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') !== 'false';
         if (!lockOnScreen) return;
         if (document.visibilityState === 'hidden') {
           if (apiClient.getToken()) {
-            sessionStorage.setItem('finaios_locked_pending', '1');
-          }
-        } else if (document.visibilityState === 'visible') {
-          if (sessionStorage.getItem('finaios_locked_pending') === '1') {
             sessionStorage.removeItem('finaios_locked_pending');
             sessionStorage.removeItem('finaios_session_alive');
             apiClient.clearTokens();

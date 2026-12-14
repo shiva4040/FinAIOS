@@ -47,6 +47,7 @@ export const UdhaarPage = () => {
   const [paymentProfile, setPaymentProfile] = useState({ upi_id: '', payee_name: '' });
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState('due_desc'); // 'due_desc' | 'due_asc' | 'name_asc' | 'newest'
   const [selectedPersonKey, setSelectedPersonKey] = useState(null);
 
   // Create Udhaar Modal
@@ -249,8 +250,12 @@ export const UdhaarPage = () => {
         p.latestDate = entry.created_at;
       }
     }
-    return Array.from(map.values()).sort((a, b) => b.totalRemaining - a.totalRemaining);
-  }, [filtered]);
+    const list = Array.from(map.values());
+    if (sortBy === 'due_asc') return list.sort((a, b) => a.totalRemaining - b.totalRemaining);
+    if (sortBy === 'name_asc') return list.sort((a, b) => a.name.localeCompare(b.name));
+    if (sortBy === 'newest') return list.sort((a, b) => (b.latestDate || '').localeCompare(a.latestDate || ''));
+    return list.sort((a, b) => b.totalRemaining - a.totalRemaining);
+  }, [filtered, sortBy]);
 
   const activePerson = useMemo(
     () => (selectedPersonKey ? groupedPersons.find((p) => p.key === selectedPersonKey) || null : null),
@@ -325,15 +330,28 @@ export const UdhaarPage = () => {
         </div>
       </div>
 
-      {/* Search */}
+      {/* Search & Sort */}
       {!activePerson && (
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search person by name, mobile number, or email..."
-          className="w-full sm:max-w-sm px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 text-xs"
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search person by name, mobile number, or email..."
+            className="w-full sm:max-w-sm px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 text-xs"
+          />
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Sort Udhaar accounts"
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+          >
+            <option value="due_desc">Sort: Highest Due</option>
+            <option value="due_asc">Sort: Lowest Due</option>
+            <option value="name_asc">Sort: Name A–Z</option>
+            <option value="newest">Sort: Latest Activity</option>
+          </select>
+        </div>
       )}
 
       {/* Person-wise Khata Directory OR Selected Person Ledger */}

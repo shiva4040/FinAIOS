@@ -425,13 +425,14 @@ class FinancialAssistant:
             if fast_res is not None:
                 assistant_reply, tools_called = fast_res
                 provider_used = "local-fast"
-                effective_tokens = self._calculate_turn_tokens(0, tools_called)
-                tokens_spent = effective_tokens
-                pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
-                await self.session.flush()
-                self.free_tokens_used = int(pref.ai_free_tokens_used)
-                self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
-                self.trial_exhausted = self.free_tokens_remaining <= 0
+                if self.key_source != "user":
+                    effective_tokens = self._calculate_turn_tokens(0, tools_called)
+                    tokens_spent = effective_tokens
+                    pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
+                    await self.session.flush()
+                    self.free_tokens_used = int(pref.ai_free_tokens_used)
+                    self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+                    self.trial_exhausted = self.free_tokens_remaining <= 0
             elif self.client:
                 try:
                     assistant_reply, tools_called, tokens_spent = await self._run_openai_flow(past_messages, currency)
@@ -440,16 +441,28 @@ class FinancialAssistant:
                         assistant_reply, det_tools = await self._run_deterministic_flow(message, currency, past_messages)
                         tools_called = tools_called or det_tools
                     provider_used = self.active_provider
-                    effective_tokens = self._calculate_turn_tokens(tokens_spent, tools_called)
-                    tokens_spent = effective_tokens
-                    pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
-                    await self.session.flush()
-                    self.free_tokens_used = int(pref.ai_free_tokens_used)
-                    self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
-                    self.trial_exhausted = self.free_tokens_remaining <= 0
+                    if self.key_source != "user":
+                        effective_tokens = self._calculate_turn_tokens(tokens_spent, tools_called)
+                        tokens_spent = effective_tokens
+                        pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
+                        await self.session.flush()
+                        self.free_tokens_used = int(pref.ai_free_tokens_used)
+                        self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+                        self.trial_exhausted = self.free_tokens_remaining <= 0
                 except Exception as e:
                     logger.warning(f"LLM API call failed or unavailable: {str(e)}. Falling back to deterministic tool execution.")
                     assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
+                    if self.key_source != "user":
+                        effective_tokens = self._calculate_turn_tokens(0, tools_called)
+                        tokens_spent = effective_tokens
+                        pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
+                        await self.session.flush()
+                        self.free_tokens_used = int(pref.ai_free_tokens_used)
+                        self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
+                        self.trial_exhausted = self.free_tokens_remaining <= 0
+            else:
+                assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
+                if self.key_source != "user":
                     effective_tokens = self._calculate_turn_tokens(0, tools_called)
                     tokens_spent = effective_tokens
                     pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
@@ -457,15 +470,6 @@ class FinancialAssistant:
                     self.free_tokens_used = int(pref.ai_free_tokens_used)
                     self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
                     self.trial_exhausted = self.free_tokens_remaining <= 0
-            else:
-                assistant_reply, tools_called = await self._run_deterministic_flow(message, currency, past_messages)
-                effective_tokens = self._calculate_turn_tokens(0, tools_called)
-                tokens_spent = effective_tokens
-                pref.ai_free_tokens_used = self.free_tokens_used + effective_tokens
-                await self.session.flush()
-                self.free_tokens_used = int(pref.ai_free_tokens_used)
-                self.free_tokens_remaining = max(0, self.free_tokens_limit - self.free_tokens_used)
-                self.trial_exhausted = self.free_tokens_remaining <= 0
 
         # 4. Save assistant message
         await self.repo.add_message(conv.id, "assistant", assistant_reply)

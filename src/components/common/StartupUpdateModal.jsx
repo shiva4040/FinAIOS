@@ -22,8 +22,22 @@ export const StartupUpdateModal = () => {
       systemApi
         .checkUpdates(true)
         .then((res) => {
-          if (!active || !res?.update_available) return;
-          setUpdateInfo(res);
+          if (!active || !res) return;
+          let finalRes = res;
+          const nativeVer = typeof window !== 'undefined' ? window.FinaiosNative?.getAppVersion?.() : '';
+          if (nativeVer && typeof nativeVer === 'string') {
+            const cleanNative = nativeVer.replace(/^[vV]/, '').trim();
+            const verParts = (v) => String(v || '0').split('.').map((n) => parseInt(n, 10) || 0);
+            const a = verParts(res.latest_version);
+            const b = verParts(cleanNative);
+            finalRes = {
+              ...res,
+              current_version: cleanNative,
+              update_available: a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2]))),
+            };
+          }
+          if (!finalRes.update_available) return;
+          setUpdateInfo(finalRes);
           setVisible(true);
         })
         .catch(() => {});

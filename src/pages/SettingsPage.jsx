@@ -135,9 +135,9 @@ export const SettingsPage = () => {
   });
   const [lockOnScreenLock, setLockOnScreenLock] = useState(() => {
     try {
-      return localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
+      return localStorage.getItem('finaios_lock_on_screen_lock') !== 'false';
     } catch {
-      return false;
+      return true;
     }
   });
   const [exportingCloud, setExportingCloud] = useState(false);
@@ -1958,7 +1958,7 @@ export const SettingsPage = () => {
             <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
               {updateInfo?.update_available
                 ? `v${updateInfo.latest_version} Available`
-                : `v${updateInfo?.current_version || '2.2.2'} Latest`}
+                : `v${updateInfo?.current_version || '2.2.3'} Latest`}
             </Badge>
           </div>
 
@@ -1966,13 +1966,13 @@ export const SettingsPage = () => {
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
               <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
-                v{updateInfo?.current_version || '2.2.2'}
+                v{updateInfo?.current_version || '2.2.3'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
               <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
-                v{updateInfo?.latest_version || '2.2.2'}
+                v{updateInfo?.latest_version || '2.2.3'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
@@ -1991,7 +1991,7 @@ export const SettingsPage = () => {
                     Release Notes
                   </span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
-                    v{updateInfo?.latest_version || '2.2.2'}
+                    v{updateInfo?.latest_version || '2.2.3'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 font-mono">

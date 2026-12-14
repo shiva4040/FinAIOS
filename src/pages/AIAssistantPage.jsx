@@ -45,6 +45,7 @@ import {
   ChevronDown,
   ChevronRight,
   Gauge,
+  Paperclip,
 } from 'lucide-react';
 
 export const AIAssistantPage = () => {
@@ -86,6 +87,7 @@ export const AIAssistantPage = () => {
   const [voiceStatus, setVoiceStatus] = useState(''); // '' | 'listening' | 'muted' | 'transcribing'
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [attachedFile, setAttachedFile] = useState(null);
 
   // History Drawer (3-line toggle) & 3-dot per-conversation action menu
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
@@ -113,6 +115,7 @@ export const AIAssistantPage = () => {
   const silenceTimeoutRef = useRef(null);
   const handsFreeVoiceRef = useRef(false);
   const vadCleanupRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   // Load conversations on mount cleanly WITHOUT snapping back when New Chat resets activeConvId to null
   const loadConversations = useCallback(async () => {
@@ -122,10 +125,7 @@ export const AIAssistantPage = () => {
     try {
       const convList = await assistantApi.getConversations(30);
       setConversations(convList);
-      if (convList.length > 0 && !hasInitializedConvRef.current) {
-        hasInitializedConvRef.current = true;
-        setActiveConvId(convList[0].id);
-      }
+      hasInitializedConvRef.current = true;
     } catch (err) {
       console.error('Failed to load conversations:', err);
     }
@@ -204,8 +204,13 @@ export const AIAssistantPage = () => {
 
   // Send message
   const handleSendMessage = async (textToSend, { fromVoice = false } = {}) => {
-    const text = (textToSend || inputMessage).trim();
-    if (!text || isSubmitting) return;
+    const rawText = (textToSend || inputMessage).trim();
+    if ((!rawText && !attachedFile) || isSubmitting) return;
+    const attachPrefix = attachedFile
+      ? `[Attachment: ${attachedFile.name}]${attachedFile.previewText ? `\n${attachedFile.previewText}` : ''}\n`
+      : '';
+    const text = `${attachPrefix}${rawText || `Analyze attached file: ${attachedFile?.name}`}`.trim();
+    setAttachedFile(null);
 
     // Auto-stop active microphone / speech recognition when user clicks Send
     if (isRecording || recognitionRef.current || (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive')) {
@@ -722,10 +727,10 @@ export const AIAssistantPage = () => {
               sumSq += v * v;
             }
             const rms = Math.sqrt(sumSq / dataArr.length);
-            if (rms > 0.03) {
+            if (rms > 0.02) {
               spokeAtLeastOnce = true;
               lastSpeechTs = Date.now();
-            } else if (spokeAtLeastOnce && Date.now() - lastSpeechTs > 1600) {
+            } else if (spokeAtLeastOnce && Date.now() - lastSpeechTs > 1000) {
               active = false;
               clearInterval(iv);
               try {
@@ -824,7 +829,7 @@ export const AIAssistantPage = () => {
               } catch {}
               handleSendMessage(toSend, { fromVoice: true });
             }
-          }, 1500);
+          }, 900);
         }
       };
       recognition.onerror = async (event) => {
@@ -861,6 +866,17 @@ export const AIAssistantPage = () => {
           return;
         }
         if (!manualStopRef.current && !skipVoiceAutoSendRef.current) {
+          const pendingSpoken = (accumulatedTranscriptRef.current || latestTranscript).trim();
+          if (pendingSpoken) {
+            accumulatedTranscriptRef.current = '';
+            finalTranscript = '';
+            latestTranscript = '';
+            stopVoiceTimer();
+            setIsRecording(false);
+            setVoiceStatus('');
+            handleSendMessage(pendingSpoken, { fromVoice: true });
+            return;
+          }
           try {
             recognition.start();
             return;
@@ -1512,7 +1528,48 @@ export const AIAssistantPage = () => {
                 </span>
               </div>
             )}
+            {attachedFile && (
+              <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 text-xs text-indigo-700 dark:text-indigo-200">
+                <span className="truncate font-medium">Attached: {attachedFile.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setAttachedFile(null)}
+                  className="p-0.5 hover:text-rose-500"
+                  aria-label="Remove attachment"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             <div className="flex items-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,.pdf,.csv,.txt"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  let previewText = '';
+                  if (file.type.startsWith('text/') || /\.(csv|txt)$/i.test(file.name)) {
+                    try {
+                      previewText = (await file.text()).slice(0, 1500);
+                    } catch {}
+                  }
+                  setAttachedFile({ name: file.name, type: file.type, previewText });
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isSubmitting}
+                className="h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 hover:bg-indigo-50 dark:bg-white/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 transition-colors"
+                title="Attach receipt, CSV, or file"
+                aria-label="Attach file"
+              >
+                <Paperclip className="w-4 h-4" />
+              </button>
               <textarea
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
@@ -1557,7 +1614,7 @@ export const AIAssistantPage = () => {
 
               <button
                 type="submit"
-                disabled={!inputMessage.trim() || isSubmitting}
+                disabled={(!inputMessage.trim() && !attachedFile) || isSubmitting}
                 className="h-[44px] w-[44px] shrink-0 flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:hover:bg-indigo-600 text-white transition-all shadow-md"
                 aria-label="Send message"
               >
@@ -1569,7 +1626,7 @@ export const AIAssistantPage = () => {
             </p>
             {(() => {
               const currentTier = (aiConfig?.plan_tier || user?.plan_tier || 'basic').toLowerCase();
-              const hasCustomKey = Boolean(aiConfig?.has_custom_key);
+              const hasCustomKey = Boolean(aiConfig?.has_custom_key || aiConfig?.source === 'user');
               const activeModelId = aiConfig?.model_name || 'gemini-2.5-flash-lite';
               const totalLimit = Math.max(1, aiConfig?.free_tokens_limit ?? 1000);
               const usedTokens = Math.max(0, aiConfig?.free_tokens_used ?? 0);
@@ -1751,7 +1808,7 @@ export const AIAssistantPage = () => {
                                   {currentTier === 'gold' ? 'Gold Executive' : currentTier === 'pro' ? 'Silver Pro' : 'Starter Free'}
                                 </div>
                                 <div className="text-[10px] text-slate-500">
-                                  {weeklyPctLeft}% credits left
+                                  {hasCustomKey ? 'Unlimited · Own API Key' : `${weeklyPctLeft}% credits left`}
                                 </div>
                               </div>
                               {currentTier !== 'gold' && (
@@ -1769,7 +1826,7 @@ export const AIAssistantPage = () => {
                             </div>
                           </div>
 
-                          {showUsagePanel && (
+                          {showUsagePanel && !hasCustomKey && (
                             <div className="w-60 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 shadow-2xl p-3 space-y-3">
                               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                                 Live Credit Usage

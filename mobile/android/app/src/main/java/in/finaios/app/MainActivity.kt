@@ -24,6 +24,7 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
@@ -236,8 +237,14 @@ class MainActivity : AppCompatActivity() {
                 val host = uri.host ?: ""
                 if (host.contains("accounts.google.com") || s.contains("/api/v1/auth/google/login")) {
                     try {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        val customTabs = CustomTabsIntent.Builder().setShowTitle(true).build()
+                        customTabs.intent.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
+                        customTabs.launchUrl(this@MainActivity, uri)
                     } catch (_: Exception) {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        } catch (_: Exception) {
+                        }
                     }
                     return true
                 }

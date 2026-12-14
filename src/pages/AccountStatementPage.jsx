@@ -20,8 +20,10 @@ export const AccountStatementPage = () => {
   const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'Income' | 'Expense' | 'Udhaar'
+  const [sortBy, setSortBy] = useState('date_desc'); // 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc'
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState(todayISO);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
 
   // Strictly date-sorted ledger entries up to selected To-Date (defaults to today)
   const sortedStatement = useMemo(() => {
@@ -46,12 +48,23 @@ export const AccountStatementPage = () => {
       .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
     let running = 0;
-    return filtered.map((tx) => {
+    const withBalance = filtered.map((tx) => {
       const amt = Number(tx.amount || 0);
       running += tx.type === 'Income' ? amt : -amt;
       return { ...tx, runningBalance: running };
     });
-  }, [transactions, fromDate, toDate, typeFilter, searchQuery]);
+
+    if (sortBy === 'date_desc') {
+      return [...withBalance].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    }
+    if (sortBy === 'amount_desc') {
+      return [...withBalance].sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
+    }
+    if (sortBy === 'amount_asc') {
+      return [...withBalance].sort((a, b) => Number(a.amount || 0) - Number(b.amount || 0));
+    }
+    return withBalance;
+  }, [transactions, fromDate, toDate, typeFilter, searchQuery, sortBy]);
 
   const totals = useMemo(() => {
     let credits = 0;
@@ -108,7 +121,7 @@ export const AccountStatementPage = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" icon={Printer} onClick={() => window.print()}>
+            <Button variant="secondary" size="sm" icon={Printer} onClick={() => setPrintModalOpen(true)}>
               Print / PDF
             </Button>
             <Button
@@ -193,6 +206,18 @@ export const AccountStatementPage = () => {
                 className="bg-transparent text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
               />
             </div>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Sort statement"
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+            >
+              <option value="date_desc">Sort: Newest</option>
+              <option value="date_asc">Sort: Oldest</option>
+              <option value="amount_desc">Sort: Highest ₹</option>
+              <option value="amount_asc">Sort: Lowest ₹</option>
+            </select>
 
             {['all', 'Income', 'Expense', 'Udhaar'].map((opt) => (
               <button
@@ -298,6 +323,93 @@ export const AccountStatementPage = () => {
           </table>
         </div>
       </div>
+      {/* Custom Date Range Print / PDF Modal */}
+      {printModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                Print / PDF Custom Date Range
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPrintModalOpen(false)}
+                className="text-xs text-slate-400 hover:text-slate-200 px-2 py-1"
+              >
+                Close
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              {[
+                { label: 'Last 7 Days', days: 7 },
+                { label: 'Last 30 Days', days: 30 },
+                { label: 'This Month', days: 'month' },
+                { label: 'All Time', days: 'all' },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => {
+                    const now = new Date();
+                    setToDate(now.toISOString().slice(0, 10));
+                    if (p.days === 'all') {
+                      setFromDate('');
+                    } else if (p.days === 'month') {
+                      setFromDate(`${now.toISOString().slice(0, 7)}-01`);
+                    } else {
+                      const d = new Date(now.getTime() - p.days * 86400000);
+                      setFromDate(d.toISOString().slice(0, 10));
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-200 hover:border-indigo-500/40"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">From Date</label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 text-slate-800 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">To Date</label>
+                <input
+                  type="date"
+                  value={toDate}
+                  max={todayISO}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950/60 text-slate-800 dark:text-slate-100"
+                />
+              </div>
+            </div>
+            <div className="text-[11px] text-slate-500">
+              Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{sortedStatement.length}</span> entries in selected range.
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setPrintModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Printer}
+                onClick={() => {
+                  setPrintModalOpen(false);
+                  setTimeout(() => window.print(), 150);
+                }}
+              >
+                Print / Save PDF
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
