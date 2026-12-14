@@ -16,6 +16,9 @@
   #root {
     overflow-x: hidden;
     min-height: 100%;
+    font-family: 'Inter', 'Noto Sans Devanagari', system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    letter-spacing: normal;
     font-variant-numeric: tabular-nums;
   }
 

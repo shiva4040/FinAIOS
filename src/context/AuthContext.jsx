@@ -144,12 +144,15 @@ export const AuthProvider = ({ children }) => {
   }, [loadCurrentUser]);
 
   useEffect(() => {
+    let hiddenAt = 0;
     const onVisibility = () => {
       try {
-        const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') !== 'false';
+        const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
         if (!lockOnScreen) return;
         if (document.visibilityState === 'hidden') {
-          if (apiClient.getToken()) {
+          hiddenAt = Date.now();
+        } else if (document.visibilityState === 'visible') {
+          if (hiddenAt > 0 && Date.now() - hiddenAt >= 8000 && apiClient.getToken()) {
             sessionStorage.removeItem('finaios_locked_pending');
             sessionStorage.removeItem('finaios_session_alive');
             apiClient.clearTokens();
@@ -157,6 +160,7 @@ export const AuthProvider = ({ children }) => {
             setUser(null);
             setIsAuthenticated(false);
           }
+          hiddenAt = 0;
         }
       } catch {}
     };

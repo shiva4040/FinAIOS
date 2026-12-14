@@ -135,9 +135,9 @@ export const SettingsPage = () => {
   });
   const [lockOnScreenLock, setLockOnScreenLock] = useState(() => {
     try {
-      return localStorage.getItem('finaios_lock_on_screen_lock') !== 'false';
+      return localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
     } catch {
-      return true;
+      return false;
     }
   });
   const [exportingCloud, setExportingCloud] = useState(false);

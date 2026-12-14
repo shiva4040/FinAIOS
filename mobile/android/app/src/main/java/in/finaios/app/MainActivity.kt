@@ -3,10 +3,12 @@ package `in`.finaios.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +16,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
 import android.util.Base64
+import android.view.Gravity
+import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -21,6 +26,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -166,6 +173,10 @@ class MainActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             useWideViewPort = true
+            userAgentString = (userAgentString ?: "").replace("; wv", "")
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
             loadWithOverviewMode = true
             userAgentString = (userAgentString ?: "").replace("; wv", "")
         }
@@ -236,16 +247,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val host = uri.host ?: ""
                 if (host.contains("accounts.google.com") || s.contains("/api/v1/auth/google/login")) {
-                    try {
-                        val customTabs = CustomTabsIntent.Builder().setShowTitle(true).build()
-                        customTabs.intent.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
-                        customTabs.launchUrl(this@MainActivity, uri)
-                    } catch (_: Exception) {
-                        try {
-                            startActivity(Intent(Intent.ACTION_VIEW, uri))
-                        } catch (_: Exception) {
-                        }
-                    }
+                    openInAppLoginDialog(s)
                     return true
                 }
                 return false
@@ -265,6 +267,86 @@ class MainActivity : AppCompatActivity() {
         if (!handleIntentDeepLink(intent)) {
             webView.loadUrl(CLOUD_LOGIN_URL)
         }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openInAppLoginDialog(url: String) {
+        val dialog = Dialog(this, android.R.style.Theme_DeviceDefault_Light_NoActionBar_Fullscreen)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.WHITE)
+        }
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(32, 24, 32, 24)
+            setBackgroundColor(Color.parseColor("#F8FAFC"))
+        }
+        val titleView = TextView(this).apply {
+            text = "Sign in with Google — FinAIOS"
+            textSize = 15f
+            setTextColor(Color.parseColor("#0F172A"))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 18f
+            setPadding(24, 8, 8, 8)
+            setTextColor(Color.parseColor("#475569"))
+            setOnClickListener { dialog.dismiss() }
+        }
+        topBar.addView(titleView)
+        topBar.addView(closeBtn)
+
+        val oauthWebView = WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.databaseEnabled = true
+            settings.userAgentString = (settings.userAgentString ?: "").replace("; wv", "")
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(oauthWebView, true)
+
+        oauthWebView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val u = request?.url ?: return false
+                val str = u.toString()
+                if (str.startsWith("finaios://")) {
+                    CookieManager.getInstance().flush()
+                    dialog.dismiss()
+                    handleDeepLink(u)
+                    return true
+                }
+                if (str.contains("access_token=") || str.contains("google_error=")) {
+                    CookieManager.getInstance().flush()
+                    dialog.dismiss()
+                    webView.loadUrl(str)
+                    return true
+                }
+                return false
+            }
+        }
+
+        root.addView(topBar)
+        root.addView(oauthWebView)
+        dialog.setContentView(root)
+        dialog.setOnDismissListener {
+            try {
+                oauthWebView.destroy()
+            } catch (_: Exception) {
+            }
+        }
+        dialog.show()
+        oauthWebView.loadUrl(url)
     }
 
     override fun onNewIntent(intent: Intent) {

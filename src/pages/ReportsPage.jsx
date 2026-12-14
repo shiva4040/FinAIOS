@@ -388,17 +388,23 @@ export const ReportsPage = () => {
             <span className="text-xs font-mono text-slate-300 font-semibold">Live Ledger</span>
           </div>
 
-          <div className="h-52 w-full relative flex items-center justify-center">
+          <div className="h-56 w-full relative flex items-center justify-center">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={reportExpensePieData}
                   cx="50%"
                   cy="50%"
-                  innerRadius={50}
-                  outerRadius={75}
+                  innerRadius={44}
+                  outerRadius={66}
                   paddingAngle={hasReportExpenseSlices ? 3 : 0}
                   dataKey="value"
+                  labelLine={hasReportExpenseSlices}
+                  label={
+                    hasReportExpenseSlices
+                      ? ({ name, percent }) => `${name} (${Math.round((percent || 0) * 100)}%)`
+                      : false
+                  }
                 >
                   {reportExpensePieData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
@@ -423,6 +429,12 @@ export const ReportsPage = () => {
                 )}
               </PieChart>
             </ResponsiveContainer>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Total</span>
+              <span className="text-xs font-bold font-mono text-slate-900 dark:text-slate-100">
+                {formatCurrency(reportExpenseBreakdown.reduce((s, c) => s + (Number(c.value) || 0), 0), currency)}
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs max-h-36 overflow-y-auto">
@@ -453,17 +465,23 @@ export const ReportsPage = () => {
             </span>
           </div>
 
-          <div className="h-52 w-full relative flex items-center justify-center">
+          <div className="h-56 w-full relative flex items-center justify-center">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
                   data={invoicePieData}
                   cx="50%"
                   cy="50%"
-                  innerRadius={50}
-                  outerRadius={75}
+                  innerRadius={44}
+                  outerRadius={66}
                   paddingAngle={hasInvoiceSlices ? 3 : 0}
                   dataKey="value"
+                  labelLine={hasInvoiceSlices}
+                  label={
+                    hasInvoiceSlices
+                      ? ({ name, percent }) => `${name} (${Math.round((percent || 0) * 100)}%)`
+                      : false
+                  }
                 >
                   {invoicePieData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} stroke="none" />
@@ -488,24 +506,30 @@ export const ReportsPage = () => {
                 )}
               </PieChart>
             </ResponsiveContainer>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400">Total</span>
+              <span className="text-xs font-bold font-mono text-slate-900 dark:text-slate-100">
+                {formatCurrency((invoiceSummary.paid || 0) + (invoiceSummary.pending || 0) + (invoiceSummary.overdue || 0), currency)}
+              </span>
+            </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-white/10 text-xs">
+          <div className="grid grid-cols-3 gap-2 mt-2 pt-2 border-t border-slate-200/70 dark:border-white/10 text-xs">
             <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-center">
-              <span className="text-[10px] text-emerald-400 uppercase font-bold block">Paid</span>
-              <span className="font-mono font-bold text-slate-100 text-xs">
+              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 uppercase font-bold block">Paid</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100 text-xs">
                 {formatCurrency(invoiceSummary.paid, currency)}
               </span>
             </div>
             <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-center">
-              <span className="text-[10px] text-amber-400 uppercase font-bold block">Pending</span>
-              <span className="font-mono font-bold text-slate-100 text-xs">
+              <span className="text-[10px] text-amber-600 dark:text-amber-400 uppercase font-bold block">Pending</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100 text-xs">
                 {formatCurrency(invoiceSummary.pending, currency)}
               </span>
             </div>
             <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/20 text-center">
-              <span className="text-[10px] text-rose-400 uppercase font-bold block">Overdue</span>
-              <span className="font-mono font-bold text-rose-300 text-xs">
+              <span className="text-[10px] text-rose-600 dark:text-rose-400 uppercase font-bold block">Overdue</span>
+              <span className="font-mono font-bold text-rose-600 dark:text-rose-300 text-xs">
                 {formatCurrency(invoiceSummary.overdue, currency)}
               </span>
             </div>

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, formatDate } from '../utils/formatters';
 import { saveFileDownload } from '../utils/download';
 import { Button } from '../components/common/Button';
 import {
@@ -264,7 +264,12 @@ export const AccountStatementPage = () => {
                       className="hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition-colors"
                     >
                       <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {(tx.date || '').slice(0, 10)}
+                        <div>{formatDate(tx.date)}</div>
+                        {tx.createdAt && (
+                          <div className="text-[10px] text-slate-500">
+                            {new Date(tx.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2">
