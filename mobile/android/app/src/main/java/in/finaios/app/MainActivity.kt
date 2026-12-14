@@ -36,6 +36,7 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -80,10 +81,42 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getAppVersion(): String {
             return try {
-                packageManager.getPackageInfo(packageName, 0).versionName ?: "2.2.0"
+                packageManager.getPackageInfo(packageName, 0).versionName ?: BuildConfig.VERSION_NAME
             } catch (_: Exception) {
-                "2.2.0"
+                BuildConfig.VERSION_NAME
             }
+        }
+
+        @JavascriptInterface
+        fun getAppSignature(): String {
+            return try {
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PackageManager.GET_SIGNING_CERTIFICATES
+                } else {
+                    @Suppress("DEPRECATION")
+                    PackageManager.GET_SIGNATURES
+                }
+                val pkgInfo = packageManager.getPackageInfo(packageName, flags)
+                val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pkgInfo.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+                } else {
+                    @Suppress("DEPRECATION")
+                    pkgInfo.signatures?.firstOrNull()?.toByteArray()
+                } ?: return ""
+                val digest = MessageDigest.getInstance("SHA-256").digest(sigBytes)
+                digest.joinToString("") { "%02X".format(it) }
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun getExpectedSignature(): String = BuildConfig.EXPECTED_CERT_SHA256
+
+        @JavascriptInterface
+        fun isSignatureValid(): Boolean {
+            val current = getAppSignature()
+            return current.isNotBlank() && current.equals(BuildConfig.EXPECTED_CERT_SHA256, ignoreCase = true)
         }
 
         @JavascriptInterface

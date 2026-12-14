@@ -11,13 +11,36 @@ android {
         applicationId = "in.finaios.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 30
-        versionName = "2.2.3"
+        versionCode = 31
+        versionName = "2.2.4"
+        buildConfigField(
+            "String",
+            "EXPECTED_CERT_SHA256",
+            "\"AECD0E215D6C3EE15DD08B9CAF117CA450F63F88E3CBD08CC0457507297D106D\""
+        )
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    signingConfigs {
+        create("release") {
+            val envPath = System.getenv("FINAIOS_KEYSTORE_PATH")
+            storeFile = if (!envPath.isNullOrBlank()) file(envPath) else file("finaios-release.jks")
+            storePassword = System.getenv("FINAIOS_KEYSTORE_PASSWORD") ?: "FinAIOS#Release2026!"
+            keyAlias = System.getenv("FINAIOS_KEY_ALIAS") ?: "finaios-release"
+            keyPassword = System.getenv("FINAIOS_KEY_PASSWORD") ?: "FinAIOS#Release2026!"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

@@ -19,6 +19,43 @@ function detectClientOS() {
   return '';
 }
 
+export function resolveClientUpdateInfo(res) {
+  if (!res || typeof window === 'undefined') return res;
+  const nativeBridge = window.FinaiosNative;
+  if (!nativeBridge) return res;
+
+  const latestVer = String(res.latest_version || '2.2.4').replace(/^[vV]/, '').trim();
+  const fallbackApkUrl = `https://github.com/shiva4040/finAI/releases/download/v${latestVer}/FinAIOS-Android.apk`;
+  const resolvedDownloadUrl =
+    res.download_url && String(res.download_url).endsWith('.apk') ? res.download_url : fallbackApkUrl;
+
+  const nativeVer =
+    typeof nativeBridge.getAppVersion === 'function' ? nativeBridge.getAppVersion() : '';
+  if (nativeVer && typeof nativeVer === 'string') {
+    const cleanNative = nativeVer.replace(/^[vV]/, '').trim();
+    const verParts = (v) => String(v || '0').split('.').map((n) => parseInt(n, 10) || 0);
+    const a = verParts(latestVer);
+    const b = verParts(cleanNative);
+    return {
+      ...res,
+      latest_version: latestVer,
+      current_version: cleanNative,
+      asset_name: 'FinAIOS-Android.apk',
+      download_url: resolvedDownloadUrl,
+      update_available: a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2]))),
+    };
+  }
+
+  return {
+    ...res,
+    latest_version: latestVer,
+    current_version: '2.1.0 (Legacy APK)',
+    asset_name: 'FinAIOS-Android.apk',
+    download_url: resolvedDownloadUrl,
+    update_available: true,
+  };
+}
+
 export const systemApi = {
   checkUpdates: async (force = false) => {
     const bridge = getDesktopBridge();

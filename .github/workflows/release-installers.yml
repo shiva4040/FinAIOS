@@ -229,10 +229,11 @@ jobs:
             yes | "$SDKMGR" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
             "$SDKMGR" --sdk_root="$SDK_ROOT" "platforms;android-34" "build-tools;34.0.0"
           fi
-          gradle --no-daemon testDebugUnitTest assembleDebug
+          gradle --no-daemon testDebugUnitTest assembleRelease
           mkdir -p ../../release-android
-          cp app/build/outputs/apk/debug/app-debug.apk ../../release-android/FinAIOS-Android.apk
-          unzip -l ../../release-android/FinAIOS-Android.apk | grep -E "classes.dex|assets/dist/index.html"
+          cp app/build/outputs/apk/release/app-release.apk ../../release-android/FinAIOS-Android.apk
+          keytool -printcert -jarfile ../../release-android/FinAIOS-Android.apk | grep -E "Owner:|SHA256:"
+          unzip -l ../../release-android/FinAIOS-Android.apk | grep -E "classes.dex|assets/dist/index.html|META-INF/"
       - uses: actions/upload-artifact@v4
         with:
           name: installer-android
@@ -274,18 +275,15 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.3' }}
-          name: "FinAIOS 2.2.3"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.4' }}
+          name: "FinAIOS 2.2.4"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.3' }} Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.4' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.2.3:**
-            - **Continuous Bilingual Voice & Auto-Devanagari:** Hands-free continuous microphone with automatic Hindi (Devanagari) and English transcription, zero extra language toggle buttons, and instant audible voice replies.
-            - **Person-Wise Udhaar Khata & Expenses Sync:** Atomic per-person Udhaar cards with click-to-open ledger, auto-fill existing customer info, manual Phone/Due Date fields, and automatic Expense/Income ledger sync.
-            - **Real API + Complexity Token Tiers & % Meter:** Starter (`1,000`), Silver (`10,000`), and Gold (`50,000`) tiers with real API + complexity billing and clean percentage-only credit indicators.
-            - **Super-Fast Copilot & Full SQL Authority:** Direct SQL add/edit commands (`record_transaction`, `record_udhaar`, `update_udhaar`, `update_transaction`) skip extra LLM round-trips and ask immediately if a description/amount is missing.
-            - **Per-Device Installer & Version Sync:** Android shows `FinAIOS-Android.apk` and its real APK version, transaction/Udhaar timestamps are visible, Invoice Status counts are accurate, and OAuth login tabs auto-close.
+            **What's New & Fixed in FinAIOS v2.2.4:**
+            - **Official APK Release Signing:** Every FinAIOS Android APK is now signed with a dedicated release keystore (`v1`/`v2`/`v3` signatures + SHA-256 verification), blocking unauthorized or mismatched single-file APK overwrites.
+            - **Accurate Device Version Sync:** Fixed an issue where older Android APKs reported the server's latest version instead of the device's installed APK version; legacy APKs now accurately detect available updates and download `FinAIOS-Android.apk` from `shiva4040/finAI`.
 
             **Package:**
             - **Windows:** `FinAIOS-Windows-x64.exe`

@@ -6,7 +6,7 @@ import { useFinance } from '../context/FinanceContext';
 import { useToast } from '../context/ToastContext';
 import { settingsApi } from '../api/settings';
 import { billingApi } from '../api/billing';
-import { systemApi } from '../api/system';
+import { systemApi, resolveClientUpdateInfo } from '../api/system';
 import { apiClient } from '../api/client';
 import { saveFileDownload } from '../utils/download';
 import { AIConfigPanel } from '../components/ai/AIConfigPanel';
@@ -390,18 +390,7 @@ export const SettingsPage = () => {
         }
       }
       if (!res) throw new Error('Unable to reach GitHub release servers.');
-      const nativeVer = typeof window !== 'undefined' ? window.FinaiosNative?.getAppVersion?.() : '';
-      if (nativeVer && typeof nativeVer === 'string') {
-        const cleanNative = nativeVer.replace(/^[vV]/, '').trim();
-        const verParts = (v) => String(v || '0').split('.').map((n) => parseInt(n, 10) || 0);
-        const a = verParts(res.latest_version);
-        const b = verParts(cleanNative);
-        res = {
-          ...res,
-          current_version: cleanNative,
-          update_available: a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2]))),
-        };
-      }
+      res = resolveClientUpdateInfo(res);
       setUpdateInfo(res);
       if (force) {
         showToast({
@@ -1958,7 +1947,7 @@ export const SettingsPage = () => {
             <Badge variant={updateInfo?.update_available ? 'warning' : 'income'} size="sm">
               {updateInfo?.update_available
                 ? `v${updateInfo.latest_version} Available`
-                : `v${updateInfo?.current_version || '2.2.3'} Latest`}
+                : `v${updateInfo?.current_version || '2.2.4'} Latest`}
             </Badge>
           </div>
 
@@ -1966,13 +1955,13 @@ export const SettingsPage = () => {
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Installed Build</span>
               <span className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
-                v{updateInfo?.current_version || '2.2.3'}
+                v{updateInfo?.current_version || '2.2.4'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
               <span className="text-slate-500 dark:text-slate-400 block">Latest Channel Version</span>
               <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400 mt-1 block">
-                v{updateInfo?.latest_version || '2.2.3'}
+                v{updateInfo?.latest_version || '2.2.4'}
               </span>
             </div>
             <div className="p-4 rounded-xl glass-subtle">
@@ -1991,7 +1980,7 @@ export const SettingsPage = () => {
                     Release Notes
                   </span>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
-                    v{updateInfo?.latest_version || '2.2.3'}
+                    v{updateInfo?.latest_version || '2.2.4'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400 font-mono">

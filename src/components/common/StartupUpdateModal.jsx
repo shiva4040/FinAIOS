@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { DownloadCloud, X } from 'lucide-react';
-import { systemApi } from '../../api/system';
+import { systemApi, resolveClientUpdateInfo } from '../../api/system';
 
 const SESSION_DISMISS_KEY = 'finaios_update_popup_dismissed';
 
@@ -23,19 +23,7 @@ export const StartupUpdateModal = () => {
         .checkUpdates(true)
         .then((res) => {
           if (!active || !res) return;
-          let finalRes = res;
-          const nativeVer = typeof window !== 'undefined' ? window.FinaiosNative?.getAppVersion?.() : '';
-          if (nativeVer && typeof nativeVer === 'string') {
-            const cleanNative = nativeVer.replace(/^[vV]/, '').trim();
-            const verParts = (v) => String(v || '0').split('.').map((n) => parseInt(n, 10) || 0);
-            const a = verParts(res.latest_version);
-            const b = verParts(cleanNative);
-            finalRes = {
-              ...res,
-              current_version: cleanNative,
-              update_available: a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2]))),
-            };
-          }
+          const finalRes = resolveClientUpdateInfo(res);
           if (!finalRes.update_available) return;
           setUpdateInfo(finalRes);
           setVisible(true);
@@ -89,9 +77,10 @@ export const StartupUpdateModal = () => {
     }
 
     const targetUrl =
-      isAndroid && latestVer
-        ? `https://github.com/shiva4040/FinAIOS/releases/download/v${latestVer}/FinAIOS-Android-v${latestVer}.apk`
-        : updateInfo.download_url || `https://github.com/shiva4040/FinAIOS/releases/tag/v${latestVer}`;
+      updateInfo.download_url ||
+      (isAndroid && latestVer
+        ? `https://github.com/shiva4040/finAI/releases/download/v${latestVer}/FinAIOS-Android.apk`
+        : `https://github.com/shiva4040/finAI/releases/tag/v${latestVer}`);
     window.location.href = targetUrl;
     setVisible(false);
   };
