@@ -266,7 +266,7 @@ jobs:
           path: release-ios/FinAIOS-iOS.ipa
 
   publish-release:
-    needs: [build-windows, build-linux, build-macos, build-android]
+    needs: [build-windows, build-linux, build-android]
     if: ${{ !cancelled() && needs.build-windows.result == 'success' && needs.build-linux.result == 'success' && needs.build-android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -294,6 +294,24 @@ jobs:
             - **iOS (Swift):** `FinAIOS-iOS.ipa`
           files: |
             artifacts/FinAIOS-*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  attach-macos-release:
+    needs: [publish-release, build-macos]
+    if: ${{ !cancelled() && needs.build-macos.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-macos
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.4' }}
+          fail_on_unmatched_files: false
+          files: |
+            artifacts/FinAIOS-macOS.dmg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
