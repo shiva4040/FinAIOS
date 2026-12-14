@@ -373,13 +373,11 @@ class MainActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             useWideViewPort = true
+            loadWithOverviewMode = true
             userAgentString = (userAgentString ?: "").replace("; wv", "")
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
-            loadWithOverviewMode = true
-            userAgentString = (userAgentString ?: "").replace("; wv", "")
-        }
         webView.addJavascriptInterface(NativeDownloadBridge(), "FinaiosNative")
         syncSystemThemeWithWebView()
 
