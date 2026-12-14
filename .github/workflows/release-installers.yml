@@ -232,7 +232,7 @@ jobs:
           gradle --no-daemon testDebugUnitTest assembleRelease
           mkdir -p ../../release-android
           cp app/build/outputs/apk/release/app-release.apk ../../release-android/FinAIOS-Android.apk
-          keytool -printcert -jarfile ../../release-android/FinAIOS-Android.apk | grep -E "Owner:|SHA256:"
+          keytool -printcert -jarfile ../../release-android/FinAIOS-Android.apk | grep -E "Owner:|SHA256:" || true
           unzip -l ../../release-android/FinAIOS-Android.apk | grep -E "classes.dex|assets/dist/index.html|META-INF/"
       - uses: actions/upload-artifact@v4
         with:

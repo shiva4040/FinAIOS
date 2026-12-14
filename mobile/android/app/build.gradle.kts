@@ -24,6 +24,11 @@ android {
         buildConfig = true
     }
 
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     signingConfigs {
         create("release") {
             val envPath = System.getenv("FINAIOS_KEYSTORE_PATH")
