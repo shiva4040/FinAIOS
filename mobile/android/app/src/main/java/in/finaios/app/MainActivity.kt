@@ -20,7 +20,6 @@ import android.util.Base64
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import org.json.JSONObject
@@ -462,14 +461,6 @@ class MainActivity : AppCompatActivity() {
                 val s = request.uri
                 if (s.startsWith("finaios://")) {
                     handleDeepLink(Uri.parse(s))
-                    return GeckoResult.fromValue(AllowOrDeny.DENY)
-                }
-                if (s.contains("accounts.google.com") || s.contains("/api/v1/auth/google/login")) {
-                    try {
-                        CustomTabsIntent.Builder().build().launchUrl(this@MainActivity, Uri.parse(s))
-                    } catch (_: Exception) {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s)))
-                    }
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
                 return GeckoResult.fromValue(AllowOrDeny.ALLOW)

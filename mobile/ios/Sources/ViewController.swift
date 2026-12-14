@@ -132,12 +132,6 @@ class ViewController: UIViewController, WKNavigationDelegate, WKScriptMessageHan
                 decisionHandler(.cancel)
                 return
             }
-            let s = url.absoluteString
-            if (url.host?.contains("accounts.google.com") ?? false) || s.contains("/api/v1/auth/google/login") {
-                UIApplication.shared.open(url)
-                decisionHandler(.cancel)
-                return
-            }
         }
         decisionHandler(.allow)
     }
