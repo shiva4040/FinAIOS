@@ -11,8 +11,8 @@ android {
         applicationId = "in.finaios.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 34
-        versionName = "2.2.4"
+        versionCode = 35
+        versionName = "2.2.5"
         buildConfigField(
             "String",
             "EXPECTED_CERT_SHA256",
@@ -64,6 +64,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.webkit:webkit:1.11.0")
-    implementation("androidx.browser:browser:1.8.0")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     testImplementation("junit:junit:4.13.2")
 }

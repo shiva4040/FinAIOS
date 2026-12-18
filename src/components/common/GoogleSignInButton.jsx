@@ -232,6 +232,43 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
       }
     }
 
+    if (
+      typeof window !== 'undefined' &&
+      window.FinaiosNative?.startNativeGoogleSignIn &&
+      activeProviders.google_client_id
+    ) {
+      setLoading(true);
+      window.__finaiosNativeGoogleResult = async (idToken, errMsg) => {
+        delete window.__finaiosNativeGoogleResult;
+        if (idToken) {
+          try {
+            await loginWithGoogle({ idToken, rememberMe });
+            showToast({
+              title: 'Signed in with Google',
+              message: 'Your Google account is now linked to FinAIOS.',
+              type: 'success',
+            });
+            navigate('/dashboard', { replace: true });
+          } catch (err) {
+            showToast({
+              title: 'Google Sign-In Failed',
+              message: err?.message || 'Unable to verify Google account.',
+              type: 'error',
+            });
+          }
+        } else if (errMsg && !/cancel/i.test(String(errMsg))) {
+          showToast({
+            title: 'Google Sign-In Unavailable',
+            message: String(errMsg),
+            type: 'warning',
+          });
+        }
+        setLoading(false);
+      };
+      window.FinaiosNative.startNativeGoogleSignIn(activeProviders.google_client_id);
+      return;
+    }
+
     if (activeProviders.google_oauth_redirect_enabled || providerFetchFailed) {
       const authUrl = `${apiClient.baseUrl}/auth/google/login?redirect_to=${encodeURIComponent(redirectTarget)}`;
       if (isDesktopApp) {

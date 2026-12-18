@@ -276,15 +276,15 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.4' }}
-          name: "FinAIOS 2.2.4"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.5' }}
+          name: "FinAIOS 2.2.5"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.4' }} Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.5' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.2.4:**
-            - **Official APK Release Signing:** Every FinAIOS Android APK is now signed with a dedicated release keystore (`v1`/`v2`/`v3` signatures + SHA-256 verification), blocking unauthorized or mismatched single-file APK overwrites.
-            - **Accurate Device Version Sync:** Fixed an issue where older Android APKs reported the server's latest version instead of the device's installed APK version; legacy APKs now accurately detect available updates and download `FinAIOS-Android.apk` from `shiva4040/finAI`.
+            **What's New & Fixed in FinAIOS v2.2.5:**
+            - **Native System Google Account Picker (Android):** Tapping Continue with Google now opens Android Credential Manager directly inside the app to show your device's existing Gmail accounts (one-tap login, no new account prompt or external browser).
+            - **Persistent Native Auth Session & Restored Glassmorphic UI:** Auth tokens persist securely in native Android preferences while keeping your full offline-bundled FinAIOS glassmorphic UI, APK release signing, and in-app updater.
 
             **Package:**
             - **Windows:** `FinAIOS-Windows-x64.exe`
