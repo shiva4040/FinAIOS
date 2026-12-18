@@ -232,10 +232,14 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
       }
     }
 
+    const resolvedClientId =
+      activeProviders.google_client_id ||
+      '1064609201954-j0vrc2tb2vn6dcjdgr56bopbk3lshkem.apps.googleusercontent.com';
+
     if (
       typeof window !== 'undefined' &&
       window.FinaiosNative?.startNativeGoogleSignIn &&
-      activeProviders.google_client_id
+      resolvedClientId
     ) {
       setLoading(true);
       window.__finaiosNativeGoogleResult = async (idToken, errMsg) => {
@@ -265,7 +269,7 @@ export const GoogleSignInButton = ({ rememberMe = true, label = 'Continue with G
         }
         setLoading(false);
       };
-      window.FinaiosNative.startNativeGoogleSignIn(activeProviders.google_client_id);
+      window.FinaiosNative.startNativeGoogleSignIn(resolvedClientId);
       return;
     }
 
