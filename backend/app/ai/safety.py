@@ -161,12 +161,12 @@ def is_in_finai_domain(query: str, has_prior_context: bool = False) -> bool:
     if fuzzy_contains(tokens, FUZZY_DOMAIN_VOCAB, cutoff=0.72):
         return True
 
-    # Any message containing numbers or currency symbols is a potential financial/ledger command
-    if re.search(r"[\d₹$€£]", q):
+    # Any message containing numbers, currency symbols, or non-ASCII (Hindi/Indic/global scripts) passes to Gemini
+    if re.search(r"[\d₹$€£]|[^\x00-\x7F]", q):
         return True
 
     # Allow contextual follow-ups inside an existing conversation
-    if has_prior_context and len(tokens) <= 12:
+    if has_prior_context and len(tokens) <= 40:
         return True
 
     return False

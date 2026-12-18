@@ -556,7 +556,8 @@ class FinancialAssistant:
         sys_prompt = (
             f"{SYSTEM_FINANCIAL_ASSISTANT_PROMPT}\n\n"
             f"Today's date is {today_str}. "
-            "Be warm, friendly, and conversational (understand English, Hindi, and Hinglish naturally, including 'kal'/yesterday, 'parso'/2 days ago, 'aaj'/today). "
+            "Be warm, friendly, and conversational across English, Hindi, Hinglish, and complex regional/global phrasing (including 'kal'/yesterday, 'parso'/2 days ago, 'aaj'/today, 'tankha'/'pagar'=salary, 'hisaab'/'khata'=ledger, 'len-den'=udhaar). "
+            "Voice & Typo Tolerance: Users often speak via voice-to-text or make typos/slips (e.g., misheard words or mid-sentence self-corrections like 'nahi mera matlab...'). Always infer their true financial intent from context, honor self-corrections, and execute the right tool without getting stuck on phrasing mistakes. "
             "IMPORTANT: Always read the full conversation history carefully so you remember prior details, pending questions (like phone number, due date, category, or amount), and user follow-up replies without forgetting context. "
             "Understand natural Hindi/Hinglish financial expressions: "
             "(1) 'मेरी सैलरी आ गई है' / 'salary credited' means Income (category: Salary) — if the amount is given, immediately call `record_transaction(type='income')`; if the amount is missing, ask for the amount warmly and remember it is Salary Income when they reply. "
