@@ -25,8 +25,8 @@ class Settings(BaseSettings):
     # Security & JWT
     JWT_SECRET_KEY: str = "finai_default_development_secret_key_needs_32_characters_at_least"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 5256000
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 3650
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 60
 
     # Rate Limiting

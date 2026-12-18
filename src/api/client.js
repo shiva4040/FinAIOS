@@ -228,10 +228,11 @@ class ApiClient {
         this.setTokens(data.access_token, data.refresh_token, this.isPersistentSession());
         return true;
       }
-      this.clearTokens();
+      if (res.status === 401 || res.status === 403) {
+        return false;
+      }
       return false;
     } catch {
-      this.clearTokens();
       return false;
     }
   }

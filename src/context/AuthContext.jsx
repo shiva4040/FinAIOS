@@ -96,18 +96,6 @@ export const AuthProvider = ({ children }) => {
   const loadCurrentUser = useCallback(async () => {
     purgeLegacyLocalStorage();
     try {
-      const lockOnClose = localStorage.getItem('finaios_lock_on_close') === 'true';
-      const lockPending = sessionStorage.getItem('finaios_locked_pending') === '1';
-      const sessionAlive = sessionStorage.getItem('finaios_session_alive') === '1';
-      if (lockPending || (lockOnClose && !sessionAlive)) {
-        sessionStorage.removeItem('finaios_locked_pending');
-        apiClient.clearTokens();
-        writeCachedUser(null);
-        setUser(null);
-        setIsAuthenticated(false);
-        setIsLoading(false);
-        return;
-      }
       sessionStorage.setItem('finaios_session_alive', '1');
     } catch {}
     let token = apiClient.getToken();
@@ -139,8 +127,8 @@ export const AuthProvider = ({ children }) => {
       setIsAuthenticated(true);
     } catch (err) {
       const status = err?.status;
-      // Only log out on explicit auth rejection; keep cached session if temporarily offline
-      if (status === 401 || status === 403 || !readCachedUser()) {
+      // Keep cached session unless there is no cached user at all
+      if (!readCachedUser() && (status === 401 || status === 403)) {
         apiClient.clearTokens();
         writeCachedUser(null);
         setUser(null);
@@ -156,39 +144,8 @@ export const AuthProvider = ({ children }) => {
   }, [loadCurrentUser]);
 
   useEffect(() => {
-    const immediateLockLogout = () => {
-      try {
-        const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
-        if (!lockOnScreen) return;
-        sessionStorage.removeItem('finaios_locked_pending');
-        sessionStorage.removeItem('finaios_session_alive');
-        apiClient.clearTokens();
-        writeCachedUser(null);
-        setUser(null);
-        setIsAuthenticated(false);
-      } catch {}
-    };
-
-    window.__finaiosImmediateLockLogout = immediateLockLogout;
-
-    const onVisibility = () => {
-      try {
-        // Android APK uses native ACTION_SCREEN_OFF -> __finaiosImmediateLockLogout so app-switching isn't broken.
-        if (window.FinaiosNative) return;
-        const lockOnScreen = localStorage.getItem('finaios_lock_on_screen_lock') === 'true';
-        if (!lockOnScreen) return;
-        if (document.visibilityState === 'hidden' && apiClient.getToken()) {
-          immediateLockLogout();
-        }
-      } catch {}
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      if (window.__finaiosImmediateLockLogout === immediateLockLogout) {
-        delete window.__finaiosImmediateLockLogout;
-      }
-    };
+    // Persistent session: never auto-logout on screen lock or backgrounding; only explicit Log Out ends session.
+    return undefined;
   }, []);
 
   const login = async (email, password, rememberMe = true) => {
@@ -199,6 +156,7 @@ export const AuthProvider = ({ children }) => {
     const normEmail = email.trim().toLowerCase();
     const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
+    let serverErr = null;
     if (!isOffline) {
       try {
         const res = await authApi.login(email.trim(), password, rememberMe);
@@ -216,6 +174,7 @@ export const AuthProvider = ({ children }) => {
         if (err?.status && err.status >= 400 && err.status < 500) {
           throw err;
         }
+        serverErr = err;
         // Otherwise fall through to offline credential verification
       }
     }
@@ -235,6 +194,13 @@ export const AuthProvider = ({ children }) => {
       setUser(record.user);
       setIsAuthenticated(true);
       return record.user;
+    }
+
+    if (serverErr) {
+      const code = serverErr?.status ? ` (HTTP ${serverErr.status})` : '';
+      throw new Error(
+        `Cloud server is currently unreachable${code}. Please check/redeploy finaios.onrender.com and try again.`
+      );
     }
 
     throw new Error('First-time login requires internet once. After signing in once, you can log in offline anytime.');
