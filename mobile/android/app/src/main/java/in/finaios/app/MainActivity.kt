@@ -37,18 +37,11 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialException
-import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -220,56 +213,6 @@ class MainActivity : AppCompatActivity() {
             try {
                 getSharedPreferences("finaios_auth", Context.MODE_PRIVATE).edit().clear().apply()
             } catch (_: Exception) {
-            }
-        }
-
-        @JavascriptInterface
-        fun startNativeGoogleSignIn(serverClientId: String) {
-            val cid = serverClientId.trim()
-            if (cid.isBlank()) return
-            runOnUiThread {
-                val cm = CredentialManager.create(this@MainActivity)
-                val googleOption = GetGoogleIdOption.Builder()
-                    .setServerClientId(cid)
-                    .setFilterByAuthorizedAccounts(false)
-                    .setAutoSelectEnabled(true)
-                    .build()
-                val req = GetCredentialRequest.Builder()
-                    .addCredentialOption(googleOption)
-                    .build()
-                lifecycleScope.launch {
-                    try {
-                        val res = cm.getCredential(request = req, context = this@MainActivity)
-                        val cred = res.credential
-                        if (cred is CustomCredential &&
-                            cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-                        ) {
-                            val tokenCred = GoogleIdTokenCredential.createFrom(cred.data)
-                            val quoted = JSONObject.quote(tokenCred.idToken)
-                            webView.evaluateJavascript(
-                                "window.__finaiosNativeGoogleResult && window.__finaiosNativeGoogleResult($quoted, null)",
-                                null
-                            )
-                        } else {
-                            webView.evaluateJavascript(
-                                "window.__finaiosNativeGoogleResult && window.__finaiosNativeGoogleResult(null, 'Unsupported credential')",
-                                null
-                            )
-                        }
-                    } catch (e: GetCredentialException) {
-                        val msg = JSONObject.quote(e.message ?: "Google Sign-In cancelled")
-                        webView.evaluateJavascript(
-                            "window.__finaiosNativeGoogleResult && window.__finaiosNativeGoogleResult(null, $msg)",
-                            null
-                        )
-                    } catch (e: Exception) {
-                        val msg = JSONObject.quote(e.message ?: "Google Sign-In failed")
-                        webView.evaluateJavascript(
-                            "window.__finaiosNativeGoogleResult && window.__finaiosNativeGoogleResult(null, $msg)",
-                            null
-                        )
-                    }
-                }
             }
         }
 
@@ -544,6 +487,15 @@ class MainActivity : AppCompatActivity() {
                 val s = uri.toString()
                 if (s.startsWith("finaios://")) {
                     handleDeepLink(uri)
+                    return true
+                }
+                val host = uri.host ?: ""
+                if (host.contains("accounts.google.com") || s.contains("/api/v1/auth/google/login")) {
+                    try {
+                        CustomTabsIntent.Builder().build().launchUrl(this@MainActivity, uri)
+                    } catch (_: Exception) {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    }
                     return true
                 }
                 return false
