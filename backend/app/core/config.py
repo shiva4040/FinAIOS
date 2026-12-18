@@ -67,6 +67,8 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://127.0.0.1:5173",
         "http://127.0.0.1:3000",
+        "https://appassets.androidplatform.net",
+        "capacitor://localhost",
     ]
 
     @field_validator("DATABASE_URL", mode="before")
