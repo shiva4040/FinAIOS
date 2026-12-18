@@ -11,8 +11,8 @@ android {
         applicationId = "in.finaios.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 37
-        versionName = "2.2.7"
+        versionCode = 38
+        versionName = "2.2.8"
         buildConfigField(
             "String",
             "EXPECTED_CERT_SHA256",

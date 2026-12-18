@@ -276,16 +276,15 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.7' }}
-          name: "FinAIOS 2.2.7"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.8' }}
+          name: "FinAIOS 2.2.8"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.7' }} Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.8' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.2.7:**
-            - **Fixed Preferences & View Recovered Crash:** Added missing `Download` icon import in `SettingsPage`, `showToast` in `AccountStatementPage`, `enqueueOfflineAction` in `UdhaarPage`, and fixed `FinanceContext` offline transaction state sync.
-            - **AI Copilot Fast Fallback & Timeout Fix:** Added strict 12s HTTP / 15s async timeout with `max_retries=0` in `FinancialAssistant` so `/assistant/chat` never hangs and immediately falls back to deterministic database execution.
-            - **Stale Token Auto-Recovery:** Automatically clears stale pre-migration tokens when the server returns `401 User no longer exists` so Categories, Plans, and Copilot load cleanly after re-login.
+            **What's New & Fixed in FinAIOS v2.2.8:**
+            - **Smart Android Back Button Navigation:** Pressing Back steps back cleanly one page at a time (or returns to Dashboard from any sub-page) and requires a double-press on the root screen instead of closing the app immediately.
+            - **Includes all v2.2.7 + CORS fixes:** Fixed `Download` / `showToast` / `enqueueOfflineAction` ReferenceErrors, AI Copilot 12s/15s fast fallback, stale 401 token recovery, and Android WebView CORS (`appassets.androidplatform.net`).
 
             **Package:**
             - **Windows:** `FinAIOS-Windows-x64.exe`

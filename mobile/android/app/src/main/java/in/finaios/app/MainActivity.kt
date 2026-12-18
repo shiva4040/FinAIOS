@@ -34,6 +34,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -548,11 +549,29 @@ class MainActivity : AppCompatActivity() {
         )
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            private var lastBackPressedAt: Long = 0L
+
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) {
                     webView.goBack()
-                } else {
-                    finish()
+                    return
+                }
+                webView.evaluateJavascript(
+                    "(function(){var p=location.pathname;if(p!=='/dashboard'&&p!=='/login'&&p!=='/'){history.pushState({},'','/dashboard');window.dispatchEvent(new PopStateEvent('popstate'));return 'routed';}return 'root';})();"
+                ) { res ->
+                    if (res != "\"routed\"") {
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackPressedAt < 2000L) {
+                            finish()
+                        } else {
+                            lastBackPressedAt = now
+                            Toast.makeText(
+                                this@MainActivity,
+                                "ऐप बंद करने के लिए फिर से Back दबाएं",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 }
             }
         })
