@@ -514,9 +514,11 @@ class FinancialAssistant:
             kw in q_norm
             for kw in (
                 "add", "record", "log", "spent", "spend", "paid", "bought", "earned", "received",
-                "income", "kharch", "kharcha", "mila", "kamai", "udhaar", "udhar", "baaki", "baki",
+                "credited", "debited", "deduct", "deducted",
+                "income", "kharch", "kharcha", "mila", "mili", "aayi", "aa gayi", "kamai", "udhaar", "udhar", "baaki", "baki",
                 "ऐड", "एड", "जोड़", "जोड", "डाल", "खर्च", "खर्चा", "एक्सपेंस", "इनकम", "उधार", "उधर", "बाकी",
                 "लिया", "दिया", "खरीदा", "खाए", "खाया", "पिया", "कमाई", "आय", "कर दो", "करदो",
+                "आ गई", "आ गया", "मिली", "कट", "कटी", "कट गई", "कट चुकी",
             )
         )
         is_q = any(w in q_norm for w in ("how much", "total", "what is", "show", "kitna", "kitne", "कितना", "कितने", "?"))
@@ -556,6 +558,9 @@ class FinancialAssistant:
             f"Today's date is {today_str}. "
             "Be warm, friendly, and conversational (understand English, Hindi, and Hinglish naturally, including 'kal'/yesterday, 'parso'/2 days ago, 'aaj'/today). "
             "IMPORTANT: Always read the full conversation history carefully so you remember prior details, pending questions (like phone number, due date, category, or amount), and user follow-up replies without forgetting context. "
+            "Understand natural Hindi/Hinglish financial expressions: "
+            "(1) 'मेरी सैलरी आ गई है' / 'salary credited' means Income (category: Salary) — if the amount is given, immediately call `record_transaction(type='income')`; if the amount is missing, ask for the amount warmly and remember it is Salary Income when they reply. "
+            "(2) 'मेरी 60000 सैलरी कट चुकी है' / 'सैलरी से पैसे कट गए' / 'deducted' means either recording an Expense/Deduction (`record_transaction(type='expense')`) or reducing/updating a recent Salary/Income entry (`update_transaction`) if they are correcting or deducting from it — perform the exact ledger action right away and report the updated balance clearly. "
             "Explain answers clearly, step-by-step, and warmly in the user's language (Hindi, Hinglish, or English). "
             "Whenever the user asks to add or edit an Expense, Income, or Udhaar entry with all required details "
             "(amount, description/item, and customer name for Udhaar), IMMEDIATELY call `record_transaction`, `record_udhaar`, "
