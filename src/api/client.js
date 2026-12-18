@@ -98,6 +98,9 @@ class ApiClient {
       other.removeItem('finai_refresh_token');
       if (accessToken) target.setItem('finai_token', accessToken);
       if (refreshToken) target.setItem('finai_refresh_token', refreshToken);
+      if (rememberMe && typeof window !== 'undefined' && window.FinaiosNative?.saveAuthSession && accessToken) {
+        window.FinaiosNative.saveAuthSession(accessToken, refreshToken || '');
+      }
     } catch (e) {
       console.error('Error saving tokens', e);
     }
@@ -111,6 +114,9 @@ class ApiClient {
       sessionStorage.removeItem('finai_token');
       sessionStorage.removeItem('finai_refresh_token');
       sessionStorage.removeItem('finai_auth_user');
+      if (typeof window !== 'undefined' && window.FinaiosNative?.clearAuthSession) {
+        window.FinaiosNative.clearAuthSession();
+      }
     } catch (e) {
       console.error('Error clearing tokens', e);
     }

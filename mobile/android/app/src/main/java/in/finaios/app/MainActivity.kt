@@ -182,6 +182,40 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun saveAuthSession(accessToken: String, refreshToken: String) {
+            try {
+                getSharedPreferences("finaios_auth", Context.MODE_PRIVATE).edit()
+                    .putString("access_token", accessToken)
+                    .putString("refresh_token", refreshToken)
+                    .apply()
+            } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun getAuthSession(): String {
+            return try {
+                val p = getSharedPreferences("finaios_auth", Context.MODE_PRIVATE)
+                val access = p.getString("access_token", "") ?: ""
+                val refresh = p.getString("refresh_token", "") ?: ""
+                if (access.isBlank()) "" else JSONObject().apply {
+                    put("access_token", access)
+                    put("refresh_token", refresh)
+                }.toString()
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
+        fun clearAuthSession() {
+            try {
+                getSharedPreferences("finaios_auth", Context.MODE_PRIVATE).edit().clear().apply()
+            } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
         fun getApkUpdateStatus(): String {
             return JSONObject().apply {
                 put("status", apkUpdateState)

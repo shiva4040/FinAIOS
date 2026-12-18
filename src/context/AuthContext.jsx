@@ -110,7 +110,19 @@ export const AuthProvider = ({ children }) => {
       }
       sessionStorage.setItem('finaios_session_alive', '1');
     } catch {}
-    const token = apiClient.getToken();
+    let token = apiClient.getToken();
+    if ((!token || token === 'null' || token === 'mock_jwt_token_finai_2026') && typeof window !== 'undefined' && window.FinaiosNative?.getAuthSession) {
+      try {
+        const rawNative = window.FinaiosNative.getAuthSession();
+        if (rawNative) {
+          const parsed = JSON.parse(rawNative);
+          if (parsed?.access_token) {
+            apiClient.setTokens(parsed.access_token, parsed.refresh_token || null, true);
+            token = parsed.access_token;
+          }
+        }
+      } catch {}
+    }
     if (!token || token === 'null' || token === 'mock_jwt_token_finai_2026') {
       apiClient.clearTokens();
       writeCachedUser(null);
