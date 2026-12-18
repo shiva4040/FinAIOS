@@ -399,8 +399,8 @@ class FinancialAssistant:
         await self.repo.add_message(conv.id, "user", message)
         await self.session.commit()
 
-        # 3. Retrieve recent history (max 8 messages)
-        past_messages = await self.repo.get_messages(conv.id, limit=8)
+        # 3. Retrieve recent history (max 24 messages for strong multi-turn context)
+        past_messages = await self.repo.get_messages(conv.id, limit=24)
 
         tools_called = []
         assistant_reply = ""
@@ -555,7 +555,9 @@ class FinancialAssistant:
             f"{SYSTEM_FINANCIAL_ASSISTANT_PROMPT}\n\n"
             f"Today's date is {today_str}. "
             "Be warm, friendly, and conversational (understand English, Hindi, and Hinglish naturally, including 'kal'/yesterday, 'parso'/2 days ago, 'aaj'/today). "
-            "IMPORTANT: Whenever the user asks to add or edit an Expense, Income, or Udhaar entry with all required details "
+            "IMPORTANT: Always read the full conversation history carefully so you remember prior details, pending questions (like phone number, due date, category, or amount), and user follow-up replies without forgetting context. "
+            "Explain answers clearly, step-by-step, and warmly in the user's language (Hindi, Hinglish, or English). "
+            "Whenever the user asks to add or edit an Expense, Income, or Udhaar entry with all required details "
             "(amount, description/item, and customer name for Udhaar), IMMEDIATELY call `record_transaction`, `record_udhaar`, "
             "`update_udhaar`, or `update_transaction` to save it right away. "
             "If the amount, description/item, or customer name is missing, ask one short friendly question to get it."
