@@ -94,23 +94,22 @@ export const TransactionsPage = () => {
   }, [transactions, searchTerm, typeFilter, categoryFilter, methodFilter, sortOption]);
 
   const handleDeleteConfirm = async () => {
-    if (deletingId) {
-      try {
-        await deleteTransaction(deletingId);
-        showToast({
-          title: 'Transaction Deleted',
-          message: 'The transaction has been removed from ledger.',
-          type: 'info',
-        });
-      } catch (err) {
-        showToast({
-          title: 'Delete Failed',
-          message: err?.message || 'Unable to delete transaction.',
-          type: 'error',
-        });
-      } finally {
-        setDeletingId(null);
-      }
+    const targetId = deletingId;
+    if (!targetId) return;
+    setDeletingId(null);
+    try {
+      await deleteTransaction(targetId);
+      showToast({
+        title: 'Transaction Deleted',
+        message: 'The transaction has been removed from ledger.',
+        type: 'info',
+      });
+    } catch (err) {
+      showToast({
+        title: 'Delete Failed',
+        message: err?.message || 'Unable to delete transaction.',
+        type: 'error',
+      });
     }
   };
 

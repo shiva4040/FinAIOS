@@ -276,15 +276,15 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.8' }}
-          name: "FinAIOS 2.2.8"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.9' }}
+          name: "FinAIOS 2.2.9"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.8' }} Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.9' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.2.8:**
-            - **Smart Android Back Button Navigation:** Pressing Back steps back cleanly one page at a time (or returns to Dashboard from any sub-page) and requires a double-press on the root screen instead of closing the app immediately.
-            - **Includes all v2.2.7 + CORS fixes:** Fixed `Download` / `showToast` / `enqueueOfflineAction` ReferenceErrors, AI Copilot 12s/15s fast fallback, stale 401 token recovery, and Android WebView CORS (`appassets.androidplatform.net`).
+            **What's New & Fixed in FinAIOS v2.2.9:**
+            - **Instant Transaction Delete:** `deleteTransaction` now removes items immediately and refreshes dashboard/summary in the background, eliminating slow deletes and false "Delete Failed" toasts.
+            - **Smart Android Back Button & Instant Chat Scroll:** Single Back press steps back one page cleanly (double-back to exit), plus `<100ms` AI Copilot read fast-path and instant chat scroll.
 
             **Package:**
             - **Windows:** `FinAIOS-Windows-x64.exe`

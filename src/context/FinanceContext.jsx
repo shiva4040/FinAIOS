@@ -835,7 +835,8 @@ export const FinanceProvider = ({ children }) => {
       throw err;
     }
     removeLocal();
-    await Promise.all([fetchTransactions(), fetchFinancialSummary()]);
+    // Refresh summary & ledger in the background so Delete succeeds immediately without false "Delete Failed" errors
+    Promise.allSettled([fetchTransactions(), fetchFinancialSummary()]);
   };
 
   // Category CRUD
