@@ -4,13 +4,18 @@ from app.core.config import settings
 from app.core.logging import logger
 
 # Async engine
-# SQLite needs check_same_thread=False; external Render PostgreSQL needs SSL
+# SQLite needs check_same_thread=False; external PostgreSQL (Supabase/Render) needs SSL
 connect_args = {}
 _db_url = str(settings.DATABASE_URL or "")
 if _db_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
-elif "postgresql+asyncpg://" in _db_url and ".render.com" in _db_url and "ssl=" not in _db_url:
-    connect_args = {"ssl": "require"}
+elif "postgresql+asyncpg://" in _db_url:
+    if (".render.com" in _db_url or "supabase.co" in _db_url or "supabase.com" in _db_url) and "ssl=" not in _db_url:
+        connect_args["ssl"] = "require"
+    if "pooler.supabase.com" in _db_url or ":6543/" in _db_url:
+        # Supavisor transaction pooler requires disabling asyncpg prepared statement cache
+        connect_args["statement_cache_size"] = 0
+        connect_args["prepared_statement_cache_size"] = 0
 
 _engine_kwargs = {
     "echo": False,
