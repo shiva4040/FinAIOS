@@ -50,12 +50,13 @@ import {
   Headphones,
   Globe,
   Eye,
+  LogOut,
 } from 'lucide-react';
 
 export const SettingsPage = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, updateProfile } = useAuth();
+  const { user, updateProfile, logout } = useAuth();
   const {
     theme,
     setTheme,
@@ -262,27 +263,28 @@ export const SettingsPage = () => {
   const handleSavePreferences = async () => {
     setAppLanguage(language);
     try {
+      localStorage.setItem('finaios_currency', currency);
+      localStorage.setItem('finaios_date_format', dateFormat);
+      localStorage.setItem('finaios_language', language);
+    } catch {}
+    try {
       const updated = await settingsApi.updateSettings({
         currency,
         date_format: dateFormat,
         language,
       });
       if (setUserSettings) setUserSettings(updated);
-      showToast({
-        title: language === 'hi' ? 'प्राथमिकताएं सहेजी गईं' : 'Preferences Saved',
-        message:
-          language === 'hi'
-            ? 'भाषा और मुद्रा सेटिंग्स अपडेट कर दी गईं।'
-            : 'Localization and formatting settings updated.',
-        type: 'success',
-      });
-    } catch (err) {
-      showToast({
-        title: 'Save Failed',
-        message: err?.message || 'Unable to update preferences.',
-        type: 'error',
-      });
+    } catch {
+      // Local preferences remain saved even while cloud DB sync is unavailable
     }
+    showToast({
+      title: language === 'hi' ? 'प्राथमिकताएं सहेजी गईं' : 'Preferences Saved',
+      message:
+        language === 'hi'
+          ? 'भाषा, दिनांक और मुद्रा सेटिंग्स अपडेट कर दी गईं।'
+          : 'Localization and formatting settings updated.',
+      type: 'success',
+    });
   };
 
   const handleSaveNotificationPrefs = async () => {
@@ -845,7 +847,18 @@ export const SettingsPage = () => {
               </div>
             </div>
 
-            <div className="flex justify-end pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+              <Button
+                type="button"
+                variant="danger"
+                icon={LogOut}
+                onClick={async () => {
+                  await logout();
+                  navigate('/login', { replace: true });
+                }}
+              >
+                {t('logout')}
+              </Button>
               <Button type="submit" variant="primary" icon={Check} isLoading={isSavingProfile}>
                 {t('saveProfileChanges')}
               </Button>
@@ -963,67 +976,6 @@ export const SettingsPage = () => {
                     });
                   }}
                   className="w-4 h-4 accent-indigo-600"
-                />
-              </label>
-            </div>
-          </GlassCard>
-
-          <GlassCard className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/10 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                  <Cloud className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                    Online Render Cloud Database &amp; Email Portability
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    All traffic &amp; accounts sync directly with your live Render PostgreSQL backend (https://finaios.onrender.com). Export or restore portable snapshots anytime.
-                  </p>
-                </div>
-              </div>
-              <Badge variant="purple" size="sm">Render Cloud Live</Badge>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
-              <div className="flex-1">
-                <Input
-                  label="Online Render Backend URL"
-                  placeholder="https://finaios.onrender.com"
-                  icon={Globe}
-                  value={cloudServerUrl}
-                  onChange={(e) => setCloudServerUrl(e.target.value)}
-                />
-              </div>
-              <Button type="button" variant="secondary" onClick={handleSaveCloudServer}>
-                Connect Render Server
-              </Button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <Button
-                type="button"
-                variant="secondary"
-                icon={DownloadCloud}
-                isLoading={exportingCloud}
-                onClick={handleDownloadCloudJson}
-              >
-                Export Account Snapshot (.json)
-              </Button>
-
-              <label
-                className={`cursor-pointer inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-all ${
-                  importingCloud ? 'opacity-60 pointer-events-none' : ''
-                }`}
-              >
-                <UploadCloud className="w-4 h-4" />
-                <span>{importingCloud ? 'Uploading Snapshot...' : 'Upload to Render / Restore (.json)'}</span>
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleUploadCloudJson}
-                  className="hidden"
                 />
               </label>
             </div>
