@@ -276,16 +276,16 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.6' }}
-          name: "FinAIOS 2.2.6"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.7' }}
+          name: "FinAIOS 2.2.7"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.6' }} Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.7' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.2.6:**
-            - **Supabase Pooler & Lifelong Auth Session:** Updated backend database driver for Supabase SSL + Supavisor pooler compatibility, non-expiring auth tokens, and persistent native Android login state.
-            - **Cleaner Settings & Profile Logout:** Removed the Render/Email Portability box from Security, added a direct Log Out button in Profile, and enabled instant local saving for Preferences.
-            - **First-Time Chrome Google Login:** First-time users sign in smoothly via Chrome Custom Tab and return straight to FinAIOS without re-logging in on subsequent opens.
+            **What's New & Fixed in FinAIOS v2.2.7:**
+            - **Fixed Preferences & View Recovered Crash:** Added missing `Download` icon import in `SettingsPage`, `showToast` in `AccountStatementPage`, `enqueueOfflineAction` in `UdhaarPage`, and fixed `FinanceContext` offline transaction state sync.
+            - **AI Copilot Fast Fallback & Timeout Fix:** Added strict 12s HTTP / 15s async timeout with `max_retries=0` in `FinancialAssistant` so `/assistant/chat` never hangs and immediately falls back to deterministic database execution.
+            - **Stale Token Auto-Recovery:** Automatically clears stale pre-migration tokens when the server returns `401 User no longer exists` so Categories, Plans, and Copilot load cleanly after re-login.
 
             **Package:**
             - **Windows:** `FinAIOS-Windows-x64.exe`

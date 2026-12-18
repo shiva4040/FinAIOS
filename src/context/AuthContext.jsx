@@ -127,8 +127,12 @@ export const AuthProvider = ({ children }) => {
       setIsAuthenticated(true);
     } catch (err) {
       const status = err?.status;
-      // Keep cached session unless there is no cached user at all
-      if (!readCachedUser() && (status === 401 || status === 403)) {
+      const msg = String(err?.message || '').toLowerCase();
+      // Clear session if the user record genuinely no longer exists on the active DB, or if no cached user exists on 401/403
+      if (
+        (status === 401 && msg.includes('no longer exists')) ||
+        (!readCachedUser() && (status === 401 || status === 403))
+      ) {
         apiClient.clearTokens();
         writeCachedUser(null);
         setUser(null);

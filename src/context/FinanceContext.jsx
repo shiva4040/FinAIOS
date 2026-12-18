@@ -750,18 +750,21 @@ export const FinanceProvider = ({ children }) => {
     const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const saveOfflineTx = () => {
       enqueueOfflineAction('transaction', payload);
-      const localTx = normalizeTransaction({
+      const rawLocalTx = {
         id: `offline-${Date.now()}`,
         ...payload,
         category_name: txData.category || 'General',
         status: 'pending_sync',
-      });
-      setTransactions((prev) => {
-        const next = [localTx, ...prev];
-        writeLocalCache(CACHE_KEYS.tx, next);
+      };
+      setRawTransactions((prev) => {
+        const next = [rawLocalTx, ...prev];
+        if (user?.id) {
+          const existing = readFinanceSnapshot(user.id) || {};
+          writeFinanceSnapshot(user.id, { ...existing, rawTransactions: next });
+        }
         return next;
       });
-      return localTx;
+      return normalizeTransaction(rawLocalTx);
     };
 
     if (isOffline) {

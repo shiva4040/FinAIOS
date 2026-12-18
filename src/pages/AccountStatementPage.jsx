@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
+import { useToast } from '../context/ToastContext';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { saveFileDownload } from '../utils/download';
 import { Button } from '../components/common/Button';
@@ -16,6 +17,7 @@ import {
 export const AccountStatementPage = () => {
   const { user } = useAuth();
   const { transactions, invoices, customers, vendors, currency } = useFinance();
+  const { showToast } = useToast();
 
   const todayISO = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [searchQuery, setSearchQuery] = useState('');

@@ -121,19 +121,20 @@ class FinancialAssistant:
             }
             model = alias_map.get(raw_m.lower(), raw_m) or "gemini-2.5-flash-lite"
             ssl_ctx = ssl.create_default_context(cafile=certifi.where())
-            http_client = httpx.AsyncClient(timeout=20.0, verify=ssl_ctx)
+            http_client = httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=6.0), verify=ssl_ctx)
             client = AsyncOpenAI(
                 api_key=key,
                 base_url=cls.GEMINI_OPENAI_BASE_URL,
                 http_client=http_client,
-                timeout=20.0,
+                timeout=12.0,
+                max_retries=0,
             )
             return client, "gemini", model, source, key
 
         model = (custom_model or "").strip() or settings.OPENAI_MODEL
         ssl_ctx = ssl.create_default_context(cafile=certifi.where())
-        http_client = httpx.AsyncClient(timeout=20.0, verify=ssl_ctx)
-        client = AsyncOpenAI(api_key=key, http_client=http_client, timeout=20.0)
+        http_client = httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=6.0), verify=ssl_ctx)
+        client = AsyncOpenAI(api_key=key, http_client=http_client, timeout=12.0, max_retries=0)
         return client, "openai", model, source, key
 
     @staticmethod
@@ -435,7 +436,11 @@ class FinancialAssistant:
                     self.trial_exhausted = self.free_tokens_remaining <= 0
             elif self.client:
                 try:
-                    assistant_reply, tools_called, tokens_spent = await self._run_openai_flow(past_messages, currency)
+                    import asyncio as _asyncio
+                    assistant_reply, tools_called, tokens_spent = await _asyncio.wait_for(
+                        self._run_openai_flow(past_messages, currency),
+                        timeout=15.0,
+                    )
                     assistant_reply = (assistant_reply or "").strip()
                     if not assistant_reply:
                         assistant_reply, det_tools = await self._run_deterministic_flow(message, currency, past_messages)
