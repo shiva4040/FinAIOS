@@ -276,15 +276,16 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.5' }}
-          name: "FinAIOS 2.2.5"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.6' }}
+          name: "FinAIOS 2.2.6"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.5' }} Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.6' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.2.5:**
-            - **Native System Google Account Picker (Android):** Tapping Continue with Google now opens Android Credential Manager directly inside the app to show your device's existing Gmail accounts (one-tap login, no new account prompt or external browser).
-            - **Persistent Native Auth Session & Restored Glassmorphic UI:** Auth tokens persist securely in native Android preferences while keeping your full offline-bundled FinAIOS glassmorphic UI, APK release signing, and in-app updater.
+            **What's New & Fixed in FinAIOS v2.2.6:**
+            - **Supabase Pooler & Lifelong Auth Session:** Updated backend database driver for Supabase SSL + Supavisor pooler compatibility, non-expiring auth tokens, and persistent native Android login state.
+            - **Cleaner Settings & Profile Logout:** Removed the Render/Email Portability box from Security, added a direct Log Out button in Profile, and enabled instant local saving for Preferences.
+            - **First-Time Chrome Google Login:** First-time users sign in smoothly via Chrome Custom Tab and return straight to FinAIOS without re-logging in on subsequent opens.
 
             **Package:**
             - **Windows:** `FinAIOS-Windows-x64.exe`
