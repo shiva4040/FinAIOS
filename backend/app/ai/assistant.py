@@ -524,6 +524,28 @@ class FinancialAssistant:
             reply, tools_called = await self._run_deterministic_flow(user_query, currency, past_messages)
             if tools_called or reply:
                 return reply, tools_called
+        # Fast-path for direct greetings and simple ledger totals/balance/udhaar lookups (<100ms)
+        if is_greeting_query(q_norm):
+            reply, tools_called = await self._run_deterministic_flow(user_query, currency, past_messages)
+            if reply:
+                return reply, tools_called
+        is_simple_read = (
+            len(q_norm) <= 80
+            and not any(w in q_norm for w in ("why", "advise", "suggest", "compare", "plan", "forecast", "explain", "analyze", "analyse", "क्यों", "सुझाव", "तुलना"))
+            and any(
+                kw in q_norm
+                for kw in (
+                    "how much did i spend", "total spend", "total expense", "total expenses",
+                    "total income", "how much did i earn", "my balance", "net balance",
+                    "current balance", "udhaar", "udhar", "baaki", "baki",
+                    "कितना खर्च", "कुल खर्च", "कुल आय", "मेरा बैलेंस", "बैलेंस कितना", "उधार",
+                )
+            )
+        )
+        if is_simple_read:
+            reply, tools_called = await self._run_deterministic_flow(user_query, currency, past_messages)
+            if tools_called or reply:
+                return reply, tools_called
         return None
 
     async def _run_openai_flow(self, messages_history: list, currency: str) -> tuple[str, list, int]:

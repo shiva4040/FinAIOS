@@ -811,7 +811,30 @@ export const FinanceProvider = ({ children }) => {
   };
 
   const deleteTransaction = async (id) => {
-    await financeApi.deleteTransaction(id);
+    const removeLocal = () => {
+      setRawTransactions((prev) => {
+        const next = prev.filter((t) => t.id !== id);
+        if (user?.id) {
+          const existing = readFinanceSnapshot(user.id) || {};
+          writeFinanceSnapshot(user.id, { ...existing, rawTransactions: next });
+        }
+        return next;
+      });
+    };
+    if (String(id).startsWith('offline-')) {
+      removeLocal();
+      return;
+    }
+    try {
+      await financeApi.deleteTransaction(id);
+    } catch (err) {
+      if (err?.status === 404) {
+        removeLocal();
+        return;
+      }
+      throw err;
+    }
+    removeLocal();
     await Promise.all([fetchTransactions(), fetchFinancialSummary()]);
   };
 

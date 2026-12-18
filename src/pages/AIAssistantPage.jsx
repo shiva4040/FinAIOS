@@ -191,7 +191,7 @@ export const AIAssistantPage = () => {
 
   useEffect(() => {
     if (isAtBottomRef.current) {
-      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+      chatBottomRef.current?.scrollIntoView({ behavior: 'auto' });
     }
   }, [messages, isSubmitting]);
 
