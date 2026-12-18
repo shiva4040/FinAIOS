@@ -171,7 +171,7 @@ export const UdhaarPage = () => {
         notes: '',
         items: [{ name: '', qty: 1, rate: '', tax_percent: 0 }],
       });
-      await loadData();
+      loadData();
     } catch (err) {
       if (!err?.status || err.status >= 500) {
         saveUdhaarOffline();
@@ -192,7 +192,7 @@ export const UdhaarPage = () => {
       showToast({ title: 'Payment Recorded', message: 'Deposit updated on Udhaar Khata.', type: 'success' });
       setPayTarget(null);
       setPayAmount('');
-      await loadData();
+      loadData();
     } catch (err) {
       showToast({ title: 'Payment Error', message: err?.message || 'Unable to record payment.', type: 'error' });
     } finally {
@@ -500,7 +500,7 @@ export const UdhaarPage = () => {
                         type="button"
                         onClick={async () => {
                           await udhaarApi.deleteUdhaar(entry.id);
-                          await loadData();
+                          loadData();
                         }}
                         className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10"
                         title="Delete Udhaar"

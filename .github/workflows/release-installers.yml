@@ -276,15 +276,15 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.9' }}
-          name: "FinAIOS 2.2.9"
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.10' }}
+          name: "FinAIOS 2.2.10"
           fail_on_unmatched_files: false
           body: |
-            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.9' }} Release Notes
+            ### FinAIOS ${{ github.ref_type == 'tag' && github.ref_name || 'v2.2.10' }} Release Notes
 
-            **What's New & Fixed in FinAIOS v2.2.9:**
-            - **Instant Transaction Delete:** `deleteTransaction` now removes items immediately and refreshes dashboard/summary in the background, eliminating slow deletes and false "Delete Failed" toasts.
-            - **Smart Android Back Button & Instant Chat Scroll:** Single Back press steps back one page cleanly (double-back to exit), plus `<100ms` AI Copilot read fast-path and instant chat scroll.
+            **What's New & Fixed in FinAIOS v2.2.10:**
+            - **Instant Clicks & Data Input Everywhere:** `addTransaction`, `updateTransaction`, `deleteTransaction`, `createInvoice`, `sendInvoice`, `cancelInvoice`, `deleteInvoice`, `recordPayment`, `UdhaarPage`, and `AIAssistantPage` now update local state immediately and refresh summaries in the background—eliminating spinner hangs on Confirm Expense, Delete, and Copilot.
+            - **Includes v2.2.8 & v2.2.9 fixes:** Smart Android Back button (step back one page, double-back to exit), `<100ms` AI Copilot read fast-path, and instant chat scroll.
 
             **Package:**
             - **Windows:** `FinAIOS-Windows-x64.exe`

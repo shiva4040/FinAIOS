@@ -299,7 +299,7 @@ export const AIAssistantPage = () => {
         });
       }
 
-      await loadConversations();
+      loadConversations();
     } catch (err) {
       console.error('AI chat failed:', err);
       const errMsg = err?.message || 'Failed to connect to FinAIOS Assistant. Please try again.';
@@ -688,7 +688,7 @@ export const AIAssistantPage = () => {
           if (response.message) {
             handleSpeakMessage(assistantMsg.id, response.message);
           }
-          await loadConversations();
+          loadConversations();
         } catch (err) {
           showToast({
             title: 'Voice Recognition Failed',

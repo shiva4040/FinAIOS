@@ -773,7 +773,16 @@ export const FinanceProvider = ({ children }) => {
 
     try {
       const created = await financeApi.createTransaction(payload);
-      await Promise.all([
+      setRawTransactions((prev) => {
+        const next = [created, ...prev];
+        if (user?.id) {
+          const existing = readFinanceSnapshot(user.id) || {};
+          writeFinanceSnapshot(user.id, { ...existing, rawTransactions: next });
+        }
+        return next;
+      });
+      // Refresh summaries and notifications in the background so Confirm Expense closes immediately
+      Promise.allSettled([
         fetchTransactions(),
         fetchFinancialSummary(),
         fetchNotifications(),
@@ -806,7 +815,15 @@ export const FinanceProvider = ({ children }) => {
     };
 
     const updated = await financeApi.updateTransaction(id, payload);
-    await Promise.all([fetchTransactions(), fetchFinancialSummary()]);
+    setRawTransactions((prev) => {
+      const next = prev.map((t) => (t.id === id ? updated : t));
+      if (user?.id) {
+        const existing = readFinanceSnapshot(user.id) || {};
+        writeFinanceSnapshot(user.id, { ...existing, rawTransactions: next });
+      }
+      return next;
+    });
+    Promise.allSettled([fetchTransactions(), fetchFinancialSummary()]);
     return normalizeTransaction(updated);
   };
 
@@ -974,7 +991,8 @@ export const FinanceProvider = ({ children }) => {
       created = await financeApi.sendInvoice(created.id);
     }
 
-    await Promise.all([
+    setRawInvoices((prev) => [created, ...prev]);
+    Promise.allSettled([
       fetchInvoices(),
       fetchFinancialSummary(),
       fetchNotifications(),
@@ -984,19 +1002,22 @@ export const FinanceProvider = ({ children }) => {
 
   const sendInvoice = async (id) => {
     const updated = await financeApi.sendInvoice(id);
-    await Promise.all([fetchInvoices(), fetchFinancialSummary()]);
+    setRawInvoices((prev) => prev.map((inv) => (inv.id === id ? updated : inv)));
+    Promise.allSettled([fetchInvoices(), fetchFinancialSummary()]);
     return normalizeInvoice(updated);
   };
 
   const cancelInvoice = async (id) => {
     const updated = await financeApi.cancelInvoice(id);
-    await Promise.all([fetchInvoices(), fetchFinancialSummary()]);
+    setRawInvoices((prev) => prev.map((inv) => (inv.id === id ? updated : inv)));
+    Promise.allSettled([fetchInvoices(), fetchFinancialSummary()]);
     return normalizeInvoice(updated);
   };
 
   const deleteInvoice = async (id) => {
     await financeApi.deleteInvoice(id);
-    await Promise.all([fetchInvoices(), fetchFinancialSummary()]);
+    setRawInvoices((prev) => prev.filter((inv) => inv.id !== id));
+    Promise.allSettled([fetchInvoices(), fetchFinancialSummary()]);
   };
 
   const recordPayment = async (invoiceId, paymentData) => {
@@ -1015,7 +1036,7 @@ export const FinanceProvider = ({ children }) => {
     };
 
     const payment = await financeApi.recordPayment(payload);
-    await Promise.all([
+    Promise.allSettled([
       fetchInvoices(),
       fetchTransactions(),
       fetchFinancialSummary(),

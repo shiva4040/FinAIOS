@@ -24,7 +24,7 @@ export function resolveClientUpdateInfo(res) {
   const nativeBridge = window.FinaiosNative;
   if (!nativeBridge) return res;
 
-  const latestVer = String(res.latest_version || '2.2.9').replace(/^[vV]/, '').trim();
+  const latestVer = String(res.latest_version || '2.2.10').replace(/^[vV]/, '').trim();
   const fallbackApkUrl = `https://github.com/shiva4040/finAI/releases/download/v${latestVer}/FinAIOS-Android.apk`;
   const resolvedDownloadUrl =
     res.download_url && String(res.download_url).endsWith('.apk') ? res.download_url : fallbackApkUrl;
