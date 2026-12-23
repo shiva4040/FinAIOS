@@ -65,6 +65,11 @@ async def ensure_schema_ready() -> None:
                 await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(30) NOT NULL DEFAULT 'email'"))
                 await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ"))
                 await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_ip VARCHAR(64)"))
+                # Lock down Supabase PostgREST public schema exposure by enabling RLS on all app tables.
+                # FastAPI connects as the owner/postgres role, so backend queries remain unaffected.
+                for table_name in Base.metadata.tables.keys():
+                    safe_name = table_name.replace('"', "")
+                    await conn.execute(text(f'ALTER TABLE public."{safe_name}" ENABLE ROW LEVEL SECURITY'))
     except Exception as e:
         logger.warning(f"Schema readiness check warning: {str(e)}")
 
